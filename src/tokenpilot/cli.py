@@ -11,7 +11,12 @@ from .anthropic_agent import (
 )
 from .budget import ExperimentBudgetGuard
 from .core import demo
-from .experiment import load_experiment_config, run_experiment, run_smoke
+from .experiment import (
+    EXACT_MATCH_GRADER,
+    load_experiment_config,
+    run_experiment,
+    run_smoke,
+)
 from .optimization.engine import load_optimization_config, run_optimization
 
 
@@ -95,8 +100,19 @@ def main(argv: list[str] | None = None) -> None:
                         "validation_task_ids": list(optimization_config.validation_task_ids),
                         "holdout_task_ids": list(optimization_config.holdout_task_ids),
                         "max_candidates": optimization_config.max_candidates,
+                        "max_iterations": optimization_config.max_iterations,
                         "max_evaluations": optimization_config.max_evaluations,
                         "max_duration_seconds": optimization_config.max_duration_seconds,
+                        "local_compute_usd_per_hour": (
+                            str(optimization_config.local_compute_usd_per_hour)
+                            if optimization_config.local_compute_usd_per_hour is not None
+                            else None
+                        ),
+                        "max_local_compute_usd": (
+                            str(optimization_config.max_local_compute_usd)
+                            if optimization_config.max_local_compute_usd is not None
+                            else None
+                        ),
                         "paid_api_requests_executed": False,
                     },
                     indent=2,
@@ -124,6 +140,7 @@ def main(argv: list[str] | None = None) -> None:
                     "model": config.agent_config.model,
                     "task_ids": list(config.task_ids),
                     "grader_version": config.grader_version,
+                    "trial_count": config.trial_count,
                     "cache_condition": config.cache_condition,
                     "telemetry_enabled": config.telemetry_enabled,
                     "price_version": config.price_card.pricing_version,
@@ -206,7 +223,7 @@ def main(argv: list[str] | None = None) -> None:
                 client=client,
                 budget_guard=budget_guard,
             ),
-            lambda answer, expected: answer.strip().casefold() == expected.strip().casefold(),
+            EXACT_MATCH_GRADER,
             budget_guard=budget_guard,
         )
         output = args.output.resolve()
@@ -227,7 +244,7 @@ def main(argv: list[str] | None = None) -> None:
             client=client,
             budget_guard=budget_guard,
         ),
-        lambda answer, expected: answer.strip().casefold() == expected.strip().casefold(),
+        EXACT_MATCH_GRADER,
         budget_guard=budget_guard,
     )
     output = args.output.resolve()

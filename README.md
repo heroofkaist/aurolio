@@ -30,7 +30,7 @@ Run the deterministic offline optimizer:
 tokenpilot optimize --config config/optimization/offline.json
 ```
 
-It generates scripted training traces, proposes metadata navigation candidates, selects only candidates that preserve validation quality and reduce the input-token proxy, then evaluates the selected environment once on the held-out split. The JSON report is written under `.tokenpilot/runs/optimization.json`. Preview the split and limits without running the optimizer with `tokenpilot optimize --dry-run`.
+It runs the deterministic fixture agent through the local tool executor, records sanitized tool events, proposes metadata-navigation candidates, screens them on training tasks, selects only candidates that preserve validation quality and reduce the input-token proxy, then re-runs training on the selected environment before evaluating the held-out split once. The report includes a static-index comparison, rollback and measured local-compute overhead. The JSON report is written under `.tokenpilot/runs/optimization.json`. Preview the split and limits without running the optimizer with `tokenpilot optimize --dry-run`.
 
 Preview the configured standard-versus-optimized Anthropic experiment without making a request:
 
@@ -44,6 +44,8 @@ The experiment uses the versioned price card and reports usage, estimated cost, 
 export ANTHROPIC_API_KEY=...
 tokenpilot experiment --confirm-paid
 ```
+
+The checked-in synthetic comparison config uses two trials and alternates which arm runs first. Live runs still require explicit spending limits and `--confirm-paid`.
 
 For a single-task standard-arm smoke check, preview the exact bounded configuration first:
 
@@ -68,15 +70,16 @@ Live requests may incur provider charges. The local limits are conservative expo
 - Optional tool telemetry that stores hashed arguments and output-size proxies, not prompts or raw tool results.
 - Optional JSON tool-result whitespace compaction with semantic-equivalence checks and separate byte/proxy measurements.
 - Offline experiment runner that compares both arms on the same immutable corpus snapshot and task set.
-- Deterministic offline optimizer with disjoint training, validation, and holdout splits; candidate lifecycle records; quality-gated selection; and rollback.
+- Deterministic offline optimizer with disjoint training, validation, and holdout splits; actual local tool-executor telemetry; candidate training screens; static-index comparisons; quality-gated selection; rollback; and configurable evaluation, up-to-two-iteration, duration, and local-compute limits.
 - Synthetic fixtures for repeatable local tests.
 
 ## Limitations
 
 - Offline token counts are proxies, not provider tokenization or billing.
-- The optimizer's agent and training traces are scripted simulations over synthetic fixtures, not a real LLM or real agent trajectories.
+- The optimizer's agent is a deterministic fixture simulation, not a real LLM. Its tool events are recorded from actual local executor calls, but are not real model-generated agent trajectories.
 - Validation and holdout results from the offline optimizer are fixture-evaluation results, not evidence of production generalization.
 - The optimizer reports measured local wall-clock overhead, but does not estimate API dollars from proxy tokens.
+- The optimizer currently supports at most two optimization iterations and a single offline fixture grader.
 - A list-price estimate is not an invoice amount.
 - The synthetic benchmark does not establish production performance or savings.
 - The experiment runner is implemented but has not been validated using paid live requests.

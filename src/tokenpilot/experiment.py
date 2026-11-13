@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from .anthropic_agent import AgentAttempt, AgentRun, AnthropicAgentConfig
 from .budget import ExperimentBudgetGuard, ExperimentLimits
@@ -26,7 +26,33 @@ from .tools import (
 from .usage import PriceCard, TokenUsage
 
 AgentFactory = Callable[[AnthropicAgentConfig, PriceCard, EnvironmentToolExecutor], Any]
-Grader = Callable[[str, str], bool]
+
+
+class Grader(Protocol):
+    version: str
+
+    def __call__(self, answer: str, expected: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class VersionedGrader:
+    version: str
+    evaluate: Callable[[str, str], bool]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ValueError("grader version must be non-empty")
+        if not callable(self.evaluate):
+            raise TypeError("grader evaluate must be callable")
+
+    def __call__(self, answer: str, expected: str) -> bool:
+        return self.evaluate(answer, expected)
+
+
+EXACT_MATCH_GRADER = VersionedGrader(
+    "exact-match-v1",
+    lambda answer, expected: answer.strip().casefold() == expected.strip().casefold(),
+)
 
 
 @dataclass(frozen=True)
@@ -42,6 +68,7 @@ class ExperimentConfig:
     local_compute_usd_per_hour: Decimal | None = None
     safety_limits: ExperimentLimits | None = None
     telemetry_enabled: bool = False
+    trial_count: int = 1
 
     def __post_init__(self) -> None:
         if not self.task_ids or len(set(self.task_ids)) != len(self.task_ids):
@@ -50,6 +77,8 @@ class ExperimentConfig:
             raise ValueError("grader_version must be non-empty")
         if type(self.telemetry_enabled) is not bool:
             raise ValueError("telemetry_enabled must be a boolean")
+        if type(self.trial_count) is not int or self.trial_count < 1:
+            raise ValueError("trial_count must be a positive integer")
         if self.cache_condition not in {"disabled", "cold", "warm"}:
             raise ValueError("cache_condition must be disabled, cold, or warm")
         if self.agent_config.cache_enabled != (self.cache_condition != "disabled"):
@@ -93,6 +122,7 @@ class TaskOutcome:
     execution_status: str = "completed"
     tool_events: tuple[ToolEvent, ...] = ()
     tool_output_measurements: tuple[ToolOutputMeasurement, ...] = ()
+    trial_index: int = 1
 
 
 @dataclass(frozen=True)
@@ -173,10 +203,13 @@ class ArmReport:
 class ExperimentReport:
     task_ids: tuple[str, ...]
     grader_version: str
+    tasks_sha256: str
     cache_condition: str
     telemetry_enabled: bool
     agent_config: AnthropicAgentConfig
     price_card: PriceCard
+    expected_reuse_runs: int
+    local_compute_usd_per_hour: Decimal | None
     standard: ArmReport
     optimized: ArmReport
     execution_only_savings_usd: Decimal | None
@@ -190,6 +223,7 @@ class ExperimentReport:
     incremental_optimization_overhead_usd: Decimal | None
     standard_lifecycle_ledger: OptimizationCostLedger
     optimization_ledger: OptimizationCostLedger
+    trial_orders: tuple[tuple[str, ...], ...]
     budget_guard: ExperimentBudgetGuard | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -198,7 +232,16 @@ class ExperimentReport:
             "actual_provider_billing_usd": None,
             "budget": self.budget_guard.to_dict() if self.budget_guard is not None else None,
             "task_ids": list(self.task_ids),
+            "tasks_sha256": self.tasks_sha256,
             "grader_version": self.grader_version,
+            "expected_reuse_runs": self.expected_reuse_runs,
+            "local_compute_usd_per_hour": _decimal(self.local_compute_usd_per_hour),
+            "experiment_config_sha256": _experiment_config_sha256(self),
+            "trial_count": len(self.trial_orders),
+            "trials": [
+                {"trial_index": index, "order": list(order)}
+                for index, order in enumerate(self.trial_orders, start=1)
+            ],
             "cache_condition": self.cache_condition,
             "telemetry_enabled": self.telemetry_enabled,
             "agent": {
@@ -322,6 +365,9 @@ def load_experiment_config(path: Path, *, project_root: Path) -> ExperimentConfi
     telemetry_enabled = payload.get("telemetry_enabled", False)
     if type(telemetry_enabled) is not bool:
         raise ValueError("telemetry_enabled must be a boolean")
+    trial_count = payload.get("trial_count", 1)
+    if type(trial_count) is not int or trial_count < 1:
+        raise ValueError("trial_count must be a positive integer")
     return ExperimentConfig(
         corpus_path=project_path("corpus_path"),
         tasks_path=project_path("tasks_path"),
@@ -338,6 +384,7 @@ def load_experiment_config(path: Path, *, project_root: Path) -> ExperimentConfi
         local_compute_usd_per_hour=Decimal(rate_value) if rate_value is not None else None,
         safety_limits=safety_limits,
         telemetry_enabled=telemetry_enabled,
+        trial_count=trial_count,
     )
 
 
@@ -348,6 +395,12 @@ def run_experiment(
     *,
     budget_guard: ExperimentBudgetGuard | None = None,
 ) -> ExperimentReport:
+    _validate_grader_version(config, grader)
+    if config.safety_limits is not None and (
+        budget_guard is None or budget_guard.limits != config.safety_limits
+    ):
+        raise ValueError("safety_limits require a matching budget_guard")
+
     snapshot_started = time.perf_counter()
     snapshot = EnvironmentSnapshot.capture(config.corpus_path)
     snapshot_capture_ms = _elapsed(snapshot_started)
@@ -376,32 +429,58 @@ def run_experiment(
             contamination.add("index_build_failure")
         index_duration_ms = _elapsed(index_started)
 
-        standard = _run_arm(
-            tasks,
-            snapshot,
-            standard_corpus,
-            None,
-            config,
-            agent_factory,
-            grader,
-            contamination,
-            budget_guard,
-        )
-        optimized = (
-            _failed_arm(tasks, snapshot, "index_build_error")
-            if index_build_error
-            else _run_arm(
-                tasks,
-                snapshot,
-                optimized_corpus,
-                index_path,
-                config,
-                agent_factory,
-                grader,
-                contamination,
-                budget_guard,
+        standard_outcomes: list[TaskOutcome] = []
+        optimized_outcomes: list[TaskOutcome] = []
+        trial_orders = []
+        for trial_index in range(1, config.trial_count + 1):
+            order = (
+                ("standard", "optimized")
+                if trial_index % 2 == 1
+                else ("optimized", "standard")
             )
-        )
+            trial_orders.append(order)
+            for arm_name in order:
+                if arm_name == "standard":
+                    arm = _run_arm(
+                        tasks,
+                        snapshot,
+                        standard_corpus,
+                        None,
+                        config,
+                        agent_factory,
+                        grader,
+                        contamination,
+                        budget_guard,
+                        trial_index=trial_index,
+                        arm_name=arm_name,
+                    )
+                    standard_outcomes.extend(arm.outcomes)
+                else:
+                    arm = (
+                        _failed_arm(
+                            tasks,
+                            snapshot,
+                            "index_build_error",
+                            trial_index=trial_index,
+                        )
+                        if index_build_error
+                        else _run_arm(
+                            tasks,
+                            snapshot,
+                            optimized_corpus,
+                            index_path,
+                            config,
+                            agent_factory,
+                            grader,
+                            contamination,
+                            budget_guard,
+                            trial_index=trial_index,
+                            arm_name=arm_name,
+                        )
+                    )
+                    optimized_outcomes.extend(arm.outcomes)
+        standard = ArmReport(snapshot.content_hash, tuple(standard_outcomes))
+        optimized = ArmReport(snapshot.content_hash, tuple(optimized_outcomes))
 
     if standard.snapshot_hash != optimized.snapshot_hash:
         contamination.add("snapshot_hash_mismatch")
@@ -431,9 +510,10 @@ def run_experiment(
     if standard.api_cost_usd is not None and optimized.api_cost_usd is not None:
         execution_savings = standard.api_cost_usd - optimized.api_cost_usd
 
+    expected_task_sequence = config.task_ids * config.trial_count
     same_tasks = tuple(outcome.task_id for outcome in standard.outcomes) == tuple(
         outcome.task_id for outcome in optimized.outcomes
-    ) == config.task_ids
+    ) == expected_task_sequence
     eligible = (
         same_tasks
         and standard.usage_complete
@@ -460,10 +540,13 @@ def run_experiment(
     return ExperimentReport(
         task_ids=config.task_ids,
         grader_version=config.grader_version,
+        tasks_sha256=hashlib.sha256(config.tasks_path.read_bytes()).hexdigest(),
         cache_condition=config.cache_condition,
         telemetry_enabled=config.telemetry_enabled,
         agent_config=config.agent_config,
         price_card=config.price_card,
+        expected_reuse_runs=config.expected_reuse_runs,
+        local_compute_usd_per_hour=config.local_compute_usd_per_hour,
         standard=standard,
         optimized=optimized,
         execution_only_savings_usd=execution_savings,
@@ -479,6 +562,7 @@ def run_experiment(
         incremental_optimization_overhead_usd=incremental_overhead,
         standard_lifecycle_ledger=standard_ledger,
         optimization_ledger=optimized_ledger,
+        trial_orders=tuple(trial_orders),
         budget_guard=budget_guard,
     )
 
@@ -490,6 +574,7 @@ def run_smoke(
     *,
     budget_guard: ExperimentBudgetGuard,
 ) -> dict[str, Any]:
+    _validate_grader_version(config, grader)
     if len(config.task_ids) != 1:
         raise ValueError("smoke config must contain exactly one task")
     if config.cache_condition != "disabled":
@@ -573,13 +658,16 @@ def _run_arm(
     grader: Grader,
     contamination: set[str],
     budget_guard: ExperimentBudgetGuard | None = None,
+    *,
+    trial_index: int = 1,
+    arm_name: str = "standard",
 ) -> ArmReport:
     outcomes: list[TaskOutcome] = []
     for task_index, task in enumerate(tasks):
         if budget_guard is not None and budget_guard.stopped:
             stop_reason = budget_guard.stop_reason or "budget_stop"
             outcomes.extend(
-                _not_run_outcome(remaining_task, stop_reason)
+                _not_run_outcome(remaining_task, stop_reason, trial_index=trial_index)
                 for remaining_task in tasks[task_index:]
             )
             break
@@ -597,7 +685,11 @@ def _run_arm(
                 environment,
                 hide_expected_answers=True,
                 telemetry=tool_events if config.telemetry_enabled else None,
-                environment_id=snapshot.content_hash if config.telemetry_enabled else None,
+                environment_id=(
+                    f"{snapshot.content_hash}:{arm_name}:trial-{trial_index}"
+                    if config.telemetry_enabled
+                    else None
+                ),
             )
             if config.telemetry_enabled:
                 tools.set_context(task.id, 0)
@@ -713,9 +805,18 @@ def _run_arm(
                 "completed",
                 tuple(tool_events),
                 run.tool_output_measurements if run is not None else (),
+                trial_index,
             )
         )
     return ArmReport(snapshot.content_hash, tuple(outcomes))
+
+
+def _validate_grader_version(config: ExperimentConfig, grader: Grader) -> None:
+    grader_version = getattr(grader, "version", None)
+    if not isinstance(grader_version, str) or not grader_version.strip():
+        raise ValueError("grader must declare a grader version")
+    if grader_version != config.grader_version:
+        raise ValueError("configured grader version does not match the grader version")
 
 
 def _lifecycle_ledger(
@@ -756,7 +857,11 @@ def _lifecycle_ledger(
 
 
 def _failed_arm(
-    tasks: list[Task], snapshot: EnvironmentSnapshot, error_code: str
+    tasks: list[Task],
+    snapshot: EnvironmentSnapshot,
+    error_code: str,
+    *,
+    trial_index: int = 1,
 ) -> ArmReport:
     return ArmReport(
         snapshot.content_hash,
@@ -782,13 +887,14 @@ def _failed_arm(
                 validation_ms=0.0,
                 attempt_details=(),
                 execution_status="not_run",
+                trial_index=trial_index,
             )
             for task in tasks
         ),
     )
 
 
-def _not_run_outcome(task: Task, reason: str) -> TaskOutcome:
+def _not_run_outcome(task: Task, reason: str, *, trial_index: int = 1) -> TaskOutcome:
     return TaskOutcome(
         task_id=task.id,
         success=False,
@@ -810,6 +916,7 @@ def _not_run_outcome(task: Task, reason: str) -> TaskOutcome:
         validation_ms=0.0,
         attempt_details=(),
         execution_status="not_run",
+        trial_index=trial_index,
     )
 
 
@@ -833,10 +940,12 @@ def _check_cache_conditions(
                 if not outcome.cache_states or outcome.cache_states[0] != expected_state:
                     contamination.add("cache_condition_mismatch")
         standard_states = {
-            outcome.task_id: outcome.cache_states for outcome in standard.outcomes
+            (outcome.trial_index, outcome.task_id): outcome.cache_states
+            for outcome in standard.outcomes
         }
         optimized_states = {
-            outcome.task_id: outcome.cache_states for outcome in optimized.outcomes
+            (outcome.trial_index, outcome.task_id): outcome.cache_states
+            for outcome in optimized.outcomes
         }
         if standard_states != optimized_states:
             contamination.add("cache_state_mismatch")
@@ -873,6 +982,7 @@ def _arm_to_dict(arm: ArmReport) -> dict[str, Any]:
         "tasks": [
             {
                 "task_id": outcome.task_id,
+                "trial_index": outcome.trial_index,
                 "execution_status": outcome.execution_status,
                 "success": outcome.success,
                 "usage_complete": outcome.usage_complete,
@@ -948,6 +1058,68 @@ def _tool_event_to_dict(event: ToolEvent) -> dict[str, Any]:
 
 def _decimal(value: Decimal | None) -> str | None:
     return str(value) if value is not None else None
+
+
+def _experiment_config_sha256(report: ExperimentReport) -> str:
+    config = {
+        "task_ids": list(report.task_ids),
+        "grader_version": report.grader_version,
+        "tasks_sha256": report.tasks_sha256,
+        "cache_condition": report.cache_condition,
+        "telemetry_enabled": report.telemetry_enabled,
+        "trials": [list(order) for order in report.trial_orders],
+        "expected_reuse_runs": report.expected_reuse_runs,
+        "local_compute_usd_per_hour": _decimal(report.local_compute_usd_per_hour),
+        "environment_snapshot_sha256": report.standard.snapshot_hash,
+        "agent": {
+            "model": report.agent_config.model,
+            "max_tokens": report.agent_config.max_tokens,
+            "timeout_seconds": report.agent_config.timeout_seconds,
+            "max_retries": report.agent_config.max_retries,
+            "max_turns": report.agent_config.max_turns,
+            "cache_enabled": report.agent_config.cache_enabled,
+            "cache_ttl": report.agent_config.cache_ttl,
+            "compact_tool_outputs": report.agent_config.compact_tool_outputs,
+            "system_prompt_sha256": hashlib.sha256(
+                report.agent_config.system_prompt.encode("utf-8")
+            ).hexdigest(),
+        },
+        "pricing": {
+            "provider": report.price_card.provider,
+            "model": report.price_card.model,
+            "service_variant": report.price_card.service_variant,
+            "pricing_version": report.price_card.pricing_version,
+            "effective_date": report.price_card.effective_date,
+            "rates": {
+                "uncached_input": str(
+                    report.price_card.uncached_input_usd_per_million
+                ),
+                "cache_write_5m": str(
+                    report.price_card.cache_write_5m_usd_per_million
+                ),
+                "cache_write_1h": str(
+                    report.price_card.cache_write_1h_usd_per_million
+                ),
+                "cache_read": str(report.price_card.cache_read_usd_per_million),
+                "output": str(report.price_card.output_usd_per_million),
+            },
+        },
+        "safety_limits": (
+            {
+                "budget_usd": str(report.budget_guard.limits.budget_usd),
+                "max_requests": report.budget_guard.limits.max_requests,
+                "max_input_tokens": report.budget_guard.limits.max_input_tokens,
+                "max_output_tokens": report.budget_guard.limits.max_output_tokens,
+                "max_retries": report.budget_guard.limits.max_retries,
+                "max_duration_seconds": report.budget_guard.limits.max_duration_seconds,
+            }
+            if report.budget_guard is not None
+            else None
+        ),
+    }
+    return hashlib.sha256(
+        json.dumps(config, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
 
 
 def _local_cost(duration_ms: float, usd_per_hour: Decimal | None) -> Decimal | None:

@@ -23,6 +23,7 @@
   ],
   "grader_version": "exact-match-v1",
   "cache_condition": "disabled",
+  "trial_count": 2,
   "expected_reuse_runs": 4,
   "local_compute_usd_per_hour": "2.00"
 }

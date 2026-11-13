@@ -20,6 +20,7 @@ from tokenpilot.budget import ExperimentBudgetGuard, ExperimentLimits
 from tokenpilot.cli import main
 from tokenpilot.costs import OptimizationCostLedger
 from tokenpilot.experiment import (
+    EXACT_MATCH_GRADER,
     ExperimentConfig,
     load_experiment_config,
     run_experiment,
@@ -218,7 +219,7 @@ class ExperimentTests(unittest.TestCase):
     def test_arms_use_same_snapshot_settings_tasks_and_hide_expected_answers(self):
         config = self.make_config()
         factory, received, contents, prompts = self.make_factory()
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertEqual(report.standard.snapshot_hash, report.optimized.snapshot_hash)
         self.assertEqual(report.task_ids, config.task_ids)
@@ -259,7 +260,7 @@ class ExperimentTests(unittest.TestCase):
             factory_calls.append((agent_config, price_card, tools))
             raise RuntimeError("offline test failure")
 
-        report = run_experiment(config, broken_factory, lambda answer, expected: True)
+        report = run_experiment(config, broken_factory, EXACT_MATCH_GRADER)
 
         self.assertEqual(len(factory_calls), 4)
         self.assertEqual(report.standard.task_count, 2)
@@ -272,7 +273,7 @@ class ExperimentTests(unittest.TestCase):
         config = self.make_config()
         factory, _, _, _ = self.make_factory()
 
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertEqual(report.standard.task_count, 2)
         self.assertEqual(report.optimized.task_count, 2)
@@ -288,7 +289,7 @@ class ExperimentTests(unittest.TestCase):
         config = self.make_config(cache_condition="disabled")
         factory, _, _, _ = self.make_factory(cache_mismatch=True)
 
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertFalse(report.net_savings_eligible)
         self.assertIn("cache_usage_when_disabled", report.contamination_sources)
@@ -296,7 +297,7 @@ class ExperimentTests(unittest.TestCase):
     def test_savings_ineligible_when_optimized_arm_has_lower_success(self):
         config = self.make_config()
         factory, _, _, _ = self.make_factory(degrade_optimized=True)
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertIsNotNone(report.execution_only_savings_usd)
         self.assertFalse(report.net_savings_eligible)
@@ -305,7 +306,7 @@ class ExperimentTests(unittest.TestCase):
     def test_missing_local_compute_rate_makes_net_savings_unavailable(self):
         config = self.make_config(local_rate=None)
         factory, _, _, _ = self.make_factory()
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertIsNotNone(report.execution_only_savings_usd)
         self.assertFalse(report.net_savings_eligible)
@@ -314,7 +315,7 @@ class ExperimentTests(unittest.TestCase):
     def test_unmatched_cache_state_makes_savings_ineligible(self):
         config = self.make_config(cache_condition="warm")
         factory, _, _, _ = self.make_factory(cache_mismatch=True)
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertFalse(report.net_savings_eligible)
         self.assertIsNone(report.amortized_net_savings_per_task_usd)
@@ -324,7 +325,7 @@ class ExperimentTests(unittest.TestCase):
         config = self.make_config(cache_condition="cold")
         factory, _, _, _ = self.make_factory(cache_state="warm")
 
-        report = run_experiment(config, factory, lambda answer, expected: answer == expected)
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
 
         self.assertFalse(report.net_savings_eligible)
         self.assertIn("cache_condition_mismatch", report.contamination_sources)
@@ -344,11 +345,13 @@ class ExperimentTests(unittest.TestCase):
         config_path = ROOT / "config" / "experiments" / "synthetic-two-arm.json"
         config = load_experiment_config(config_path, project_root=ROOT)
         self.assertEqual(config.agent_config.model, "claude-haiku-4-5")
+        self.assertEqual(config.trial_count, 2)
 
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             main(["experiment", "--config", str(config_path), "--dry-run"])
         self.assertIn('"paid_api_requests_executed": false', output.getvalue())
+        self.assertIn('"trial_count": 2', output.getvalue())
 
         with (
             patch.dict(os.environ, {"ANTHROPIC_API_KEY": "must-not-be-used"}),
@@ -491,7 +494,7 @@ class ExperimentTests(unittest.TestCase):
         result = run_smoke(
             config,
             factory,
-            lambda answer, expected: answer == expected,
+            EXACT_MATCH_GRADER,
             budget_guard=guard,
         )
 
@@ -519,7 +522,7 @@ class ExperimentTests(unittest.TestCase):
         report = run_experiment(
             config,
             factory,
-            lambda answer, expected: answer == expected,
+            EXACT_MATCH_GRADER,
         )
         report_data = report.to_dict()
         standard = report_data["standard"]
@@ -544,7 +547,7 @@ class ExperimentTests(unittest.TestCase):
         report = run_experiment(
             config,
             factory,
-            lambda answer, expected: answer == expected,
+            EXACT_MATCH_GRADER,
             budget_guard=guard,
         )
         serialized = report.to_dict()
@@ -564,7 +567,7 @@ class ExperimentTests(unittest.TestCase):
         report = run_experiment(
             config,
             factory,
-            lambda answer, expected: answer == expected,
+            EXACT_MATCH_GRADER,
             budget_guard=guard,
         )
 
@@ -575,6 +578,66 @@ class ExperimentTests(unittest.TestCase):
                 ["not_run", "not_run"],
             )
         self.assertFalse(report.net_savings_eligible)
+
+    def test_safety_limits_require_the_matching_guard_before_any_agent_creation(self):
+        guard = self.make_budget_guard(max_retries=1)
+        config = replace(self.make_config(), safety_limits=guard.limits)
+        factory_calls = []
+
+        def factory(*args):
+            factory_calls.append(args)
+            raise AssertionError("guard validation must happen before agent creation")
+
+        with self.assertRaisesRegex(ValueError, "matching budget_guard"):
+            run_experiment(
+                config,
+                factory,
+                EXACT_MATCH_GRADER,
+            )
+
+        self.assertEqual(factory_calls, [])
+
+    def test_configured_grader_version_must_match_the_grader_used(self):
+        config = self.make_config()
+        factory, _, _, _ = self.make_factory()
+
+        def custom_grader(answer, expected):
+            return answer == expected
+
+        custom_grader.version = "different-grader-v2"
+        with self.assertRaisesRegex(ValueError, "grader version"):
+            run_experiment(config, factory, custom_grader)
+
+    def test_multiple_trials_alternate_arm_order_and_keep_trial_outcomes_separate(self):
+        config = replace(self.make_config(), trial_count=2, telemetry_enabled=True)
+        factory, _, _, prompts = self.make_factory()
+
+        report = run_experiment(config, factory, EXACT_MATCH_GRADER)
+        serialized = report.to_dict()
+
+        self.assertEqual(report.standard.task_count, 4)
+        self.assertEqual(report.optimized.task_count, 4)
+        self.assertEqual(
+            serialized["trials"],
+            [
+                {"trial_index": 1, "order": ["standard", "optimized"]},
+                {"trial_index": 2, "order": ["optimized", "standard"]},
+            ],
+        )
+        self.assertEqual(
+            [arm for arm, _, _ in prompts],
+            [False, False, True, True, True, True, False, False],
+        )
+        self.assertEqual(
+            [task["trial_index"] for task in serialized["standard"]["tasks"]],
+            [1, 1, 2, 2],
+        )
+        event_ids = [
+            event["event_id"]
+            for arm in (serialized["standard"], serialized["optimized"])
+            for event in arm["tool_events"]
+        ]
+        self.assertEqual(len(event_ids), len(set(event_ids)))
 
 
 if __name__ == "__main__":
