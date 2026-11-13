@@ -18,6 +18,7 @@ from .experiment import (
     run_smoke,
 )
 from .optimization.engine import load_optimization_config, run_optimization
+from .researcher_smoke import load_researcher_smoke_config, run_researcher_smoke
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -60,6 +61,26 @@ def main(argv: list[str] | None = None) -> None:
     smoke_parser.add_argument("--confirm-paid", action="store_true")
     smoke_parser.add_argument(
         "--output", type=Path, default=Path(".tokenpilot") / "runs" / "anthropic-smoke.json"
+    )
+
+    researcher_smoke_parser = commands.add_parser(
+        "researcher-smoke",
+        help="Run one explicitly authorized Anthropic researcher proposal-generation smoke task",
+    )
+    researcher_smoke_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path(__file__).resolve().parents[2]
+        / "config"
+        / "experiments"
+        / "researcher-smoke.json",
+    )
+    researcher_smoke_parser.add_argument("--dry-run", action="store_true")
+    researcher_smoke_parser.add_argument("--confirm-paid", action="store_true")
+    researcher_smoke_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path(".tokenpilot") / "runs" / "researcher-smoke.json",
     )
 
     optimize_parser = commands.add_parser(
@@ -148,6 +169,83 @@ def main(argv: list[str] | None = None) -> None:
         output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, indent=2))
         print(f"\nReport written to: {output}")
+        return
+
+    if args.command == "researcher-smoke":
+        smoke_config = load_researcher_smoke_config(config_path, project_root=project_root)
+        if args.dry_run:
+            print(
+                json.dumps(
+                    {
+                        "experiment": "researcher-smoke",
+                        "config_path": str(config_path),
+                        "config_sha256": smoke_config.config_sha256,
+                        "provider": smoke_config.provider,
+                        "model": smoke_config.model,
+                        "training_task_ids": list(smoke_config.training_task_ids),
+                        "pricing": {
+                            "provider": smoke_config.price_card.provider,
+                            "model": smoke_config.price_card.model,
+                            "service_variant": smoke_config.price_card.service_variant,
+                            "effective_date": smoke_config.price_card.effective_date,
+                            "source_url": smoke_config.price_card.source_url,
+                            "rates_usd_per_million": {
+                                "uncached_input": str(
+                                    smoke_config.price_card.uncached_input_usd_per_million
+                                ),
+                                "cache_write_5m": str(
+                                    smoke_config.price_card.cache_write_5m_usd_per_million
+                                ),
+                                "cache_write_1h": str(
+                                    smoke_config.price_card.cache_write_1h_usd_per_million
+                                ),
+                                "cache_read": str(
+                                    smoke_config.price_card.cache_read_usd_per_million
+                                ),
+                                "output": str(smoke_config.price_card.output_usd_per_million),
+                            },
+                        },
+                        "researcher_limits": {
+                            "max_proposals_per_response": (
+                                smoke_config.max_proposals_per_response
+                            ),
+                            "max_calls": smoke_config.max_calls,
+                            "max_context_bytes": smoke_config.max_context_bytes,
+                            "max_response_bytes": smoke_config.max_response_bytes,
+                            "max_input_tokens": smoke_config.max_input_tokens,
+                            "max_output_tokens": smoke_config.max_output_tokens,
+                            "max_reserved_exposure_usd": (
+                                str(smoke_config.max_reserved_exposure_usd)
+                            ),
+                        },
+                        "safety_limits": {
+                            "budget_usd": str(smoke_config.safety_limits.budget_usd),
+                            "max_requests": smoke_config.safety_limits.max_requests,
+                            "max_input_tokens": smoke_config.safety_limits.max_input_tokens,
+                            "max_output_tokens": smoke_config.safety_limits.max_output_tokens,
+                            "max_retries": smoke_config.safety_limits.max_retries,
+                            "max_duration_seconds": (
+                                smoke_config.safety_limits.max_duration_seconds
+                            ),
+                        },
+                        "paid_api_requests_executed": False,
+                    },
+                    indent=2,
+                )
+            )
+            return
+        if not args.confirm_paid:
+            parser.error(
+                "live experiments require --confirm-paid; use --dry-run for an offline preview"
+            )
+        report = run_researcher_smoke(smoke_config, confirm_paid=True)
+        output = args.output.resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
+        print(f"\nReport written to: {output}")
+        if not report["passed"]:
+            raise SystemExit(1)
         return
 
     config = load_experiment_config(config_path, project_root=project_root)

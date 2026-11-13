@@ -67,7 +67,7 @@ class OptimizationEngineTests(unittest.TestCase):
             config_path.write_text(json.dumps(payload), encoding="utf-8")
             config = load_optimization_config(config_path, project_root=ROOT)
 
-        with self.assertRaisesRegex(RuntimeError, "disabled in Stage 5A"):
+        with self.assertRaisesRegex(PermissionError, "confirm_paid"):
             run_optimization(config)
 
     def test_mock_researcher_handles_invalid_or_unhelpful_proposals_gracefully(self):
