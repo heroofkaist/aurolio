@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "pricing_version": "2026-11-13",
+  "provider": "anthropic",
+  "model": "claude-haiku-4-5",
+  "service_variant": "direct-api-standard",
+  "effective_date": "2026-11-13",
+  "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "rates_usd_per_million": {
+    "uncached_input": "1.00",
+    "cache_write_5m": "1.25",
+    "cache_write_1h": "2.00",
+    "cache_read": "0.10",
+    "output": "5.00"
+  }
+}
