@@ -1,6 +1,6 @@
 # EnvOpt Replication and First Adapter Specification
 
-**Status:** Research specification; the Anthropic Messages adapter is implemented, while live API traffic remains explicitly gated and has not been run.
+**Status:** Research specification; the Stage 4 deterministic optimizer and Stage 5A mock researcher are implemented. The Anthropic Messages adapters are mock-tested, while optimizer-side live researcher traffic remains disabled and no paid API requests have been made.
 **Source review date:** 2026-11-13.
 
 ## Purpose and claims
@@ -55,19 +55,19 @@ For each trial, preserve:
 
 Do not expose expected answers or validation/test verifiers to the research agent. Do not select or tune an environment on `X_test`.
 
-### Prototype-versus-paper differences
+### Current implementation versus paper
 
 | Area | Existing prototype | EnvOpt method | Consequence |
 |---|---|---|---|
-| Optimizer | Deterministic `build_index` extracts topic keywords once. | A research agent iteratively inspects target-agent trajectories and edits candidate environments under per-step budgets. | No automated research-agent optimization loop exists. |
-| Target agent | `run_task` directly reads Markdown headers and returns a matching fixed answer. | A fixed model-plus-harness agent runs tasks and produces trajectories. | No model, prompt, tool calls, or agent behavior is evaluated. |
-| Environment candidate | A filename/keyword index over eight synthetic files; it is not changed through an optimization cycle. | The environment may be substantially reorganized or augmented and may include new environment-side access methods. | The prototype only demonstrates one static navigation transform. |
-| Data protocol | The same eight known-answer tasks are run in both modes. | Training tasks are verifier-free and disjoint by step; validation has verifiers; test is untouched and held out. | There is no leakage-resistant optimization or generalization evaluation. |
-| Candidate acceptance | No candidates, accuracy judgment, budget, or rollback. | Per-step candidates are locally accepted on lower cost and proxy-judged accuracy; independent validation can roll back a step. | Neither the within-step search nor the safety gate is implemented. |
-| Measurement | Regex token proxy, document count, wall time; no billed amount. | Target-agent cost and accuracy are measured on validation/test; paper cost includes token/call categories and training cost is separately analyzed. | Current token reductions are not provider token usage or dollar savings. |
-| Isolation and scope | A local Python process reads the fixture corpus. | Research agent is sandboxed and cannot keep target-harness changes. | No optimizer sandbox, boundary, or environment/harness separation is enforced. |
+| Optimizer | Deterministic mode wraps Stage 4 candidate generation; `mock_llm` invokes the same optimizer through strict proposal validation and local builders. Live Anthropic researcher mode is disabled. | A research agent iteratively inspects target-agent trajectories and edits candidate environments under per-step budgets. | The mock is fixed local output, not an LLM researcher; no EnvOpt implementation or result is claimed. |
+| Target agent | `run_task` uses a deterministic fixture evaluator that reads Markdown and returns fixed answers. | A fixed model-plus-harness agent runs tasks and produces trajectories. | No model, prompt, provider tokenization, or real agent behavior is evaluated. |
+| Environment candidate | Metadata catalog and navigation-map artifacts can vary their ranking/match policy; source files remain unchanged. | The environment may be reorganized or augmented and can include environment-side access methods. | The transformations are limited, local, reversible retrieval variants over synthetic data. |
+| Data protocol | Training, validation, and holdout IDs are disjoint; the researcher context uses bounded training-only summaries and omits answers and raw traces. | Training tasks are verifier-free and disjoint by step; validation has verifiers; test is untouched and held out. | The split boundary is exercised on a small fixed fixture, not a representative benchmark or repeated randomized trials. |
+| Candidate acceptance | Training response consistency screens proposals; independent validation enforces success non-regression and input-proxy improvement; rejected candidates retain rollback history; holdout runs once. | Per-step candidates are locally accepted on lower cost and proxy-judged accuracy; independent validation can roll back a step. | The fixture grader and proxy objective are not equivalent to provider cost or paper-specific acceptance metrics. |
+| Measurement | Regex token proxy, tool-event counts, and wall time; researcher mock usage is separately marked simulated; no billed amount. | Target-agent cost and accuracy are measured on validation/test; paper cost includes token/call categories and training cost is separately analyzed. | Neither proxy reduction nor list-price estimates establish provider usage or dollar savings. |
+| Isolation and scope | A local process uses an answer-free snapshot for proposal context and trusted local builders. No provider client is constructed in offline mode. | Research agent is sandboxed and cannot keep target-harness changes. | There is no live-model sandbox or untrusted provider process in Stage 5A; live researcher mode is not available. |
 
-Existing benchmark smoke-test result (2026-11-13): all 8 fixture tasks pass in both baseline and topic-index modes; proxy input count is 9,664 versus 1,305 (86.496% proxy reduction), and reads are 64 versus 8 files. This is only an offline deterministic plumbing result, not an EnvOpt replication or model/API performance claim.
+Historical benchmark smoke-test result (2026-11-13): all 8 fixture tasks passed in both baseline and topic-index modes; proxy input count was 9,664 versus 1,305 (86.496% proxy reduction), and reads were 64 versus 8 files. This is only an offline deterministic plumbing result, not an EnvOpt replication or model/API performance claim. Stage 5A implementation boundaries are recorded in `research/stage5a_implementation_record.md`.
 
 ## First API agent adapter design
 

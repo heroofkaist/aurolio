@@ -23,13 +23,34 @@ class NavigationArtifact:
     payload: dict[str, Any]
 
 
-def build_metadata_catalog(snapshot: WorkspaceSnapshot) -> NavigationArtifact:
+def build_metadata_catalog(
+    snapshot: WorkspaceSnapshot,
+    *,
+    ranking: str | None = None,
+) -> NavigationArtifact:
+    if ranking is not None and (
+        not isinstance(ranking, str)
+        or ranking not in {"keyword_overlap", "filename_overlap"}
+    ):
+        raise ValueError("ranking must be keyword_overlap or filename_overlap")
     entries = [_metadata_entry(item) for item in snapshot.files]
     payload = {"schema_version": 1, "entries": entries}
-    return _artifact("metadata_catalog", snapshot.content_hash, {}, payload)
+    parameters: dict[str, Any] = {}
+    if ranking is not None:
+        payload["ranking"] = ranking
+        parameters = {"ranking": ranking}
+    return _artifact("metadata_catalog", snapshot.content_hash, parameters, payload)
 
 
-def build_navigation_map(snapshot: WorkspaceSnapshot) -> NavigationArtifact:
+def build_navigation_map(
+    snapshot: WorkspaceSnapshot,
+    *,
+    match_policy: str | None = None,
+) -> NavigationArtifact:
+    if match_policy is not None and (
+        not isinstance(match_policy, str) or match_policy not in {"any", "all"}
+    ):
+        raise ValueError("match_policy must be any or all")
     catalog = build_metadata_catalog(snapshot)
     postings: dict[str, set[str]] = {}
     for entry in catalog.payload["entries"]:
@@ -42,7 +63,11 @@ def build_navigation_map(snapshot: WorkspaceSnapshot) -> NavigationArtifact:
             for term, paths in sorted(postings.items())
         ],
     }
-    return _artifact("navigation_map", snapshot.content_hash, {}, payload)
+    parameters: dict[str, Any] = {}
+    if match_policy is not None:
+        payload["match_policy"] = match_policy
+        parameters = {"match_policy": match_policy}
+    return _artifact("navigation_map", snapshot.content_hash, parameters, payload)
 
 
 def search_metadata(artifact: NavigationArtifact, query: str) -> tuple[str, ...]:

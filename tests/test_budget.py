@@ -178,6 +178,57 @@ class ExperimentBudgetGuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_limits(budget_usd=Decimal("-0.01"))
 
+    def test_component_tracking_and_release(self):
+        guard = ExperimentBudgetGuard(make_limits(max_requests=5), PRICES, clock=lambda: 10.0)
+        res_count = guard.reserve_token_count(component="researcher")
+        guard.complete_token_count(res_count)
+        res_msg = guard.reserve_message(100, component="researcher")
+
+        self.assertEqual(guard.requests_by_component["researcher"], 2)
+        self.assertEqual(guard.requests_by_component["agent"], 0)
+        self.assertEqual(guard.to_dict()["requests_by_component"], {"researcher": 2, "agent": 0})
+
+        guard.stop_unsent(res_msg, "context_too_large")
+        self.assertEqual(guard.requests_by_component["researcher"], 1)
+        self.assertEqual(guard.to_dict()["requests_by_component"]["researcher"], 1)
+
+    def test_shared_guard_enforces_experiment_wide_request_limit_across_components(self):
+        guard = ExperimentBudgetGuard(make_limits(max_requests=2), PRICES, clock=lambda: 10.0)
+        agent_res = guard.reserve_message(50, component="agent")
+        guard.settle_message(agent_res, TokenUsage(50, 0, 0, 0, 10))
+
+        res_count = guard.reserve_token_count(component="researcher")
+        guard.complete_token_count(res_count)
+
+        self.assertEqual(guard.to_dict()["requests_used"], 2)
+        with self.assertRaises(BudgetLimitExceeded) as ctx:
+            guard.reserve_message(50, component="researcher")
+        self.assertEqual(ctx.exception.reason, "request_limit")
+
+        with self.assertRaises(BudgetLimitExceeded) as ctx_agent:
+            guard.reserve_message(50, component="agent")
+        self.assertEqual(ctx_agent.exception.reason, "request_limit")
+
+    def test_shared_guard_unknown_billing_stops_all_components(self):
+        guard = ExperimentBudgetGuard(make_limits(), PRICES, clock=lambda: 10.0)
+        agent_res = guard.reserve_message(100, component="agent")
+        guard.stop_unknown(agent_res, "timeout")
+
+        self.assertTrue(guard.stopped)
+        with self.assertRaises(BudgetLimitExceeded):
+            guard.reserve_token_count(component="researcher")
+        with self.assertRaises(BudgetLimitExceeded):
+            guard.reserve_message(100, component="researcher")
+
+    def test_remaining_budget_usd_property(self):
+        guard = ExperimentBudgetGuard(make_limits(budget_usd=Decimal("1.00")), PRICES, clock=lambda: 10.0)
+        self.assertEqual(guard.remaining_budget_usd, Decimal("1.00"))
+        res = guard.reserve_message(1000, component="researcher")
+        self.assertLess(guard.remaining_budget_usd, Decimal("1.00"))
+        guard.settle_message(res, TokenUsage(1000, 0, 0, 0, 100))
+        self.assertLess(guard.remaining_budget_usd, Decimal("1.00"))
+        self.assertGreater(guard.remaining_budget_usd, Decimal("0.90"))
+
 
 if __name__ == "__main__":
     unittest.main()
