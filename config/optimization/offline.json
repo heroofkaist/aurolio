@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "corpus_path": "fixtures/corpus",
+  "tasks_path": "fixtures/tasks.json",
+  "training_task_ids": [
+    "upload-chunk",
+    "auth-session",
+    "billing-retry",
+    "grading-score"
+  ],
+  "validation_task_ids": [
+    "database-pool",
+    "queue-timeout"
+  ],
+  "holdout_task_ids": [
+    "notifications-batch",
+    "audit-retention"
+  ],
+  "grader_version": "exact-match-v1",
+  "minimum_validation_success_rate": 1.0,
+  "max_candidates": 4,
+  "max_evaluations": 8,
+  "max_duration_seconds": 30
+}

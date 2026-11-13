@@ -12,11 +12,17 @@ from pathlib import Path
 from typing import Any
 
 from .anthropic_agent import AgentAttempt, AgentRun, AnthropicAgentConfig
+from .budget import ExperimentBudgetGuard, ExperimentLimits
 from .core import Environment, Task, build_index, load_tasks
 from .costs import OptimizationCostLedger
 from .pricing import load_price_card
 from .snapshots import EnvironmentSnapshot
-from .tools import EnvironmentToolExecutor
+from .tools import (
+    EnvironmentToolExecutor,
+    ToolEvent,
+    ToolOutputMeasurement,
+    summarize_tool_events,
+)
 from .usage import PriceCard, TokenUsage
 
 AgentFactory = Callable[[AnthropicAgentConfig, PriceCard, EnvironmentToolExecutor], Any]
@@ -34,12 +40,16 @@ class ExperimentConfig:
     cache_condition: str = "disabled"
     expected_reuse_runs: int = 1
     local_compute_usd_per_hour: Decimal | None = None
+    safety_limits: ExperimentLimits | None = None
+    telemetry_enabled: bool = False
 
     def __post_init__(self) -> None:
         if not self.task_ids or len(set(self.task_ids)) != len(self.task_ids):
             raise ValueError("task_ids must be a non-empty sequence of unique IDs")
         if not self.grader_version.strip():
             raise ValueError("grader_version must be non-empty")
+        if type(self.telemetry_enabled) is not bool:
+            raise ValueError("telemetry_enabled must be a boolean")
         if self.cache_condition not in {"disabled", "cold", "warm"}:
             raise ValueError("cache_condition must be disabled, cold, or warm")
         if self.agent_config.cache_enabled != (self.cache_condition != "disabled"):
@@ -52,6 +62,11 @@ class ExperimentConfig:
             or self.local_compute_usd_per_hour < 0
         ):
             raise ValueError("local_compute_usd_per_hour must be a finite non-negative Decimal")
+        if self.safety_limits is not None:
+            if self.agent_config.max_tokens > self.safety_limits.max_output_tokens:
+                raise ValueError("agent max_tokens exceeds safety_limits.max_output_tokens")
+            if self.agent_config.max_retries > self.safety_limits.max_retries:
+                raise ValueError("agent max_retries exceeds safety_limits.max_retries")
 
 
 @dataclass(frozen=True)
@@ -75,6 +90,9 @@ class TaskOutcome:
     initialization_ms: float
     validation_ms: float
     attempt_details: tuple[AgentAttempt, ...]
+    execution_status: str = "completed"
+    tool_events: tuple[ToolEvent, ...] = ()
+    tool_output_measurements: tuple[ToolOutputMeasurement, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -156,6 +174,7 @@ class ExperimentReport:
     task_ids: tuple[str, ...]
     grader_version: str
     cache_condition: str
+    telemetry_enabled: bool
     agent_config: AnthropicAgentConfig
     price_card: PriceCard
     standard: ArmReport
@@ -171,12 +190,17 @@ class ExperimentReport:
     incremental_optimization_overhead_usd: Decimal | None
     standard_lifecycle_ledger: OptimizationCostLedger
     optimization_ledger: OptimizationCostLedger
+    budget_guard: ExperimentBudgetGuard | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "billing_basis": "estimated_list_price",
+            "actual_provider_billing_usd": None,
+            "budget": self.budget_guard.to_dict() if self.budget_guard is not None else None,
             "task_ids": list(self.task_ids),
             "grader_version": self.grader_version,
             "cache_condition": self.cache_condition,
+            "telemetry_enabled": self.telemetry_enabled,
             "agent": {
                 "model": self.agent_config.model,
                 "max_tokens": self.agent_config.max_tokens,
@@ -185,6 +209,7 @@ class ExperimentReport:
                 "max_turns": self.agent_config.max_turns,
                 "cache_enabled": self.agent_config.cache_enabled,
                 "cache_ttl": self.agent_config.cache_ttl,
+                "compact_tool_outputs": self.agent_config.compact_tool_outputs,
                 "system_prompt_sha256": hashlib.sha256(
                     self.agent_config.system_prompt.encode("utf-8")
                 ).hexdigest(),
@@ -257,6 +282,7 @@ def load_experiment_config(path: Path, *, project_root: Path) -> ExperimentConfi
         timeout_seconds=agent_data.get("timeout_seconds", 60.0),
         max_retries=agent_data.get("max_retries", 2),
         max_turns=agent_data.get("max_turns", 8),
+        compact_tool_outputs=agent_data.get("compact_tool_outputs", False),
     )
     task_ids = payload.get("task_ids")
     if not isinstance(task_ids, list) or not all(isinstance(item, str) for item in task_ids):
@@ -264,6 +290,38 @@ def load_experiment_config(path: Path, *, project_root: Path) -> ExperimentConfi
     rate_value = payload.get("local_compute_usd_per_hour")
     if rate_value is not None and not isinstance(rate_value, str):
         raise ValueError("local_compute_usd_per_hour must be a decimal string or null")
+    limits_data = payload.get("safety_limits")
+    safety_limits = None
+    if limits_data is not None:
+        if not isinstance(limits_data, dict):
+            raise TypeError("safety_limits must be an object")
+        expected_limit_fields = {
+            "budget_usd",
+            "max_requests",
+            "max_input_tokens",
+            "max_output_tokens",
+            "max_retries",
+            "max_duration_seconds",
+        }
+        if set(limits_data) != expected_limit_fields:
+            raise ValueError(
+                "safety_limits must define exactly: "
+                + ", ".join(sorted(expected_limit_fields))
+            )
+        budget_value = limits_data["budget_usd"]
+        if not isinstance(budget_value, str):
+            raise ValueError("safety_limits.budget_usd must be a decimal string")
+        safety_limits = ExperimentLimits(
+            budget_usd=Decimal(budget_value),
+            max_requests=limits_data["max_requests"],
+            max_input_tokens=limits_data["max_input_tokens"],
+            max_output_tokens=limits_data["max_output_tokens"],
+            max_retries=limits_data["max_retries"],
+            max_duration_seconds=limits_data["max_duration_seconds"],
+        )
+    telemetry_enabled = payload.get("telemetry_enabled", False)
+    if type(telemetry_enabled) is not bool:
+        raise ValueError("telemetry_enabled must be a boolean")
     return ExperimentConfig(
         corpus_path=project_path("corpus_path"),
         tasks_path=project_path("tasks_path"),
@@ -278,6 +336,8 @@ def load_experiment_config(path: Path, *, project_root: Path) -> ExperimentConfi
         cache_condition=cache_condition,
         expected_reuse_runs=payload["expected_reuse_runs"],
         local_compute_usd_per_hour=Decimal(rate_value) if rate_value is not None else None,
+        safety_limits=safety_limits,
+        telemetry_enabled=telemetry_enabled,
     )
 
 
@@ -285,6 +345,8 @@ def run_experiment(
     config: ExperimentConfig,
     agent_factory: AgentFactory,
     grader: Grader,
+    *,
+    budget_guard: ExperimentBudgetGuard | None = None,
 ) -> ExperimentReport:
     snapshot_started = time.perf_counter()
     snapshot = EnvironmentSnapshot.capture(config.corpus_path)
@@ -323,6 +385,7 @@ def run_experiment(
             agent_factory,
             grader,
             contamination,
+            budget_guard,
         )
         optimized = (
             _failed_arm(tasks, snapshot, "index_build_error")
@@ -336,6 +399,7 @@ def run_experiment(
                 agent_factory,
                 grader,
                 contamination,
+                budget_guard,
             )
         )
 
@@ -397,6 +461,7 @@ def run_experiment(
         task_ids=config.task_ids,
         grader_version=config.grader_version,
         cache_condition=config.cache_condition,
+        telemetry_enabled=config.telemetry_enabled,
         agent_config=config.agent_config,
         price_card=config.price_card,
         standard=standard,
@@ -414,7 +479,88 @@ def run_experiment(
         incremental_optimization_overhead_usd=incremental_overhead,
         standard_lifecycle_ledger=standard_ledger,
         optimization_ledger=optimized_ledger,
+        budget_guard=budget_guard,
     )
+
+
+def run_smoke(
+    config: ExperimentConfig,
+    agent_factory: AgentFactory,
+    grader: Grader,
+    *,
+    budget_guard: ExperimentBudgetGuard,
+) -> dict[str, Any]:
+    if len(config.task_ids) != 1:
+        raise ValueError("smoke config must contain exactly one task")
+    if config.cache_condition != "disabled":
+        raise ValueError("smoke config must disable prompt caching")
+    if config.safety_limits is None or budget_guard.limits != config.safety_limits:
+        raise ValueError("smoke config and budget guard must use the same explicit limits")
+
+    snapshot = EnvironmentSnapshot.capture(config.corpus_path)
+    tasks_by_id = {task.id: task for task in load_tasks(config.tasks_path)}
+    task_id = config.task_ids[0]
+    if task_id not in tasks_by_id:
+        raise ValueError(f"configured task ID is missing: {task_id}")
+    task = tasks_by_id[task_id]
+
+    with tempfile.TemporaryDirectory(prefix="tokenpilot-smoke-") as temporary:
+        corpus = snapshot.materialize(Path(temporary) / "standard")
+        arm = _run_arm(
+            [task],
+            snapshot,
+            corpus,
+            None,
+            config,
+            agent_factory,
+            grader,
+            set(),
+            budget_guard,
+        )
+
+    outcome = arm.outcomes[0]
+    valid_response = outcome.error_code is None and outcome.attempts > 0
+    usage_complete = outcome.usage_complete
+    cost_estimated = outcome.estimated_cost_usd is not None
+    tool_executed = outcome.tool_calls > 0
+    errors_handled = (
+        outcome.error_code is None
+        or bool(outcome.attempt_details)
+        or budget_guard.stopped
+    )
+    validation = {
+        "valid_response": valid_response,
+        "usage_complete": usage_complete,
+        "cost_estimated": cost_estimated,
+        "tool_executed": tool_executed,
+        "errors_handled": errors_handled,
+        "passed": (
+            valid_response
+            and usage_complete
+            and cost_estimated
+            and tool_executed
+            and errors_handled
+            and not budget_guard.stopped
+        ),
+    }
+    return {
+        "experiment_type": "anthropic_smoke",
+        "measurement_type": "provider_usage_list_price_estimate",
+        "billing_basis": "estimated_list_price",
+        "actual_provider_billing_usd": None,
+        "tool_output_measurement_type": "offline_token_proxy",
+        "paid_api_requests_executed": budget_guard.to_dict()["requests_used"] > 0,
+        "model": config.agent_config.model,
+        "grader_version": config.grader_version,
+        "cache_condition": config.cache_condition,
+        "compact_tool_outputs": config.agent_config.compact_tool_outputs,
+        "task_id": task_id,
+        "environment_snapshot_sha256": snapshot.content_hash,
+        "pricing_version": config.price_card.pricing_version,
+        "validation": validation,
+        "budget": budget_guard.to_dict(),
+        "task": _arm_to_dict(arm),
+    }
 
 
 def _run_arm(
@@ -426,11 +572,20 @@ def _run_arm(
     agent_factory: AgentFactory,
     grader: Grader,
     contamination: set[str],
+    budget_guard: ExperimentBudgetGuard | None = None,
 ) -> ArmReport:
     outcomes: list[TaskOutcome] = []
-    for task in tasks:
+    for task_index, task in enumerate(tasks):
+        if budget_guard is not None and budget_guard.stopped:
+            stop_reason = budget_guard.stop_reason or "budget_stop"
+            outcomes.extend(
+                _not_run_outcome(remaining_task, stop_reason)
+                for remaining_task in tasks[task_index:]
+            )
+            break
         init_started = time.perf_counter()
         run: AgentRun | None = None
+        tool_events: list[ToolEvent] = []
         grade_started: float | None = None
         grade_duration_ms = 0.0
         try:
@@ -438,7 +593,14 @@ def _run_arm(
                 contamination.add("snapshot_mutated")
                 raise RuntimeError("environment snapshot changed before task execution")
             environment = Environment(corpus, index)
-            tools = EnvironmentToolExecutor(environment, hide_expected_answers=True)
+            tools = EnvironmentToolExecutor(
+                environment,
+                hide_expected_answers=True,
+                telemetry=tool_events if config.telemetry_enabled else None,
+                environment_id=snapshot.content_hash if config.telemetry_enabled else None,
+            )
+            if config.telemetry_enabled:
+                tools.set_context(task.id, 0)
             agent = agent_factory(config.agent_config, config.price_card, tools)
             init_duration_ms = _elapsed(init_started)
             run = agent.run(task.id, task.question)
@@ -548,6 +710,9 @@ def _run_arm(
                 init_duration_ms,
                 grade_duration_ms,
                 tuple(attempts),
+                "completed",
+                tuple(tool_events),
+                run.tool_output_measurements if run is not None else (),
             )
         )
     return ArmReport(snapshot.content_hash, tuple(outcomes))
@@ -616,9 +781,35 @@ def _failed_arm(
                 initialization_ms=0.0,
                 validation_ms=0.0,
                 attempt_details=(),
+                execution_status="not_run",
             )
             for task in tasks
         ),
+    )
+
+
+def _not_run_outcome(task: Task, reason: str) -> TaskOutcome:
+    return TaskOutcome(
+        task_id=task.id,
+        success=False,
+        usage_complete=False,
+        usage=None,
+        estimated_cost_usd=None,
+        retry_cost_usd=None,
+        tool_calls=0,
+        attempts=0,
+        retries=0,
+        failures=0,
+        timeouts=0,
+        elapsed_ms=0.0,
+        tool_time_ms=0.0,
+        error_code=reason,
+        cache_states=(),
+        cache_usage_nonzero=False,
+        initialization_ms=0.0,
+        validation_ms=0.0,
+        attempt_details=(),
+        execution_status="not_run",
     )
 
 
@@ -652,6 +843,14 @@ def _check_cache_conditions(
 
 
 def _arm_to_dict(arm: ArmReport) -> dict[str, Any]:
+    tool_events = tuple(
+        event for outcome in arm.outcomes for event in outcome.tool_events
+    )
+    tool_output_measurements = tuple(
+        measurement
+        for outcome in arm.outcomes
+        for measurement in outcome.tool_output_measurements
+    )
     return {
         "snapshot_hash": arm.snapshot_hash,
         "task_count": arm.task_count,
@@ -667,9 +866,14 @@ def _arm_to_dict(arm: ArmReport) -> dict[str, Any]:
         "retry_cost_usd": _decimal(arm.retry_cost_usd),
         "elapsed_ms": arm.elapsed_ms,
         "tool_time_ms": sum(outcome.tool_time_ms for outcome in arm.outcomes),
+        "telemetry_measurement_type": "offline_token_proxy",
+        "telemetry": summarize_tool_events(tool_events),
+        "tool_events": [_tool_event_to_dict(event) for event in tool_events],
+        "tool_output_compaction": _compaction_summary(tool_output_measurements),
         "tasks": [
             {
                 "task_id": outcome.task_id,
+                "execution_status": outcome.execution_status,
                 "success": outcome.success,
                 "usage_complete": outcome.usage_complete,
                 "usage": _usage_to_dict(outcome.usage),
@@ -690,9 +894,55 @@ def _arm_to_dict(arm: ArmReport) -> dict[str, Any]:
                 "attempt_details": [
                     _attempt_to_dict(attempt) for attempt in outcome.attempt_details
                 ],
+                "telemetry": summarize_tool_events(outcome.tool_events),
+                "tool_events": [
+                    _tool_event_to_dict(event) for event in outcome.tool_events
+                ],
+                "tool_output_compaction": _compaction_summary(
+                    outcome.tool_output_measurements
+                ),
             }
             for outcome in arm.outcomes
         ],
+    }
+
+
+def _compaction_summary(
+    measurements: tuple[ToolOutputMeasurement, ...],
+) -> dict[str, Any]:
+    original_bytes = sum(item.original_bytes for item in measurements)
+    sent_bytes = sum(item.sent_bytes for item in measurements)
+    original_proxy_tokens = sum(item.original_proxy_tokens for item in measurements)
+    sent_proxy_tokens = sum(item.sent_proxy_tokens for item in measurements)
+    return {
+        "measurement_type": "offline_token_proxy",
+        "tool_results": len(measurements),
+        "original_bytes": original_bytes,
+        "sent_bytes": sent_bytes,
+        "bytes_saved": original_bytes - sent_bytes,
+        "original_proxy_tokens": original_proxy_tokens,
+        "sent_proxy_tokens": sent_proxy_tokens,
+        "proxy_tokens_saved": original_proxy_tokens - sent_proxy_tokens,
+        "compaction_duration_ms": sum(
+            item.compaction_duration_ms for item in measurements
+        ),
+    }
+
+
+def _tool_event_to_dict(event: ToolEvent) -> dict[str, Any]:
+    return {
+        "event_id": event.event_id,
+        "task_id": event.task_id,
+        "turn_index": event.turn_index,
+        "environment_id": event.environment_id,
+        "tool_name": event.tool_name,
+        "arguments_sha256": event.arguments_sha256,
+        "result_bytes": event.result_bytes,
+        "result_proxy_tokens": event.result_proxy_tokens,
+        "result_item_count": event.result_item_count,
+        "duration_ms": event.duration_ms,
+        "success": event.success,
+        "error_type": event.error_type,
     }
 
 

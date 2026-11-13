@@ -24,6 +24,14 @@ tokenpilot demo
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
+Run the deterministic offline optimizer:
+
+```bash
+tokenpilot optimize --config config/optimization/offline.json
+```
+
+It generates scripted training traces, proposes metadata navigation candidates, selects only candidates that preserve validation quality and reduce the input-token proxy, then evaluates the selected environment once on the held-out split. The JSON report is written under `.tokenpilot/runs/optimization.json`. Preview the split and limits without running the optimizer with `tokenpilot optimize --dry-run`.
+
 Preview the configured standard-versus-optimized Anthropic experiment without making a request:
 
 ```bash
@@ -37,19 +45,38 @@ export ANTHROPIC_API_KEY=...
 tokenpilot experiment --confirm-paid
 ```
 
-Live requests may incur provider charges. The dry run is the default recommended first step.
+For a single-task standard-arm smoke check, preview the exact bounded configuration first:
+
+```bash
+tokenpilot smoke --dry-run
+```
+
+Only run the live smoke command after reviewing its USD 0.50 reserved exposure, four-request, token, retry, and duration limits and explicitly authorizing provider use:
+
+```bash
+tokenpilot smoke --confirm-paid
+```
+
+Live requests may incur provider charges. The local limits are conservative exposure controls, not guarantees of the provider's final bill. Dry runs are network-free and are the recommended first step.
 
 ## Current capabilities
 
 - Offline baseline-versus-index benchmark with a task-specific grader.
 - Provider-usage accounting and Decimal list-price estimates from an explicit price card.
 - Anthropic Messages API adapter with cache usage, retry, and request timing records.
+- Confirm-gated one-task Anthropic smoke runner with token-count preflight, shared exposure limits, and serialized usage/cost validation.
+- Optional tool telemetry that stores hashed arguments and output-size proxies, not prompts or raw tool results.
+- Optional JSON tool-result whitespace compaction with semantic-equivalence checks and separate byte/proxy measurements.
 - Offline experiment runner that compares both arms on the same immutable corpus snapshot and task set.
+- Deterministic offline optimizer with disjoint training, validation, and holdout splits; candidate lifecycle records; quality-gated selection; and rollback.
 - Synthetic fixtures for repeatable local tests.
 
 ## Limitations
 
 - Offline token counts are proxies, not provider tokenization or billing.
+- The optimizer's agent and training traces are scripted simulations over synthetic fixtures, not a real LLM or real agent trajectories.
+- Validation and holdout results from the offline optimizer are fixture-evaluation results, not evidence of production generalization.
+- The optimizer reports measured local wall-clock overhead, but does not estimate API dollars from proxy tokens.
 - A list-price estimate is not an invoice amount.
 - The synthetic benchmark does not establish production performance or savings.
 - The experiment runner is implemented but has not been validated using paid live requests.
