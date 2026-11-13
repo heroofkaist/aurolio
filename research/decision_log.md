@@ -1,0 +1,11 @@
+# Decision log
+
+2026-11-13 — Start with standard-library-only offline tracing and a deterministic metadata index. Purpose: validate benchmark plumbing without paying for model calls. No claim of EnvOpt replication or real-world savings. Next: connect a metered API adapter after budgeting and paper method audit.
+
+2026-11-13 — Reviewed EnvOpt v1 Section 2, Agency v1 Sections 2 and 4, and Airbnb Agent Harness Optimizer README/LICENSE at commit `0d7652b42296c8df07532fa3787fc956250741e7`. Recorded the detailed method comparison and replication protocol in `research/envopt_replication_spec.md`. Existing test/demo results are smoke-test evidence only.
+
+2026-11-13 — The user confirmed direct Anthropic Messages API as the future first agent adapter. Implemented the first independent component as a pure-Python Decimal usage-cost calculator with explicit cache TTL rates. It adds no SDK and made no API calls; its outputs are list-price estimates, not actual billed amounts.
+
+2026-11-13 — Verified the adapter measurement design against Anthropic's official Messages API, prompt-caching, and pricing documentation and pinned the official Python SDK usage-schema reference to `5139cf2e7d07aa618a6c30b7e0c712f10ccb5ad9` (Apache-2.0; reference only, no code imported). Cache-creation TTL breakdown is optional in the current schema; the adapter must use the configured single TTL only when breakdown is absent, or flag usage/cost incomplete.
+
+2026-11-13 — Final verification: `PYTHONPATH=src python3 -m unittest discover -s tests -v` passed 9/9 tests. Offline demo passed all 8 tasks in both modes and retained null `billed_usd`, `index_cost_usd`, and `net_cost_savings`; its input-token proxy was 9,664 baseline vs. 1,305 topic-index (not actual token or cost savings). Ruff was unavailable (`ruff: command not found`); no tool/dependency was installed.

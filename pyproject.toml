@@ -1,0 +1,18 @@
+[project]
+name = "tokenpilot"
+version = "0.1.0"
+description = "Tools for measuring and optimizing AI-agent execution costs"
+requires-python = ">=3.11"
+
+[project.scripts]
+tokenpilot = "tokenpilot.cli:main"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100

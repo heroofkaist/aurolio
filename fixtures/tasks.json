@@ -1,0 +1,10 @@
+[
+  {"id":"upload-chunk", "question":"What is the upload chunk size limit?", "expected":"10 MiB"},
+  {"id":"auth-session", "question":"What is the auth session duration?", "expected":"24 hours"},
+  {"id":"billing-retry", "question":"What is the billing retry interval?", "expected":"12 hours"},
+  {"id":"grading-score", "question":"What is the grading score range?", "expected":"0 through 100"},
+  {"id":"database-pool", "question":"What is the database pool size?", "expected":"15 connections"},
+  {"id":"queue-timeout", "question":"What is the queue timeout?", "expected":"90 seconds"},
+  {"id":"notifications-batch", "question":"What is the notifications batch limit?", "expected":"50 messages"},
+  {"id":"audit-retention", "question":"What is the audit retention period?", "expected":"180 days"}
+]
