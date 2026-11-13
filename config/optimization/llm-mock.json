@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "corpus_path": "fixtures/corpus",
+  "tasks_path": "fixtures/tasks.json",
+  "training_task_ids": [
+    "upload-chunk",
+    "auth-session",
+    "billing-retry",
+    "grading-score"
+  ],
+  "validation_task_ids": [
+    "database-pool",
+    "queue-timeout"
+  ],
+  "holdout_task_ids": [
+    "notifications-batch",
+    "audit-retention"
+  ],
+  "grader_version": "exact-match-v1",
+  "minimum_validation_success_rate": 1.0,
+  "expected_reuse_runs": 4,
+  "local_compute_usd_per_hour": "2.00",
+  "max_local_compute_usd": "0.10",
+  "max_candidates": 4,
+  "max_iterations": 2,
+  "max_evaluations": 12,
+  "max_duration_seconds": 30,
+  "researcher": {
+    "mode": "mock_llm",
+    "max_proposals_per_response": 3,
+    "max_calls_per_optimization": 2,
+    "max_context_bytes": 16384,
+    "max_input_tokens": 4096,
+    "max_output_tokens": 256,
+    "max_tokens_per_response": 256,
+    "max_response_bytes": 16384,
+    "max_reserved_exposure_usd": "0.00"
+  }
+}

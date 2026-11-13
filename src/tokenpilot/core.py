@@ -58,13 +58,21 @@ class Environment:
         q = tokens(question)
         if index_data.get("strategy") == "term_postings":
             known_filenames = {path.name for path in self.docs}
-            matches = {
-                filename
+            postings = {
+                entry["term"]: set(entry["paths"]) & known_filenames
                 for entry in index_data["entries"]
-                if entry["term"] in q
-                for filename in entry["paths"]
-                if filename in known_filenames
             }
+            policy = index_data.get("match_policy", "any")
+            if policy == "any":
+                matches = set().union(*(postings.get(term, set()) for term in q))
+            elif policy == "all":
+                matches = (
+                    set.intersection(*(postings.get(term, set()) for term in sorted(q)))
+                    if q
+                    else set()
+                )
+            else:
+                raise ValueError(f"unsupported navigation match policy: {policy}")
             if not matches:
                 return self.docs, "fallback: no index match"
             filenames = sorted(matches)
@@ -73,7 +81,19 @@ class Environment:
                 f"navigation map matches: {', '.join(filenames)}",
             )
         entries = index_data["entries"]
-        scored = [(len(q & set(entry["keywords"])), entry["filename"]) for entry in entries]
+        ranking = index_data.get("ranking", "keyword_overlap")
+        if ranking == "keyword_overlap":
+            scored = [
+                (len(q & set(entry["keywords"])), entry["filename"])
+                for entry in entries
+            ]
+        elif ranking == "filename_overlap":
+            scored = [
+                (len(q & tokens(entry["filename"])), entry["filename"])
+                for entry in entries
+            ]
+        else:
+            raise ValueError(f"unsupported metadata ranking: {ranking}")
         best = max((score for score, _ in scored), default=0)
         if best == 0:
             return self.docs, "fallback: no index match"

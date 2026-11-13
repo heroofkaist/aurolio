@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     optimize_parser = commands.add_parser(
-        "optimize", help="Run the deterministic offline environment optimizer"
+        "optimize", help="Run the configured offline environment optimizer"
     )
     optimize_parser.add_argument(
         "--config",
@@ -93,7 +93,8 @@ def main(argv: list[str] | None = None) -> None:
             print(
                 json.dumps(
                     {
-                        "optimization": "deterministic-offline",
+                        "optimization": f"{optimization_config.researcher_mode}-offline",
+                        "researcher_mode": optimization_config.researcher_mode,
                         "config_path": str(config_path),
                         "config_sha256": optimization_config.config_sha256,
                         "training_task_ids": list(optimization_config.training_task_ids),
@@ -103,6 +104,28 @@ def main(argv: list[str] | None = None) -> None:
                         "max_iterations": optimization_config.max_iterations,
                         "max_evaluations": optimization_config.max_evaluations,
                         "max_duration_seconds": optimization_config.max_duration_seconds,
+                        "max_researcher_proposals_per_response": (
+                            optimization_config.max_researcher_proposals_per_response
+                        ),
+                        "max_researcher_calls": optimization_config.max_researcher_calls,
+                        "max_researcher_context_bytes": (
+                            optimization_config.max_researcher_context_bytes
+                        ),
+                        "max_researcher_input_tokens": (
+                            optimization_config.max_researcher_input_tokens
+                        ),
+                        "max_researcher_output_tokens": (
+                            optimization_config.max_researcher_output_tokens
+                        ),
+                        "max_researcher_tokens_per_response": (
+                            optimization_config.max_researcher_tokens_per_response
+                        ),
+                        "max_researcher_response_bytes": (
+                            optimization_config.max_researcher_response_bytes
+                        ),
+                        "max_researcher_exposure_usd": (
+                            str(optimization_config.max_researcher_exposure_usd)
+                        ),
                         "local_compute_usd_per_hour": (
                             str(optimization_config.local_compute_usd_per_hour)
                             if optimization_config.local_compute_usd_per_hour is not None
