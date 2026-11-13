@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+
 from tokenpilot.core import Environment, build_index, demo, load_tasks, run_task
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,16 @@ class ExperimentTests(unittest.TestCase):
             data = build_index(CORPUS, p)
             self.assertTrue(all(set(e) == {'filename', 'keywords'} for e in data['entries']))
             self.assertNotIn('10 MiB', json.dumps(data))
+
+    def test_index_building_does_not_require_or_read_expected_answers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = Path(tmp) / "corpus"
+            corpus.mkdir()
+            (corpus / "guide.md").write_text("topic: guide\n", encoding="utf-8")
+
+            data = build_index(corpus, Path(tmp) / "index.json")
+
+        self.assertEqual(data["entries"], [{"filename": "guide.md", "keywords": ["guide"]}])
 
     def test_report_does_not_fake_billed_savings(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,22 @@
+name: Offline tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check src/tokenpilot/anthropic_agent.py src/tokenpilot/tools.py src/tokenpilot/usage.py src/tokenpilot/pricing.py src/tokenpilot/snapshots.py src/tokenpilot/costs.py src/tokenpilot/experiment.py src/tokenpilot/cli.py src/tokenpilot/core.py tests/test_anthropic_agent.py tests/test_anthropic_usage.py tests/test_experiment.py tests/test_tools.py tests/test_core.py
+      - run: python -m unittest discover -s tests -v
