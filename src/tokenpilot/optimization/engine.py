@@ -44,10 +44,16 @@ class OptimizationConfig:
     researcher_mode: str
     max_researcher_proposals_per_response: int
     max_researcher_calls: int
-    max_researcher_tokens_per_response: int
+    max_researcher_context_bytes: int
     max_researcher_response_bytes: int
+    max_researcher_input_tokens: int
+    max_researcher_output_tokens: int
     max_researcher_exposure_usd: Decimal
     config_sha256: str
+
+    @property
+    def max_researcher_tokens_per_response(self) -> int:
+        return self.max_researcher_output_tokens
 
     def __post_init__(self) -> None:
         if self.grader_version != "exact-match-v1":
@@ -81,8 +87,10 @@ class OptimizationConfig:
         for name in (
             "max_researcher_proposals_per_response",
             "max_researcher_calls",
-            "max_researcher_tokens_per_response",
+            "max_researcher_context_bytes",
             "max_researcher_response_bytes",
+            "max_researcher_input_tokens",
+            "max_researcher_output_tokens",
         ):
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -174,8 +182,11 @@ def load_optimization_config(
         "mode",
         "max_proposals_per_response",
         "max_calls_per_optimization",
-        "max_tokens_per_response",
+        "max_context_bytes",
         "max_response_bytes",
+        "max_input_tokens",
+        "max_output_tokens",
+        "max_tokens_per_response",
         "max_reserved_exposure_usd",
     }
     if set(researcher_config) - allowed_researcher_keys:
@@ -187,21 +198,27 @@ def load_optimization_config(
         "anthropic",
     }:
         raise ValueError("researcher.mode must be deterministic, mock_llm, or anthropic")
-    researcher_limits: dict[str, int] = {}
-    for config_key, field_name, default in (
-        (
-            "max_proposals_per_response",
-            "max_researcher_proposals_per_response",
-            min(4, limits["max_candidates"]),
-        ),
-        ("max_calls_per_optimization", "max_researcher_calls", 2),
-        ("max_tokens_per_response", "max_researcher_tokens_per_response", 512),
-        ("max_response_bytes", "max_researcher_response_bytes", 16_384),
+    max_response_bytes = researcher_config.get("max_response_bytes", 16_384)
+    max_context_bytes = researcher_config.get("max_context_bytes", max_response_bytes)
+    max_input_tokens = researcher_config.get("max_input_tokens", 4096)
+    max_output_tokens = researcher_config.get(
+        "max_output_tokens",
+        researcher_config.get("max_tokens_per_response", 512),
+    )
+    max_proposals = researcher_config.get(
+        "max_proposals_per_response", min(4, limits["max_candidates"])
+    )
+    max_calls = researcher_config.get("max_calls_per_optimization", 2)
+    for name, value in (
+        ("max_proposals_per_response", max_proposals),
+        ("max_calls_per_optimization", max_calls),
+        ("max_context_bytes", max_context_bytes),
+        ("max_response_bytes", max_response_bytes),
+        ("max_input_tokens", max_input_tokens),
+        ("max_output_tokens", max_output_tokens),
     ):
-        value = researcher_config.get(config_key, default)
         if type(value) is not int or value < 1:
-            raise ValueError(f"researcher.{config_key} must be a positive integer")
-        researcher_limits[field_name] = value
+            raise ValueError(f"researcher.{name} must be a positive integer")
     exposure_value = researcher_config.get("max_reserved_exposure_usd", "0")
     if not isinstance(exposure_value, str):
         raise TypeError("researcher.max_reserved_exposure_usd must be a decimal string")
@@ -233,16 +250,12 @@ def load_optimization_config(
         local_compute_usd_per_hour=local_rate,
         max_local_compute_usd=local_budget,
         researcher_mode=researcher_mode,
-        max_researcher_proposals_per_response=researcher_limits[
-            "max_researcher_proposals_per_response"
-        ],
-        max_researcher_calls=researcher_limits["max_researcher_calls"],
-        max_researcher_tokens_per_response=researcher_limits[
-            "max_researcher_tokens_per_response"
-        ],
-        max_researcher_response_bytes=researcher_limits[
-            "max_researcher_response_bytes"
-        ],
+        max_researcher_proposals_per_response=max_proposals,
+        max_researcher_calls=max_calls,
+        max_researcher_context_bytes=max_context_bytes,
+        max_researcher_response_bytes=max_response_bytes,
+        max_researcher_input_tokens=max_input_tokens,
+        max_researcher_output_tokens=max_output_tokens,
         max_researcher_exposure_usd=researcher_exposure,
         config_sha256=hashlib.sha256(config_path.read_bytes()).hexdigest(),
     )
@@ -1078,10 +1091,21 @@ def run_optimization(
         ],
     }
     all_tool_summary = summarize_tool_events(all_training_events)
+    researcher_limits = {
+        "max_proposals_per_response": config.max_researcher_proposals_per_response,
+        "max_calls": config.max_researcher_calls,
+        "max_context_bytes": config.max_researcher_context_bytes,
+        "max_input_tokens": config.max_researcher_input_tokens,
+        "max_output_tokens": config.max_researcher_output_tokens,
+        "max_tokens_per_response": config.max_researcher_tokens_per_response,
+        "max_response_bytes": config.max_researcher_response_bytes,
+        "max_reserved_exposure_usd": str(config.max_researcher_exposure_usd),
+    }
     researcher_report = _researcher_report(
         config.researcher_mode,
         researcher_runs,
         researcher_proposal_outcomes,
+        limits=researcher_limits,
     )
     if config.researcher_mode == "mock_llm":
         simulation_details = [
@@ -1234,10 +1258,13 @@ def run_optimization(
                 config.max_researcher_proposals_per_response
             ),
             "max_researcher_calls": config.max_researcher_calls,
+            "max_researcher_context_bytes": config.max_researcher_context_bytes,
+            "max_researcher_response_bytes": config.max_researcher_response_bytes,
+            "max_researcher_input_tokens": config.max_researcher_input_tokens,
+            "max_researcher_output_tokens": config.max_researcher_output_tokens,
             "max_researcher_tokens_per_response": (
                 config.max_researcher_tokens_per_response
             ),
-            "max_researcher_response_bytes": config.max_researcher_response_bytes,
             "max_researcher_exposure_usd": str(config.max_researcher_exposure_usd),
             "max_local_compute_usd": (
                 str(config.max_local_compute_usd)
@@ -1265,10 +1292,12 @@ def _make_researcher(config: OptimizationConfig) -> Any:
         limits = ResearcherLimits(
             max_proposals_per_response=config.max_researcher_proposals_per_response,
             max_calls_per_optimization=config.max_researcher_calls,
-            max_tokens_per_response=config.max_researcher_tokens_per_response,
+            max_context_bytes=config.max_researcher_context_bytes,
             max_response_bytes=config.max_researcher_response_bytes,
+            max_input_tokens=config.max_researcher_input_tokens,
+            max_output_tokens=config.max_researcher_output_tokens,
             max_reserved_exposure_usd=config.max_researcher_exposure_usd,
-            max_duration_seconds=config.max_duration_seconds,
+            max_duration_seconds=float(config.max_duration_seconds),
         )
         return LLMResearcher(MockLLMProposalProvider(), limits, mode="mock_llm")
     raise RuntimeError("live Anthropic researcher mode is disabled in Stage 5A")
@@ -1305,6 +1334,8 @@ def _researcher_report(
     mode: str,
     runs: list[ResearcherRun],
     proposal_outcomes: list[dict[str, Any]],
+    *,
+    limits: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     provider_runs = [
         run
@@ -1358,8 +1389,12 @@ def _researcher_report(
         measurement_type = "provider_reported" if provider_usage_complete else "unknown"
     else:
         measurement_type = "not_applicable"
+    http_requests = sum(
+        run.token_count_requests + run.messages_requests for run in provider_runs
+    )
     return {
         "mode": mode,
+        "limits": limits or {},
         "calls": sum(run.calls for run in runs),
         "attempts": sum(run.attempts for run in runs),
         "retries": sum(run.retries for run in runs),
@@ -1380,7 +1415,10 @@ def _researcher_report(
             if item["transformation"] is not None
         ],
         "proposal_outcomes": proposal_outcomes,
-        "paid_provider_requests_executed": sum(run.attempts for run in provider_runs),
+        "http_requests": http_requests,
+        "token_count_requests": sum(run.token_count_requests for run in provider_runs),
+        "messages_requests": sum(run.messages_requests for run in provider_runs),
+        "paid_provider_requests_executed": http_requests,
         "actual_provider_billing_usd": None,
         "usage": {
             "measurement_type": measurement_type,

@@ -108,6 +108,15 @@ def main(argv: list[str] | None = None) -> None:
                             optimization_config.max_researcher_proposals_per_response
                         ),
                         "max_researcher_calls": optimization_config.max_researcher_calls,
+                        "max_researcher_context_bytes": (
+                            optimization_config.max_researcher_context_bytes
+                        ),
+                        "max_researcher_input_tokens": (
+                            optimization_config.max_researcher_input_tokens
+                        ),
+                        "max_researcher_output_tokens": (
+                            optimization_config.max_researcher_output_tokens
+                        ),
                         "max_researcher_tokens_per_response": (
                             optimization_config.max_researcher_tokens_per_response
                         ),

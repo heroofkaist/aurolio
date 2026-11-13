@@ -22,6 +22,13 @@ class OptimizationEngineTests(unittest.TestCase):
 
         researcher = report["researcher"]
         self.assertEqual(researcher["mode"], "mock_llm")
+        self.assertEqual(researcher["http_requests"], 0)
+        self.assertEqual(researcher["token_count_requests"], 0)
+        self.assertEqual(researcher["messages_requests"], 0)
+        self.assertEqual(researcher["limits"]["max_context_bytes"], 16384)
+        self.assertEqual(researcher["limits"]["max_input_tokens"], 4096)
+        self.assertEqual(researcher["limits"]["max_output_tokens"], 256)
+        self.assertEqual(researcher["limits"]["max_response_bytes"], 16384)
         self.assertGreaterEqual(researcher["calls"], 1)
         self.assertEqual(researcher["paid_provider_requests_executed"], 0)
         self.assertEqual(researcher["usage"]["measurement_type"], "simulated_token_proxy")
