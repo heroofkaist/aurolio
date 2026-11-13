@@ -34,7 +34,7 @@ class Task:
 class Trace:
     task_id: str
     mode: str
-    success: bool
+    success: bool | None
     response: str
     files_read: list[str]
     input_token_proxy: int
@@ -54,8 +54,25 @@ class Environment:
     def select(self, question: str) -> tuple[list[Path], str]:
         if not self.index:
             return self.docs, ""
-        entries = json.loads(self.index.read_text(encoding="utf-8"))["entries"]
+        index_data = json.loads(self.index.read_text(encoding="utf-8"))
         q = tokens(question)
+        if index_data.get("strategy") == "term_postings":
+            known_filenames = {path.name for path in self.docs}
+            matches = {
+                filename
+                for entry in index_data["entries"]
+                if entry["term"] in q
+                for filename in entry["paths"]
+                if filename in known_filenames
+            }
+            if not matches:
+                return self.docs, "fallback: no index match"
+            filenames = sorted(matches)
+            return (
+                [self.corpus / filename for filename in filenames],
+                f"navigation map matches: {', '.join(filenames)}",
+            )
+        entries = index_data["entries"]
         scored = [(len(q & set(entry["keywords"])), entry["filename"]) for entry in entries]
         best = max((score for score, _ in scored), default=0)
         if best == 0:
@@ -66,31 +83,65 @@ class Environment:
 
 def read_topic_answer(doc: Path) -> tuple[str, str]:
     text = doc.read_text(encoding="utf-8")
+    return _parse_topic_answer(text, doc)
+
+
+def _parse_topic_answer(text: str, source: Path) -> tuple[str, str]:
     topic = re.search(r"^topic:\s*(.*)$", text, flags=re.MULTILINE)
     answer = re.search(r"^answer:\s*(.*)$", text, flags=re.MULTILINE)
     if not topic or not answer:
-        raise ValueError(f"Missing topic/answer in {doc}")
+        raise ValueError(f"Missing topic/answer in {source}")
     return topic.group(1), answer.group(1)
 
 
-def run_task(task: Task, environment: Environment, mode: str) -> Trace:
+def run_task(
+    task: Task,
+    environment: Environment,
+    mode: str,
+    *,
+    telemetry: list | None = None,
+    environment_id: str | None = None,
+    grade: bool = True,
+) -> Trace:
     start = time.perf_counter()
-    selected, routing_observation = environment.select(task.question)
-    # Only selected documents enter the mock agent's context.
-    observations = [(p, p.read_text(encoding="utf-8")) for p in selected]
+    from .tools import EnvironmentToolExecutor
+
+    executor = EnvironmentToolExecutor(
+        environment,
+        telemetry=telemetry,
+        environment_id=environment_id,
+    )
+    if telemetry is not None:
+        executor.set_context(task.id, 0)
+    search_result = executor.execute("search_files", {"query": task.question})
+    filenames = search_result["files"]
+    observations = [
+        (environment.corpus / filename, executor.execute("read_file", {"filename": filename})["content"])
+        for filename in filenames
+    ]
     ranked: list[tuple[int, str]] = []
-    for p, _ in observations:
-        topic, answer = read_topic_answer(p)
+    for path, content in observations:
+        topic, answer = _parse_topic_answer(content, path)
         ranked.append((len(tokens(task.question) & tokens(topic)), answer))
     max_score = max((score for score, _ in ranked), default=0)
     response = next((answer for score, answer in ranked if score == max_score), "") if max_score else ""
-    consumed = task.question + "\n" + routing_observation + "\n" + "\n".join(s for _, s in observations)
+    consumed = (
+        task.question
+        + "\n"
+        + search_result["notice"]
+        + "\n"
+        + "\n".join(content for _, content in observations)
+    )
     return Trace(
         task_id=task.id,
         mode=mode,
-        success=response.strip().casefold() == task.expected.strip().casefold(),
+        success=(
+            response.strip().casefold() == task.expected.strip().casefold()
+            if grade
+            else None
+        ),
         response=response,
-        files_read=[p.name for p, _ in observations],
+        files_read=[path.name for path, _ in observations],
         input_token_proxy=token_proxy(consumed),
         output_token_proxy=token_proxy(response),
         elapsed_ms=round((time.perf_counter() - start) * 1000, 4),

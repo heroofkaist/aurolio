@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "corpus_path": "fixtures/corpus",
+  "tasks_path": "fixtures/tasks.json",
+  "price_card_path": "config/pricing/anthropic-direct-2026-11-13.json",
+  "agent": {
+    "model": "claude-haiku-4-5",
+    "max_tokens": 512,
+    "system_prompt": "Answer the question using only the available environment tools. Do not guess.",
+    "timeout_seconds": 30,
+    "max_retries": 0,
+    "max_turns": 3
+  },
+  "task_ids": [
+    "upload-chunk"
+  ],
+  "grader_version": "exact-match-v1",
+  "cache_condition": "disabled",
+  "telemetry_enabled": true,
+  "expected_reuse_runs": 1,
+  "local_compute_usd_per_hour": "2.00",
+  "safety_limits": {
+    "budget_usd": "0.50",
+    "max_requests": 4,
+    "max_input_tokens": 4096,
+    "max_output_tokens": 512,
+    "max_retries": 0,
+    "max_duration_seconds": 120
+  }
+}

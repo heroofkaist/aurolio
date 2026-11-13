@@ -15,7 +15,15 @@ from typing import Any
 import anthropic
 import httpx2
 
-from .tools import TOOL_SCHEMAS, EnvironmentToolExecutor, ToolExecutionError
+from .budget import BudgetLimitExceeded, ExperimentBudgetGuard, RequestReservation
+from .core import token_proxy
+from .optimization.transforms import compact_json_tool_output
+from .tools import (
+    TOOL_SCHEMAS,
+    EnvironmentToolExecutor,
+    ToolExecutionError,
+    ToolOutputMeasurement,
+)
 from .usage import (
     AnthropicUsageObservation,
     PriceCard,
@@ -39,6 +47,7 @@ class AnthropicAgentConfig:
     retry_base_delay_seconds: float = 0.5
     retry_max_delay_seconds: float = 8.0
     max_turns: int = 8
+    compact_tool_outputs: bool = False
 
     def __post_init__(self) -> None:
         if not self.model.strip() or not self.system_prompt.strip():
@@ -56,6 +65,8 @@ class AnthropicAgentConfig:
             raise ValueError("max_retries must be a non-negative integer")
         if type(self.max_turns) is not int or self.max_turns < 1:
             raise ValueError("max_turns must be a positive integer")
+        if type(self.compact_tool_outputs) is not bool:
+            raise ValueError("compact_tool_outputs must be a boolean")
         for name in ("retry_base_delay_seconds", "retry_max_delay_seconds"):
             value = getattr(self, name)
             if not math.isfinite(value) or value < 0:
@@ -90,6 +101,7 @@ class AgentRun:
     elapsed_ms: float
     error_code: str | None
     tool_time_ms: float = 0.0
+    tool_output_measurements: tuple[ToolOutputMeasurement, ...] = ()
 
     @property
     def retry_count(self) -> int:
@@ -129,14 +141,21 @@ class AnthropicMessagesAgent:
         *,
         client: Any,
         sleeper: Callable[[float], None] = time.sleep,
+        budget_guard: ExperimentBudgetGuard | None = None,
     ):
         if prices.provider != "anthropic" or prices.model != config.model:
             raise ValueError("price card provider/model must match the Anthropic agent config")
+        if budget_guard is not None:
+            if config.max_tokens > budget_guard.limits.max_output_tokens:
+                raise ValueError("agent max_tokens exceeds the experiment output-token limit")
+            if config.max_retries > budget_guard.limits.max_retries:
+                raise ValueError("agent max_retries exceeds the experiment retry limit")
         self.config = config
         self.prices = prices
         self.tools = tools
         self.client = client
         self._sleep = sleeper
+        self.budget_guard = budget_guard
 
     def run(self, task_id: str, prompt: str) -> AgentRun:
         if not task_id.strip() or not prompt.strip():
@@ -146,19 +165,31 @@ class AnthropicMessagesAgent:
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         tool_calls = 0
         tool_time_ms = 0.0
+        tool_output_measurements: list[ToolOutputMeasurement] = []
 
-        for _turn in range(self.config.max_turns):
+        def finish(answer: str, error_code: str | None) -> AgentRun:
+            return self._result(
+                task_id,
+                answer,
+                attempts,
+                tool_calls,
+                started,
+                error_code,
+                tool_time_ms,
+                tuple(tool_output_measurements),
+            )
+
+        for turn_index in range(1, self.config.max_turns + 1):
+            set_context = getattr(self.tools, "set_context", None)
+            if callable(set_context):
+                set_context(task_id, turn_index)
             response, error_code = self._request(messages, attempts)
             if response is None:
-                return self._result(
-                    task_id, "", attempts, tool_calls, started, error_code, tool_time_ms
-                )
+                return finish("", error_code)
 
             content = _field(response, "content")
             if not isinstance(content, Sequence) or isinstance(content, (str, bytes)):
-                return self._result(
-                    task_id, "", attempts, tool_calls, started, "invalid_response", tool_time_ms
-                )
+                return finish("", "invalid_response")
 
             blocks: list[dict[str, Any]] = []
             tool_blocks: list[dict[str, Any]] = []
@@ -175,25 +206,13 @@ class AnthropicMessagesAgent:
                             raise ValueError("text block has no string text")
                         text_blocks.append(text)
             except (TypeError, ValueError):
-                return self._result(
-                    task_id, "", attempts, tool_calls, started, "invalid_response", tool_time_ms
-                )
+                return finish("", "invalid_response")
 
             if not tool_blocks:
-                return self._result(
-                    task_id,
-                    "\n".join(text_blocks),
-                    attempts,
-                    tool_calls,
-                    started,
-                    None,
-                    tool_time_ms,
-                )
+                return finish("\n".join(text_blocks), None)
             tool_calls += len(tool_blocks)
             if len(attempts) >= self.config.max_turns:
-                return self._result(
-                    task_id, "", attempts, tool_calls, started, "max_turns", tool_time_ms
-                )
+                return finish("", "max_turns")
 
             results: list[dict[str, Any]] = []
             for block in tool_blocks:
@@ -201,37 +220,47 @@ class AnthropicMessagesAgent:
                 name = block.get("name")
                 arguments = block.get("input")
                 if not isinstance(tool_id, str) or not tool_id or not isinstance(name, str):
-                    return self._result(
-                        task_id,
-                        "",
-                        attempts,
-                        tool_calls,
-                        started,
-                        "invalid_tool_call",
-                        tool_time_ms,
-                    )
+                    return finish("", "invalid_tool_call")
+                if self.budget_guard is not None:
+                    try:
+                        self.budget_guard.check_deadline()
+                    except BudgetLimitExceeded as error:
+                        return finish("", error.reason)
                 tool_started = time.perf_counter()
                 try:
                     output = self.tools.execute(name, arguments)
                 except ToolExecutionError:
                     tool_time_ms += _elapsed_ms(tool_started)
-                    return self._result(
-                        task_id, "", attempts, tool_calls, started, "tool_error", tool_time_ms
-                    )
+                    return finish("", "tool_error")
                 tool_time_ms += _elapsed_ms(tool_started)
+                raw_result = json.dumps(output, sort_keys=True)
+                compaction_started = time.perf_counter()
+                if self.config.compact_tool_outputs:
+                    sent_result = compact_json_tool_output(raw_result)
+                    compaction_duration_ms = _elapsed_ms(compaction_started)
+                else:
+                    sent_result = raw_result
+                    compaction_duration_ms = 0.0
+                tool_output_measurements.append(
+                    ToolOutputMeasurement(
+                        original_bytes=len(raw_result.encode("utf-8")),
+                        sent_bytes=len(sent_result.encode("utf-8")),
+                        original_proxy_tokens=token_proxy(raw_result),
+                        sent_proxy_tokens=token_proxy(sent_result),
+                        compaction_duration_ms=compaction_duration_ms,
+                    )
+                )
                 results.append(
                     {
                         "type": "tool_result",
                         "tool_use_id": tool_id,
-                        "content": json.dumps(output, sort_keys=True),
+                        "content": sent_result,
                     }
                 )
             messages.append({"role": "assistant", "content": blocks})
             messages.append({"role": "user", "content": results})
 
-        return self._result(
-            task_id, "", attempts, tool_calls, started, "max_turns", tool_time_ms
-        )
+        return finish("", "max_turns")
 
     def _request(
         self,
@@ -259,12 +288,32 @@ class AnthropicMessagesAgent:
         }
 
         for retry_index in range(self.config.max_retries + 1):
+            reservation: RequestReservation | None = None
+            request_args = request
+            if self.budget_guard is not None:
+                input_tokens, preflight_error = self._preflight_input(request)
+                if preflight_error is not None:
+                    return None, preflight_error
+                try:
+                    reservation = self.budget_guard.reserve_message(input_tokens or 0)
+                    request_args = {
+                        **request,
+                        "timeout": self._request_timeout(),
+                    }
+                except BudgetLimitExceeded as error:
+                    if reservation is not None:
+                        self.budget_guard.stop_unsent(reservation, error.reason)
+                    return None, error.reason
+
             start = time.perf_counter()
             attempt_number = len(attempts) + 1
             try:
-                response = self.client.messages.create(**request)
+                response = self.client.messages.create(**request_args)
             except anthropic.APITimeoutError as error:
                 retry = retry_index < self.config.max_retries
+                if reservation is not None and self.budget_guard is not None:
+                    self.budget_guard.stop_unknown(reservation, "timeout")
+                    retry = False
                 attempts.append(
                     _failed_attempt(
                         attempt_number,
@@ -282,6 +331,9 @@ class AnthropicMessagesAgent:
                 return None, "timeout"
             except anthropic.APIConnectionError as error:
                 retry = retry_index < self.config.max_retries
+                if reservation is not None and self.budget_guard is not None:
+                    self.budget_guard.stop_unknown(reservation, "connection_error")
+                    retry = False
                 attempts.append(
                     _failed_attempt(
                         attempt_number,
@@ -301,6 +353,12 @@ class AnthropicMessagesAgent:
                 status_code = error.response.status_code
                 retryable = status_code == 429 or 500 <= status_code < 600
                 retry = retryable and retry_index < self.config.max_retries
+                if reservation is not None and self.budget_guard is not None:
+                    self.budget_guard.stop_unknown(
+                        reservation,
+                        "rate_limit" if status_code == 429 else "api_error",
+                    )
+                    retry = False
                 attempts.append(
                     _failed_attempt(
                         attempt_number,
@@ -331,7 +389,9 @@ class AnthropicMessagesAgent:
                     cache_ttl=self.config.cache_ttl,
                 )
                 usage = observation.to_token_usage()
-            except ValueError:
+            except (TypeError, ValueError):
+                if reservation is not None and self.budget_guard is not None:
+                    self.budget_guard.stop_unknown(reservation, "invalid_usage")
                 attempts.append(
                     AgentAttempt(
                         attempt_number,
@@ -354,6 +414,50 @@ class AnthropicMessagesAgent:
             request_id = _string_or_none(_field(response, "id"))
             response_model = _string_or_none(_field(response, "model"))
             stop_reason = _string_or_none(_field(response, "stop_reason"))
+            if usage is not None:
+                estimated_cost = estimate_cost_usd(usage, self.prices)
+            if reservation is not None and self.budget_guard is not None:
+                if usage is None:
+                    self.budget_guard.stop_unknown(reservation, "incomplete_usage")
+                    attempts.append(
+                        AgentAttempt(
+                            attempt_number,
+                            "invalid_response",
+                            duration_ms,
+                            "IncompleteUsage",
+                            None,
+                            False,
+                            request_id,
+                            response_model,
+                            stop_reason,
+                            None,
+                            observation,
+                            None,
+                            retry_index > 0,
+                        )
+                    )
+                    return None, "incomplete_usage"
+                self.budget_guard.settle_message(reservation, usage)
+                if self.budget_guard.stopped:
+                    attempts.append(
+                        AgentAttempt(
+                            attempt_number,
+                            "budget_violation",
+                            duration_ms,
+                            "BudgetLimitExceeded",
+                            None,
+                            False,
+                            request_id,
+                            response_model,
+                            stop_reason,
+                            usage,
+                            observation,
+                            estimated_cost,
+                            retry_index > 0,
+                        )
+                    )
+                    stop_reason_code = self.budget_guard.to_dict()["stop_reason"]
+                    return None, str(stop_reason_code)
             if response_model != self.config.model:
                 attempts.append(
                     AgentAttempt(
@@ -373,8 +477,6 @@ class AnthropicMessagesAgent:
                     )
                 )
                 return None, "model_mismatch"
-            if usage is not None:
-                estimated_cost = estimate_cost_usd(usage, self.prices)
             content = _field(response, "content")
             if (
                 not request_id
@@ -420,6 +522,58 @@ class AnthropicMessagesAgent:
             return response, None
         return None, "api_error"
 
+    def _preflight_input(
+        self,
+        request: dict[str, Any],
+    ) -> tuple[int | None, str | None]:
+        if self.budget_guard is None:
+            return None, "preflight_not_configured"
+        try:
+            reservation = self.budget_guard.reserve_token_count()
+        except BudgetLimitExceeded as error:
+            return None, error.reason
+
+        count_tokens = getattr(self.client.messages, "count_tokens", None)
+        if not callable(count_tokens):
+            self.budget_guard.stop_unsent(reservation, "token_count_unavailable")
+            return None, "token_count_unavailable"
+
+        count_request = {
+            key: request[key]
+            for key in ("model", "system", "tools", "messages")
+        }
+        try:
+            timeout = self._request_timeout()
+        except BudgetLimitExceeded as error:
+            self.budget_guard.stop_unsent(reservation, error.reason)
+            return None, error.reason
+
+        try:
+            count_response = count_tokens(
+                **count_request,
+                timeout=timeout,
+            )
+        except anthropic.APIError:
+            self.budget_guard.stop_unknown(reservation, "token_count_error")
+            return None, "token_count_error"
+
+        input_tokens = _field(count_response, "input_tokens")
+        if type(input_tokens) is not int or input_tokens < 0:
+            self.budget_guard.stop_unknown(reservation, "invalid_token_count")
+            return None, "invalid_token_count"
+
+        self.budget_guard.complete_token_count(reservation)
+        return input_tokens, None
+
+    def _request_timeout(self) -> float:
+        if self.budget_guard is None:
+            return self.config.timeout_seconds
+        self.budget_guard.check_deadline()
+        return min(
+            self.config.timeout_seconds,
+            self.budget_guard.remaining_seconds(),
+        )
+
     def _retry_delay(self, error: BaseException, retry_index: int) -> float:
         response = getattr(error, "response", None)
         headers = getattr(response, "headers", None)
@@ -452,6 +606,7 @@ class AnthropicMessagesAgent:
         started: float,
         error_code: str | None,
         tool_time_ms: float = 0.0,
+        tool_output_measurements: tuple[ToolOutputMeasurement, ...] = (),
     ) -> AgentRun:
         return AgentRun(
             task_id,
@@ -461,6 +616,7 @@ class AnthropicMessagesAgent:
             _elapsed_ms(started),
             error_code,
             tool_time_ms,
+            tool_output_measurements,
         )
 
 

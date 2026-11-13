@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from tokenpilot.anthropic_agent import (
     AnthropicMessagesAgent,
     create_live_client,
 )
+from tokenpilot.budget import ExperimentBudgetGuard, ExperimentLimits
 from tokenpilot.core import Environment
 from tokenpilot.pricing import load_price_card
 from tokenpilot.tools import EnvironmentToolExecutor
@@ -36,9 +38,11 @@ def message(content, *, usage=None, model="claude-haiku-4-5", stop_reason="end_t
 
 
 class FakeMessages:
-    def __init__(self, results):
+    def __init__(self, results, token_counts=None):
         self.results = list(results)
+        self.token_counts = list(token_counts or [])
         self.requests = []
+        self.count_requests = []
 
     def create(self, **request):
         self.requests.append(request)
@@ -47,19 +51,43 @@ class FakeMessages:
             raise result
         return result
 
+    def count_tokens(self, **request):
+        self.count_requests.append(request)
+        result = self.token_counts.pop(0) if self.token_counts else SimpleNamespace(input_tokens=10)
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
 
 class FakeClient:
-    def __init__(self, results):
-        self.messages = FakeMessages(results)
+    def __init__(self, results, token_counts=None):
+        self.messages = FakeMessages(results, token_counts)
+
+
+def make_guard(**overrides):
+    values = {
+        "budget_usd": Decimal("0.50"),
+        "max_requests": 4,
+        "max_input_tokens": 4096,
+        "max_output_tokens": 512,
+        "max_retries": 0,
+        "max_duration_seconds": 120,
+    }
+    values.update(overrides)
+    return ExperimentBudgetGuard(
+        ExperimentLimits(**values),
+        PRICES,
+        clock=lambda: 10.0,
+    )
 
 
 class AnthropicAgentTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        corpus = Path(self.temp_dir.name) / "corpus"
-        corpus.mkdir()
-        (corpus / "guide.md").write_text("topic: guide\nanswer: safe\n", encoding="utf-8")
-        self.executor = EnvironmentToolExecutor(Environment(corpus))
+        self.corpus = Path(self.temp_dir.name) / "corpus"
+        self.corpus.mkdir()
+        (self.corpus / "guide.md").write_text("topic: guide\nanswer: safe\n", encoding="utf-8")
+        self.executor = EnvironmentToolExecutor(Environment(self.corpus))
         self.config = AnthropicAgentConfig(
             model="claude-haiku-4-5",
             max_tokens=128,
@@ -82,6 +110,197 @@ class AnthropicAgentTests(unittest.TestCase):
         self.assertEqual(run.total_estimated_cost_usd, Decimal("0.000025"))
         self.assertEqual(client.messages.requests[0]["max_tokens"], 128)
         self.assertNotIn("temperature", client.messages.requests[0])
+
+    def test_guarded_agent_preflights_every_full_messages_request(self):
+        client = FakeClient(
+            [
+                message(
+                    [{"type": "tool_use", "id": "tool-1", "name": "list_files", "input": {}}],
+                    stop_reason="tool_use",
+                ),
+                message([{"type": "text", "text": "The guide is safe."}]),
+            ],
+            token_counts=[
+                SimpleNamespace(input_tokens=10),
+                SimpleNamespace(input_tokens=20),
+            ],
+        )
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-preflight", "Read the guide.")
+
+        self.assertEqual(run.answer, "The guide is safe.")
+        self.assertEqual(len(client.messages.count_requests), 2)
+        self.assertEqual(len(client.messages.requests), 2)
+        self.assertEqual(guard.to_dict()["requests_used"], 4)
+        for count_request, message_request in zip(
+            client.messages.count_requests,
+            client.messages.requests,
+            strict=True,
+        ):
+            for key in ("model", "system", "tools", "messages"):
+                self.assertEqual(count_request[key], message_request[key])
+            self.assertNotIn("max_tokens", count_request)
+            self.assertGreater(count_request["timeout"], 0)
+
+    def test_estimated_input_over_limit_prevents_messages_request(self):
+        client = FakeClient(
+            [message([{"type": "text", "text": "must not be used"}])],
+            token_counts=[SimpleNamespace(input_tokens=4097)],
+        )
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-input-limit", "Use a long prompt.")
+
+        self.assertEqual(run.error_code, "input_token_limit")
+        self.assertEqual(len(client.messages.count_requests), 1)
+        self.assertEqual(client.messages.requests, [])
+        self.assertEqual(guard.to_dict()["requests_used"], 1)
+
+    def test_malformed_token_count_stops_with_unknown_reservation(self):
+        client = FakeClient(
+            [message([{"type": "text", "text": "must not be used"}])],
+            token_counts=[SimpleNamespace(input_tokens=True)],
+        )
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-bad-count", "Say hello.")
+
+        self.assertEqual(run.error_code, "invalid_token_count")
+        self.assertEqual(client.messages.requests, [])
+        self.assertTrue(guard.stopped)
+        self.assertEqual(guard.to_dict()["unknown_billing_requests"], 1)
+
+    def test_missing_token_count_capability_stops_without_counting_unsent_request(self):
+        class MessagesWithoutCount:
+            create_calls = 0
+
+            def create(self, **_request):
+                self.create_calls += 1
+                raise AssertionError("Messages request must not be sent")
+
+        messages = MessagesWithoutCount()
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=SimpleNamespace(messages=messages),
+            budget_guard=guard,
+        ).run("task-no-counter", "Say hello.")
+
+        self.assertEqual(run.error_code, "token_count_unavailable")
+        self.assertEqual(messages.create_calls, 0)
+        self.assertEqual(guard.to_dict()["requests_used"], 0)
+        self.assertEqual(guard.to_dict()["unknown_billing_requests"], 0)
+        self.assertEqual(guard.to_dict()["stop_reason"], "token_count_unavailable")
+
+    def test_deadline_before_token_count_http_call_is_reported_without_request(self):
+        readings = iter([10.0, 10.0, 131.0])
+        guard = ExperimentBudgetGuard(
+            ExperimentLimits(
+                Decimal("0.50"),
+                max_requests=4,
+                max_input_tokens=4096,
+                max_output_tokens=512,
+                max_retries=0,
+                max_duration_seconds=120,
+            ),
+            PRICES,
+            clock=lambda: next(readings),
+        )
+        client = FakeClient([message([{"type": "text", "text": "unused"}])])
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-deadline", "Say hello.")
+
+        self.assertEqual(run.error_code, "duration_limit")
+        self.assertEqual(client.messages.count_requests, [])
+        self.assertEqual(client.messages.requests, [])
+        self.assertEqual(guard.to_dict()["requests_used"], 0)
+        self.assertEqual(guard.to_dict()["unknown_billing_requests"], 0)
+        self.assertEqual(guard.to_dict()["stop_reason"], "duration_limit")
+
+    def test_guarded_messages_rate_limit_retains_reservation_and_stops(self):
+        request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+        response = httpx2.Response(429, request=request)
+        error = anthropic.RateLimitError(
+            "rate limited",
+            response=response,
+            body={"error": {"message": "rate limited"}},
+        )
+        client = FakeClient([error], token_counts=[SimpleNamespace(input_tokens=10)])
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-message-error", "Say hello.")
+
+        self.assertEqual(run.error_code, "rate_limit")
+        self.assertEqual(len(client.messages.count_requests), 1)
+        self.assertEqual(len(client.messages.requests), 1)
+        self.assertTrue(guard.stopped)
+        self.assertEqual(guard.to_dict()["requests_used"], 2)
+        self.assertEqual(guard.to_dict()["unknown_billing_requests"], 1)
+        self.assertIsNone(run.attempts[0].estimated_cost_usd)
+
+    def test_token_count_rate_limit_retains_reservation_and_stops(self):
+        request = httpx2.Request(
+            "POST",
+            "https://api.anthropic.com/v1/messages/count_tokens",
+        )
+        response = httpx2.Response(429, request=request)
+        error = anthropic.RateLimitError(
+            "rate limited",
+            response=response,
+            body={"error": {"message": "rate limited"}},
+        )
+        client = FakeClient([message([{"type": "text", "text": "must not be used"}])], [error])
+        guard = make_guard()
+        run = AnthropicMessagesAgent(
+            replace(self.config, max_retries=0),
+            PRICES,
+            self.executor,
+            client=client,
+            budget_guard=guard,
+        ).run("task-count-error", "Say hello.")
+
+        self.assertEqual(run.error_code, "token_count_error")
+        self.assertEqual(client.messages.requests, [])
+        self.assertEqual(guard.to_dict()["requests_used"], 1)
+        self.assertEqual(guard.to_dict()["unknown_billing_requests"], 1)
+
+    def test_guard_rejects_agent_settings_above_configured_caps(self):
+        with self.assertRaises(ValueError):
+            AnthropicMessagesAgent(
+                self.config,
+                PRICES,
+                self.executor,
+                client=FakeClient([]),
+                budget_guard=make_guard(max_retries=0),
+            )
 
     def test_tool_use_executes_multiple_local_tools(self):
         client = FakeClient(
@@ -110,6 +329,63 @@ class AnthropicAgentTests(unittest.TestCase):
         self.assertGreater(run.tool_time_ms, 0)
         tool_results = client.messages.requests[1]["messages"][-1]["content"]
         self.assertEqual([result["type"] for result in tool_results], ["tool_result", "tool_result"])
+
+    def test_agent_sets_task_and_turn_context_for_tool_telemetry(self):
+        events = []
+        tools = EnvironmentToolExecutor(
+            Environment(self.corpus),
+            telemetry=events,
+            environment_id="environment-hash",
+        )
+        client = FakeClient(
+            [
+                message(
+                    [{"type": "tool_use", "id": "tool-1", "name": "list_files", "input": {}}],
+                    stop_reason="tool_use",
+                ),
+                message([{"type": "text", "text": "The guide is safe."}]),
+            ]
+        )
+
+        AnthropicMessagesAgent(self.config, PRICES, tools, client=client).run(
+            "task-telemetry", "Read the guide."
+        )
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].task_id, "task-telemetry")
+        self.assertEqual(events[0].turn_index, 1)
+        self.assertEqual(events[0].environment_id, "environment-hash")
+
+    def test_tool_output_compaction_preserves_json_and_reports_proxy_sizes(self):
+        config = replace(self.config, compact_tool_outputs=True)
+        client = FakeClient(
+            [
+                message(
+                    [{"type": "tool_use", "id": "tool-1", "name": "list_files", "input": {}}],
+                    stop_reason="tool_use",
+                ),
+                message([{"type": "text", "text": "The guide is safe."}]),
+            ]
+        )
+
+        run = AnthropicMessagesAgent(config, PRICES, self.executor, client=client).run(
+            "task-compact", "List files."
+        )
+
+        tool_result = client.messages.requests[1]["messages"][-1]["content"][0]["content"]
+        self.assertEqual(json.loads(tool_result), {"files": ["guide.md"]})
+        measurement = run.tool_output_measurements[0]
+        self.assertGreater(measurement.original_bytes, measurement.sent_bytes)
+        self.assertEqual(
+            measurement.original_proxy_tokens,
+            measurement.sent_proxy_tokens,
+        )
+        self.assertEqual(measurement.measurement_type, "offline_token_proxy")
+        self.assertGreaterEqual(measurement.compaction_duration_ms, 0)
+
+    def test_compaction_flag_requires_boolean(self):
+        with self.assertRaises(ValueError):
+            replace(self.config, compact_tool_outputs=1)
 
     def test_tool_requests_are_counted_even_when_turn_budget_is_exhausted(self):
         response = message(
