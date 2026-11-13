@@ -63,6 +63,7 @@ class RequestReservation:
     reserved_usd: Decimal
     input_tokens: int
     output_tokens: int
+    component: str = "agent"
 
 
 class ExperimentBudgetGuard:
@@ -76,11 +77,13 @@ class ExperimentBudgetGuard:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.limits = limits
+        prices.validate_for_model(prices.model) if hasattr(prices, "validate_for_model") else None
         self.prices = prices
         self._clock = clock
         self._started_at = self._read_clock()
         self._deadline = self._started_at + limits.max_duration_seconds
         self._requests_used = 0
+        self._requests_by_component: dict[str, int] = {"agent": 0, "researcher": 0}
         self._next_reservation_id = 1
         self._active: dict[int, RequestReservation] = {}
         self._retained: dict[int, RequestReservation] = {}
@@ -96,6 +99,14 @@ class ExperimentBudgetGuard:
     def stop_reason(self) -> str | None:
         return self._stop_reason
 
+    @property
+    def requests_by_component(self) -> dict[str, int]:
+        return dict(self._requests_by_component)
+
+    @property
+    def remaining_budget_usd(self) -> Decimal:
+        return max(Decimal(0), self.limits.budget_usd - self._exposure_usd())
+
     def remaining_seconds(self) -> float:
         if self.stopped:
             return 0.0
@@ -104,7 +115,7 @@ class ExperimentBudgetGuard:
     def check_deadline(self) -> None:
         self._ensure_running()
 
-    def reserve_token_count(self) -> RequestReservation:
+    def reserve_token_count(self, *, component: str = "agent") -> RequestReservation:
         reserved_usd = self._input_cost(
             _INPUT_RESERVATION_MULTIPLIER * self.limits.max_input_tokens
         )
@@ -113,6 +124,7 @@ class ExperimentBudgetGuard:
             reserved_usd,
             _INPUT_RESERVATION_MULTIPLIER * self.limits.max_input_tokens,
             0,
+            component=component,
         )
 
     def complete_token_count(self, reservation: RequestReservation) -> None:
@@ -122,7 +134,12 @@ class ExperimentBudgetGuard:
             expected_kind="token_count",
         )
 
-    def reserve_message(self, estimated_input_tokens: int) -> RequestReservation:
+    def reserve_message(
+        self,
+        estimated_input_tokens: int,
+        *,
+        component: str = "agent",
+    ) -> RequestReservation:
         if type(estimated_input_tokens) is not int or estimated_input_tokens < 0:
             self._stop("invalid_input_estimate")
             raise BudgetLimitExceeded("invalid_input_estimate")
@@ -138,6 +155,7 @@ class ExperimentBudgetGuard:
             reserved_usd,
             input_reservation_tokens,
             self.limits.max_output_tokens,
+            component=component,
         )
 
     def settle_message(
@@ -174,8 +192,11 @@ class ExperimentBudgetGuard:
     def stop_unsent(self, reservation: RequestReservation, reason: str) -> None:
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("reason must be a non-empty string")
-        self._take_active(reservation)
+        active = self._take_active(reservation)
         self._requests_used -= 1
+        comp = active.component
+        if comp in self._requests_by_component and self._requests_by_component[comp] > 0:
+            self._requests_by_component[comp] -= 1
         self._stop(reason)
 
     def to_dict(self) -> dict[str, object]:
@@ -193,6 +214,7 @@ class ExperimentBudgetGuard:
             "budget_usd": str(self.limits.budget_usd),
             "max_requests": self.limits.max_requests,
             "requests_used": self._requests_used,
+            "requests_by_component": dict(self._requests_by_component),
             "max_input_tokens": self.limits.max_input_tokens,
             "max_output_tokens": self.limits.max_output_tokens,
             "max_retries": self.limits.max_retries,
@@ -211,6 +233,8 @@ class ExperimentBudgetGuard:
         reserved_usd: Decimal,
         input_tokens: int,
         output_tokens: int,
+        *,
+        component: str = "agent",
     ) -> RequestReservation:
         self._ensure_running()
         if self._requests_used >= self.limits.max_requests:
@@ -226,9 +250,13 @@ class ExperimentBudgetGuard:
             reserved_usd,
             input_tokens,
             output_tokens,
+            component=component,
         )
         self._next_reservation_id += 1
         self._requests_used += 1
+        self._requests_by_component[component] = (
+            self._requests_by_component.get(component, 0) + 1
+        )
         self._active[reservation.reservation_id] = reservation
         return reservation
 

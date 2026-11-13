@@ -9,7 +9,10 @@ from unittest.mock import Mock
 import anthropic
 import httpx2
 
-from tokenpilot.budget import ExperimentBudgetGuard, ExperimentLimits
+from tokenpilot.budget import (
+    ExperimentBudgetGuard,
+    ExperimentLimits,
+)
 from tokenpilot.core import Environment
 from tokenpilot.optimization.engine import _candidate_index
 from tokenpilot.optimization.proposal_validation import validate_and_build_proposals
@@ -20,6 +23,7 @@ from tokenpilot.optimization.researcher import (
     ProposalResponse,
     ResearcherLimits,
     ResearchRequest,
+    create_live_researcher_provider,
 )
 from tokenpilot.optimization.researcher_context import build_research_context
 from tokenpilot.optimization.trace_analysis import TraceDiagnosis
@@ -399,7 +403,10 @@ class ResearcherProviderTests(unittest.TestCase):
                 )
             ],
         )
-        messages = Mock(create=Mock(return_value=response))
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(return_value=response),
+        )
         client = SimpleNamespace(messages=messages)
         provider = AnthropicMessagesProposalProvider(
             client=client,
@@ -462,7 +469,10 @@ class ResearcherProviderTests(unittest.TestCase):
         messages.create.assert_not_called()
 
     def test_anthropic_adapter_does_not_retry_unknown_billing_timeouts(self):
-        messages = Mock(create=Mock(side_effect=TimeoutError("timeout")))
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(side_effect=TimeoutError("timeout")),
+        )
         provider = AnthropicMessagesProposalProvider(
             client=SimpleNamespace(messages=messages),
             model="research-model",
@@ -490,8 +500,11 @@ class ResearcherProviderTests(unittest.TestCase):
         self.assertEqual(result.failure_reason, "timeout")
         self.assertEqual(result.usage_source, "unknown")
         self.assertIsNone(result.provider_usage)
-        self.assertEqual(len(result.attempts), 1)
+        self.assertEqual(len(result.attempts), 2)
+        self.assertEqual(result.attempts[0].request_kind, "token_count")
+        self.assertEqual(result.attempts[1].request_kind, "messages")
         self.assertEqual(messages.create.call_count, 1)
+        self.assertEqual(messages.count_tokens.call_count, 1)
         self.assertEqual(result.cost_ledger["categories"]["optimization_agent"]["usage_complete"], False)
 
     def test_anthropic_adapter_budget_exhaustion_prevents_the_request(self):
@@ -532,7 +545,10 @@ class ResearcherProviderTests(unittest.TestCase):
             stop_reason="tool_use",
             content=[],
         )
-        messages = Mock(create=Mock(return_value=response))
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(return_value=response),
+        )
         provider = AnthropicMessagesProposalProvider(
             client=SimpleNamespace(messages=messages),
             model="research-model",
@@ -569,7 +585,10 @@ class ResearcherProviderTests(unittest.TestCase):
             request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"),
         )
         error = anthropic.RateLimitError("rate limited", response=response, body=None)
-        messages = Mock(create=Mock(side_effect=error))
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(side_effect=error),
+        )
         provider = AnthropicMessagesProposalProvider(
             client=SimpleNamespace(messages=messages),
             model="research-model",
@@ -596,9 +615,537 @@ class ResearcherProviderTests(unittest.TestCase):
         )
 
         self.assertEqual(result.failure_reason, "rate_limit")
-        self.assertEqual(result.attempts[0].status_code, 429)
+        self.assertEqual(len(result.attempts), 2)
+        self.assertEqual(result.attempts[0].request_kind, "token_count")
+        self.assertEqual(result.attempts[1].request_kind, "messages")
+        self.assertEqual(result.attempts[1].status_code, 429)
         self.assertIsNone(result.provider_usage)
         self.assertEqual(messages.create.call_count, 1)
+
+    def test_token_count_preflight_matches_subsequent_messages_request(self):
+        proposal_payload = {"proposals": [self.proposal()]}
+        response = SimpleNamespace(
+            id="msg_match",
+            model="research-model",
+            stop_reason="tool_use",
+            usage={"input_tokens": 10, "output_tokens": 5},
+            content=[
+                SimpleNamespace(
+                    type="tool_use",
+                    name="submit_proposals",
+                    input=proposal_payload,
+                )
+            ],
+        )
+        count_kwargs = {}
+        create_kwargs = {}
+
+        def fake_count(**kwargs):
+            count_kwargs.update(kwargs)
+            return SimpleNamespace(input_tokens=10)
+
+        def fake_create(**kwargs):
+            create_kwargs.update(kwargs)
+            return response
+
+        messages = Mock(
+            count_tokens=Mock(side_effect=fake_count),
+            create=Mock(side_effect=fake_create),
+        )
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=self.guard(),
+            limits=self.limits,
+            confirm_paid=True,
+        )
+
+        result = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+
+        self.assertIsNone(result.failure_reason)
+        self.assertEqual(result.token_count_requests, 1)
+        self.assertEqual(result.messages_requests, 1)
+        self.assertEqual(count_kwargs["model"], create_kwargs["model"])
+        self.assertEqual(count_kwargs["system"], create_kwargs["system"])
+        self.assertEqual(count_kwargs["tools"], create_kwargs["tools"])
+        self.assertEqual(count_kwargs["tool_choice"], create_kwargs["tool_choice"])
+        self.assertEqual(
+            count_kwargs["tool_choice"],
+            {"type": "tool", "name": "submit_proposals"},
+        )
+        self.assertIn("timeout", count_kwargs)
+        self.assertIn("timeout", create_kwargs)
+
+    def test_token_count_failure_status_codes_and_exceptions(self):
+        # 1. 500 error on count_tokens
+        res_500 = httpx2.Response(
+            500,
+            request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages/count_tokens"),
+        )
+        err_500 = anthropic.InternalServerError("server error", response=res_500, body=None)
+        messages = Mock(
+            count_tokens=Mock(side_effect=err_500),
+            create=Mock(),
+        )
+        guard = self.guard()
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+        result = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result.failure_reason, "api_error")
+        self.assertTrue(guard.stopped)
+        self.assertEqual(guard.to_dict()["stop_reason"], "unknown_billing:api_error")
+        messages.create.assert_not_called()
+
+        # 2. Timeout on count_tokens
+        messages_timeout = Mock(
+            count_tokens=Mock(side_effect=TimeoutError("count timeout")),
+            create=Mock(),
+        )
+        guard_timeout = self.guard()
+        provider_timeout = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages_timeout),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard_timeout,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+        result_timeout = provider_timeout.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result_timeout.failure_reason, "timeout")
+        self.assertEqual(result_timeout.usage_source, "unknown")
+        self.assertTrue(guard_timeout.stopped)
+        messages_timeout.create.assert_not_called()
+
+        # 3. Connection error on count_tokens
+        req_conn = httpx2.Request("POST", "https://api.anthropic.com/v1/messages/count_tokens")
+        err_conn = anthropic.APIConnectionError(request=req_conn)
+        messages_conn = Mock(
+            count_tokens=Mock(side_effect=err_conn),
+            create=Mock(),
+        )
+        guard_conn = self.guard()
+        provider_conn = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages_conn),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard_conn,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+        result_conn = provider_conn.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result_conn.failure_reason, "connection_error")
+        self.assertTrue(guard_conn.stopped)
+        messages_conn.create.assert_not_called()
+
+        # 4. Invalid count object
+        messages_invalid = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens="invalid")),
+            create=Mock(),
+        )
+        guard_invalid = self.guard()
+        provider_invalid = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages_invalid),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard_invalid,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+        result_invalid = provider_invalid.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result_invalid.failure_reason, "invalid_token_count")
+        self.assertTrue(guard_invalid.stopped)
+        messages_invalid.create.assert_not_called()
+
+    def test_token_count_consumes_http_request_capacity(self):
+        proposal_payload = {"proposals": [self.proposal()]}
+        response = SimpleNamespace(
+            id="msg_test",
+            model="research-model",
+            stop_reason="tool_use",
+            usage={"input_tokens": 10, "output_tokens": 5},
+            content=[
+                SimpleNamespace(
+                    type="tool_use",
+                    name="submit_proposals",
+                    input=proposal_payload,
+                )
+            ],
+        )
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(return_value=response),
+        )
+        guard = self.guard()
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+
+        result = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertIsNone(result.failure_reason)
+        self.assertEqual(result.token_count_requests, 1)
+        self.assertEqual(result.messages_requests, 1)
+        self.assertEqual(guard.to_dict()["requests_used"], 2)
+        self.assertEqual(guard.requests_by_component["researcher"], 2)
+
+        result2 = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result2.failure_reason, "request_limit")
+        self.assertEqual(messages.create.call_count, 1)
+        self.assertEqual(messages.count_tokens.call_count, 1)
+
+    def test_input_ceiling_enforced_before_messages_request(self):
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=5000)),
+            create=Mock(),
+        )
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=self.guard(),
+            limits=self.limits,
+            confirm_paid=True,
+        )
+
+        result = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+
+        self.assertEqual(result.failure_reason, "input_token_limit")
+        messages.count_tokens.assert_called_once()
+        messages.create.assert_not_called()
+
+    def test_sdk_retries_disabled_check(self):
+        messages = Mock()
+        client = SimpleNamespace(messages=messages, max_retries=2)
+        with self.assertRaisesRegex(ValueError, "max_retries=0"):
+            AnthropicMessagesProposalProvider(
+                client=client,
+                model="research-model",
+                prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=True,
+            )
+
+    def test_monotonic_deadlines_enforced(self):
+        now = [100.0]
+        guard = ExperimentBudgetGuard(
+            ExperimentLimits(
+                budget_usd=Decimal(1),
+                max_requests=2,
+                max_input_tokens=4096,
+                max_output_tokens=128,
+                max_retries=0,
+                max_duration_seconds=5,
+            ),
+            self.prices(),
+            clock=lambda: now[0],
+        )
+        messages = Mock()
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+
+        now[0] = 106.0
+        result = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result.failure_reason, "duration_limit")
+        messages.count_tokens.assert_not_called()
+        messages.create.assert_not_called()
+
+    def test_unknown_billing_permanently_halts_further_calls(self):
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(side_effect=TimeoutError("messages timeout")),
+        )
+        guard = self.guard()
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=guard,
+            limits=self.limits,
+            confirm_paid=True,
+        )
+
+        result1 = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertEqual(result1.failure_reason, "timeout")
+        self.assertTrue(guard.stopped)
+
+        result2 = provider.generate(
+            self.context_json(),
+            max_tokens=self.limits.max_tokens_per_response,
+            max_response_bytes=self.limits.max_response_bytes,
+        )
+        self.assertTrue(guard.stopped)
+        self.assertIn("unknown_billing", str(result2.failure_reason))
+        self.assertEqual(messages.count_tokens.call_count, 1)
+        self.assertEqual(messages.create.call_count, 1)
+
+    def test_real_sdk_with_httpx2_mock_transport(self):
+        proposal_payload = {"proposals": [self.proposal()]}
+        calls = []
+
+        def responder(request: httpx2.Request) -> httpx2.Response:
+            calls.append(request)
+            url_str = str(request.url)
+            if url_str.endswith("/v1/messages/count_tokens"):
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={"input_tokens": 14},
+                )
+            if url_str.endswith("/v1/messages"):
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "id": "msg_real_sdk_offline",
+                        "type": "message",
+                        "role": "assistant",
+                        "model": "research-model",
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_01",
+                                "name": "submit_proposals",
+                                "input": proposal_payload,
+                            }
+                        ],
+                        "stop_reason": "tool_use",
+                        "stop_sequence": None,
+                        "usage": {"input_tokens": 14, "output_tokens": 8},
+                    },
+                )
+            return httpx2.Response(404, request=request)
+
+        http_client = httpx2.Client(transport=httpx2.MockTransport(responder))
+        real_client = anthropic.Anthropic(
+            api_key="offline-test-key",
+            http_client=http_client,
+            max_retries=0,
+        )
+        try:
+            provider = AnthropicMessagesProposalProvider(
+                client=real_client,
+                model="research-model",
+                prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=True,
+            )
+            result = provider.generate(
+                self.context_json(),
+                max_tokens=self.limits.max_tokens_per_response,
+                max_response_bytes=self.limits.max_response_bytes,
+            )
+            self.assertIsNone(result.failure_reason)
+            self.assertEqual(result.usage_source, "provider_reported")
+            self.assertEqual(result.provider_usage.uncached_input_tokens, 14)
+            self.assertEqual(result.provider_usage.output_tokens, 8)
+            self.assertEqual(json.loads(result.raw_content), proposal_payload)
+            self.assertEqual(len(calls), 2)
+        finally:
+            real_client.close()
+
+    def test_tool_use_contract_variations(self):
+        def make_provider(content, stop_reason="tool_use", model="research-model"):
+            resp = SimpleNamespace(
+                id="msg_test",
+                model=model,
+                stop_reason=stop_reason,
+                usage={"input_tokens": 10, "output_tokens": 5},
+                content=content,
+            )
+            messages = Mock(
+                count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+                create=Mock(return_value=resp),
+            )
+            return AnthropicMessagesProposalProvider(
+                client=SimpleNamespace(messages=messages),
+                model="research-model",
+                prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=True,
+            )
+
+        # 1. Missing tool use
+        p1 = make_provider([SimpleNamespace(type="text", text="here is an idea")])
+        r1 = p1.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r1.failure_reason, "missing_tool_use")
+
+        # 2. Duplicate tool use
+        block = SimpleNamespace(type="tool_use", name="submit_proposals", input={"proposals": []})
+        p2 = make_provider([block, block])
+        r2 = p2.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r2.failure_reason, "duplicate_tool_use")
+
+        # 3. Unexpected tool name
+        p3 = make_provider([SimpleNamespace(type="tool_use", name="other_tool", input={})])
+        r3 = p3.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r3.failure_reason, "unexpected_tool_name")
+
+        # 4. Invalid proposal payload (not a dict/mapping)
+        p4 = make_provider([SimpleNamespace(type="tool_use", name="submit_proposals", input="not a dict")])
+        r4 = p4.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r4.failure_reason, "invalid_proposal_payload")
+
+        # 5. max_tokens truncated
+        valid_block = SimpleNamespace(
+            type="tool_use",
+            name="submit_proposals",
+            input={"proposals": [self.proposal()]},
+        )
+        p5 = make_provider([valid_block], stop_reason="max_tokens")
+        r5 = p5.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r5.failure_reason, "max_tokens_truncated")
+
+        # 6. Model mismatch
+        p6 = make_provider([valid_block], model="different-model")
+        r6 = p6.generate(self.context_json(), max_tokens=128, max_response_bytes=4096)
+        self.assertEqual(r6.failure_reason, "model_mismatch")
+
+    def test_separated_size_limits(self):
+        proposal_payload = {"proposals": [self.proposal()]}
+        response = SimpleNamespace(
+            id="msg_size",
+            model="research-model",
+            stop_reason="tool_use",
+            usage={"input_tokens": 10, "output_tokens": 5},
+            content=[
+                SimpleNamespace(
+                    type="tool_use",
+                    name="submit_proposals",
+                    input=proposal_payload,
+                )
+            ],
+        )
+        messages = Mock(
+            count_tokens=Mock(return_value=SimpleNamespace(input_tokens=10)),
+            create=Mock(return_value=response),
+        )
+        strict_limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=2,
+            max_context_bytes=50,
+            max_response_bytes=4096,
+            max_input_tokens=4096,
+            max_output_tokens=128,
+            max_reserved_exposure_usd=Decimal("1.00"),
+            max_duration_seconds=10,
+        )
+        provider = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=self.guard(),
+            limits=strict_limits,
+            confirm_paid=True,
+        )
+
+        r_context = provider.generate(
+            self.context_json(),
+            max_tokens=128,
+            max_response_bytes=4096,
+        )
+        self.assertEqual(r_context.failure_reason, "context_too_large")
+        messages.create.assert_not_called()
+
+        provider_normal = AnthropicMessagesProposalProvider(
+            client=SimpleNamespace(messages=messages),
+            model="research-model",
+            prices=self.prices(),
+            budget_guard=self.guard(),
+            limits=self.limits,
+            confirm_paid=True,
+        )
+        r_resp = provider_normal.generate(
+            self.context_json(),
+            max_tokens=128,
+            max_response_bytes=10,
+        )
+        self.assertEqual(r_resp.failure_reason, "response_too_large")
+
+        with self.assertRaisesRegex(ValueError, "exceeds researcher output-token limit"):
+            provider_normal.generate(
+                self.context_json(),
+                max_tokens=9999,
+                max_response_bytes=4096,
+            )
+
+    def test_live_researcher_provider_factory_fails_closed_in_stage5a(self):
+        with self.assertRaisesRegex(PermissionError, "confirm_paid"):
+            create_live_researcher_provider(
+                model="research-model",
+                prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=False,
+            )
+
+        with self.assertRaisesRegex(PermissionError, "disabled in Stage 5A"):
+            create_live_researcher_provider(
+                model="research-model",
+                prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=True,
+            )
 
 
 if __name__ == "__main__":

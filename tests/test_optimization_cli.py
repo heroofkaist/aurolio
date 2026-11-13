@@ -73,6 +73,25 @@ class OptimizationCliTests(unittest.TestCase):
             self.assertEqual(report["researcher"]["paid_provider_requests_executed"], 0)
             self.assertFalse(report["paid_api_requests_executed"])
 
+    def test_optimize_dry_run_prints_separated_limits(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            main(
+                [
+                    "optimize",
+                    "--config",
+                    str(LLM_CONFIG),
+                    "--dry-run",
+                ]
+            )
+
+        dry_run = json.loads(stdout.getvalue())
+        self.assertEqual(dry_run["max_researcher_context_bytes"], 16384)
+        self.assertEqual(dry_run["max_researcher_input_tokens"], 4096)
+        self.assertEqual(dry_run["max_researcher_output_tokens"], 256)
+        self.assertEqual(dry_run["max_researcher_response_bytes"], 16384)
+        self.assertFalse(dry_run["paid_api_requests_executed"])
+
 
 if __name__ == "__main__":
     unittest.main()
