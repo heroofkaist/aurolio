@@ -18,7 +18,11 @@
   ],
   "grader_version": "exact-match-v1",
   "minimum_validation_success_rate": 1.0,
+  "expected_reuse_runs": 4,
+  "local_compute_usd_per_hour": "2.00",
+  "max_local_compute_usd": "0.10",
   "max_candidates": 4,
-  "max_evaluations": 8,
+  "max_iterations": 2,
+  "max_evaluations": 12,
   "max_duration_seconds": 30
 }
