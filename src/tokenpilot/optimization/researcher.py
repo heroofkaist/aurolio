@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -414,7 +415,10 @@ class AnthropicMessagesProposalProvider:
     ) -> tuple[int | None, str | None, ResearcherAttempt | None]:
         try:
             self.budget_guard.check_deadline()
-            reservation = self.budget_guard.reserve_token_count(component="researcher")
+            reservation = self.budget_guard.reserve_token_count(
+                component="researcher",
+                prices=self.prices,
+            )
         except BudgetLimitExceeded as error:
             return None, error.reason, None
 
@@ -627,8 +631,8 @@ class AnthropicMessagesProposalProvider:
 
         input_reservation_tokens = 2 * input_tokens
         reserved_message_cost = (
-            self.budget_guard._input_cost(input_reservation_tokens)
-            + self.budget_guard._output_cost(self.limits.max_output_tokens)
+            self.budget_guard._input_cost(input_reservation_tokens, prices=self.prices)
+            + self.budget_guard._output_cost(self.limits.max_output_tokens, prices=self.prices)
         )
         if (
             self._researcher_exposure_usd + reserved_message_cost
@@ -649,6 +653,7 @@ class AnthropicMessagesProposalProvider:
             reservation = self.budget_guard.reserve_message(
                 input_tokens,
                 component="researcher",
+                prices=self.prices,
             )
         except BudgetLimitExceeded as error:
             return ProposalResponse(
@@ -751,7 +756,7 @@ class AnthropicMessagesProposalProvider:
             )
 
         estimated = estimate_cost_usd(usage, self.prices)
-        self.budget_guard.settle_message(reservation, usage)
+        self.budget_guard.settle_message(reservation, usage, prices=self.prices)
         self._researcher_exposure_usd += estimated
         response_model = _field(response, "model")
         stop_reason = _field(response, "stop_reason")
@@ -993,6 +998,14 @@ def _proposal_content(content: object) -> tuple[str | None, str | None]:
     return json.dumps(payload, sort_keys=True), None
 
 
+SUPPORTED_RESEARCHER_MODELS = frozenset({
+    "claude-haiku-4-5",
+    "claude-3-5-haiku-20241022",
+    "claude-3-5-sonnet-20241022",
+    "claude-3-haiku-20240307",
+})
+
+
 def create_live_researcher_provider(
     *,
     model: str,
@@ -1002,12 +1015,46 @@ def create_live_researcher_provider(
     confirm_paid: bool,
     http_client: Any | None = None,
 ) -> AnthropicMessagesProposalProvider:
-    """Explicit Stage 5B live researcher constructor; refused in Stage 5A."""
+    """Gated live Anthropic researcher constructor for Stage 5B."""
     if not confirm_paid:
         raise PermissionError("live API calls require explicit confirm_paid authorization")
-    raise PermissionError(
-        "live Anthropic researcher execution is disabled in Stage 5A; "
-        "pending Stage 5B live experimentation authorization"
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError("model must be a non-empty string")
+    if model not in SUPPORTED_RESEARCHER_MODELS:
+        raise ValueError(
+            f"unsupported researcher model {model!r}; "
+            f"must be one of {sorted(SUPPORTED_RESEARCHER_MODELS)}"
+        )
+    if prices.provider != "anthropic":
+        raise ValueError(f"price card provider must be 'anthropic', got {prices.provider!r}")
+    if prices.model != model:
+        raise ValueError(
+            f"price card model {prices.model!r} does not match researcher model {model!r}"
+        )
+    if budget_guard.limits.budget_usd <= Decimal(0):
+        raise ValueError("budget_usd must be positive for live researcher execution")
+    if limits.max_reserved_exposure_usd <= Decimal(0):
+        raise ValueError("max_reserved_exposure_usd must be positive for live researcher execution")
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is required for live Anthropic researcher execution")
+
+    client_kwargs: dict[str, Any] = {
+        "api_key": api_key,
+        "max_retries": 0,
+        "timeout": limits.max_duration_seconds,
+    }
+    if http_client is not None:
+        client_kwargs["http_client"] = http_client
+    client = anthropic.Anthropic(**client_kwargs)
+
+    return AnthropicMessagesProposalProvider(
+        client=client,
+        model=model,
+        prices=prices,
+        budget_guard=budget_guard,
+        limits=limits,
+        confirm_paid=True,
     )
 
 

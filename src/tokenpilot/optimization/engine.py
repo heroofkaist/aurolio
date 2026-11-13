@@ -10,8 +10,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from ..budget import ExperimentBudgetGuard
 from ..core import Environment, Task, Trace, build_index, load_tasks, run_task
 from ..tools import ToolEvent, summarize_tool_events
+from ..usage import PriceCard
 from .candidates import Candidate, CandidateRegistry
 from .researcher import (
     DeterministicResearcher,
@@ -20,6 +22,7 @@ from .researcher import (
     ResearcherLimits,
     ResearcherRun,
     ResearchRequest,
+    create_live_researcher_provider,
 )
 from .trace_analysis import diagnose_traces
 from .workspace import WorkspaceSnapshot
@@ -265,13 +268,21 @@ def run_optimization(
     config: OptimizationConfig,
     *,
     researcher: Any | None = None,
+    confirm_paid: bool = False,
+    budget_guard: ExperimentBudgetGuard | None = None,
+    prices: PriceCard | None = None,
+    http_client: Any | None = None,
 ) -> dict[str, Any]:
-    if config.researcher_mode == "anthropic":
-        raise RuntimeError(
-            "live Anthropic researcher mode is disabled in Stage 5A; "
-            "no provider request was made"
+    if researcher is not None:
+        active_researcher = researcher
+    else:
+        active_researcher = _make_researcher(
+            config,
+            confirm_paid=confirm_paid,
+            budget_guard=budget_guard,
+            prices=prices,
+            http_client=http_client,
         )
-    active_researcher = researcher or _make_researcher(config)
     if getattr(active_researcher, "mode", None) != config.researcher_mode:
         raise ValueError("injected researcher mode must match optimization config")
     started = time.perf_counter()
@@ -1285,22 +1296,48 @@ def _config_path(root: Path, value: Any, name: str) -> Path:
     return candidate
 
 
-def _make_researcher(config: OptimizationConfig) -> Any:
+def _make_researcher(
+    config: OptimizationConfig,
+    *,
+    confirm_paid: bool = False,
+    budget_guard: ExperimentBudgetGuard | None = None,
+    prices: PriceCard | None = None,
+    http_client: Any | None = None,
+) -> Any:
     if config.researcher_mode == "deterministic":
         return DeterministicResearcher(config.max_candidates)
+    limits = ResearcherLimits(
+        max_proposals_per_response=config.max_researcher_proposals_per_response,
+        max_calls_per_optimization=config.max_researcher_calls,
+        max_context_bytes=config.max_researcher_context_bytes,
+        max_response_bytes=config.max_researcher_response_bytes,
+        max_input_tokens=config.max_researcher_input_tokens,
+        max_output_tokens=config.max_researcher_output_tokens,
+        max_reserved_exposure_usd=config.max_researcher_exposure_usd,
+        max_duration_seconds=float(config.max_duration_seconds),
+    )
     if config.researcher_mode == "mock_llm":
-        limits = ResearcherLimits(
-            max_proposals_per_response=config.max_researcher_proposals_per_response,
-            max_calls_per_optimization=config.max_researcher_calls,
-            max_context_bytes=config.max_researcher_context_bytes,
-            max_response_bytes=config.max_researcher_response_bytes,
-            max_input_tokens=config.max_researcher_input_tokens,
-            max_output_tokens=config.max_researcher_output_tokens,
-            max_reserved_exposure_usd=config.max_researcher_exposure_usd,
-            max_duration_seconds=float(config.max_duration_seconds),
-        )
         return LLMResearcher(MockLLMProposalProvider(), limits, mode="mock_llm")
-    raise RuntimeError("live Anthropic researcher mode is disabled in Stage 5A")
+    if config.researcher_mode == "anthropic":
+        if not confirm_paid:
+            raise PermissionError(
+                "live Anthropic researcher mode requires explicit confirm_paid authorization; "
+                "no provider request was made"
+            )
+        if budget_guard is None:
+            raise ValueError("live Anthropic researcher requires an active ExperimentBudgetGuard")
+        if prices is None:
+            raise ValueError("live Anthropic researcher requires a verified matching PriceCard")
+        provider = create_live_researcher_provider(
+            model=prices.model,
+            prices=prices,
+            budget_guard=budget_guard,
+            limits=limits,
+            confirm_paid=confirm_paid,
+            http_client=http_client,
+        )
+        return LLMResearcher(provider, limits, mode="anthropic")
+    raise ValueError(f"unsupported researcher_mode {config.researcher_mode!r}")
 
 
 def _empty_research_run(mode: str) -> ResearcherRun:

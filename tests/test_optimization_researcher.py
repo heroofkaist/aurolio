@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import anthropic
 import httpx2
@@ -1128,20 +1128,45 @@ class ResearcherProviderTests(unittest.TestCase):
                 max_response_bytes=4096,
             )
 
-    def test_live_researcher_provider_factory_fails_closed_in_stage5a(self):
+    def test_live_researcher_provider_factory_validation_gates(self):
         with self.assertRaisesRegex(PermissionError, "confirm_paid"):
             create_live_researcher_provider(
-                model="research-model",
+                model="claude-haiku-4-5",
                 prices=self.prices(),
                 budget_guard=self.guard(),
                 limits=self.limits,
                 confirm_paid=False,
             )
 
-        with self.assertRaisesRegex(PermissionError, "disabled in Stage 5A"):
+        with self.assertRaisesRegex(ValueError, "unsupported researcher model"):
             create_live_researcher_provider(
-                model="research-model",
+                model="unsupported-model-xyz",
                 prices=self.prices(),
+                budget_guard=self.guard(),
+                limits=self.limits,
+                confirm_paid=True,
+            )
+
+        haiku_prices = PriceCard(
+            provider="anthropic",
+            model="claude-haiku-4-5",
+            service_variant="standard",
+            effective_date="2026-01-01",
+            source_url="https://example.invalid",
+            uncached_input_usd_per_million=Decimal(1),
+            cache_write_5m_usd_per_million=Decimal(1),
+            cache_write_1h_usd_per_million=Decimal(1),
+            cache_read_usd_per_million=Decimal(1),
+            output_usd_per_million=Decimal(2),
+            pricing_version="v1",
+        )
+        with (
+            self.assertRaisesRegex(RuntimeError, "ANTHROPIC_API_KEY is required"),
+            patch.dict("os.environ", {}, clear=True),
+        ):
+            create_live_researcher_provider(
+                model="claude-haiku-4-5",
+                prices=haiku_prices,
                 budget_guard=self.guard(),
                 limits=self.limits,
                 confirm_paid=True,
