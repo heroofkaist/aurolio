@@ -6,7 +6,9 @@
 
 **Airbnb Agent Harness Optimizer** — https://github.com/airbnb/agent-harness-optimizer/tree/0d7652b42296c8df07532fa3787fc956250741e7 . Reviewed README and LICENSE at commit `0d7652b42296c8df07532fa3787fc956250741e7`; the repository reports Apache-2.0. It optimizes harness prompts and middleware, unlike EnvOpt's environment focus. Reference only; **no source code copied and no dependencies imported**.
 
-**Current implementation** — original demonstration code authored for TokenPilot; no third-party research repository code imported.
+**Current implementation** — original TokenPilot code; no third-party research repository code imported. Stage 4 adds deterministic, offline trace diagnosis, candidate manifests, split-isolated evaluation, validation-gated selection, rollback, and proxy-only reporting. It is an engineering prototype, not a reproduction of EnvOpt or Agency.
+
+**Stage 4 optimizer** — `tokenpilot optimize` runs a scripted local navigation policy against synthetic fixtures. Candidate generation receives sanitized training traces and an answer-free corpus snapshot. Validation selects candidates using exact-match fixture quality and a word/punctuation input-token proxy; the holdout split is evaluated once after selection. The run reports measured local optimization wall time. It does not use a model, provider API, or monetary proxy, and its outcomes do not establish model-token savings, billed-cost savings, or scientific generalization.
 
 **First metering milestone** — original TokenPilot usage-cost accounting using explicit provider-reported usage categories and a supplied price card. Cost outputs are list-price estimates, not actual invoices.
 

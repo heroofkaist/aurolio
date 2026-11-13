@@ -11,11 +11,11 @@ def make_prices(**overrides):
         "service_variant": "direct-api",
         "effective_date": "2026-11-13",
         "source_url": "https://example.com/pricing",
-        "uncached_input_usd_per_million": Decimal("1"),
-        "cache_write_5m_usd_per_million": Decimal("2"),
-        "cache_write_1h_usd_per_million": Decimal("3"),
-        "cache_read_usd_per_million": Decimal("4"),
-        "output_usd_per_million": Decimal("5"),
+        "uncached_input_usd_per_million": Decimal(1),
+        "cache_write_5m_usd_per_million": Decimal(2),
+        "cache_write_1h_usd_per_million": Decimal(3),
+        "cache_read_usd_per_million": Decimal(4),
+        "output_usd_per_million": Decimal(5),
     }
     fields.update(overrides)
     return PriceCard(**fields)
@@ -35,9 +35,11 @@ class UsageAccountingTests(unittest.TestCase):
             ("output_tokens", 1.5),
             ("cache_read_tokens", True),
         ):
-            with self.subTest(field=field, invalid=invalid):
-                with self.assertRaises(ValueError):
-                    TokenUsage(**{**fields, field: invalid})
+            with (
+                self.subTest(field=field, invalid=invalid),
+                self.assertRaises(ValueError),
+            ):
+                TokenUsage(**{**fields, field: invalid})
 
     def test_price_card_rejects_negative_rates(self):
         with self.assertRaises(ValueError):
@@ -64,7 +66,7 @@ class UsageAccountingTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            estimate_cost_usd(usage, make_prices(uncached_input_usd_per_million=Decimal("1"))),
+            estimate_cost_usd(usage, make_prices(uncached_input_usd_per_million=Decimal(1))),
             Decimal("1E+74"),
         )
 
@@ -77,7 +79,7 @@ class UsageAccountingTests(unittest.TestCase):
             output_tokens=0,
         )
 
-        self.assertEqual(estimate_cost_usd(usage, make_prices()), Decimal("0"))
+        self.assertEqual(estimate_cost_usd(usage, make_prices()), Decimal(0))
 
 
 if __name__ == "__main__":
