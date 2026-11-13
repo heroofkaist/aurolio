@@ -107,6 +107,7 @@ class AnthropicAgentTests(unittest.TestCase):
 
         self.assertEqual(run.tool_calls, 2)
         self.assertEqual(run.answer, "The guide is safe.")
+        self.assertGreater(run.tool_time_ms, 0)
         tool_results = client.messages.requests[1]["messages"][-1]["content"]
         self.assertEqual([result["type"] for result in tool_results], ["tool_result", "tool_result"])
 
@@ -145,6 +146,8 @@ class AnthropicAgentTests(unittest.TestCase):
 
         self.assertEqual(len(run.attempts), 2)
         self.assertEqual(run.retry_count, 1)
+        self.assertFalse(run.attempts[0].is_retry)
+        self.assertTrue(run.attempts[1].is_retry)
         self.assertEqual(run.attempts[0].status_code, 429)
         self.assertIsNone(run.attempts[0].estimated_cost_usd)
         self.assertIsNone(run.total_estimated_cost_usd)

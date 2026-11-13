@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "corpus_path": "fixtures/corpus",
+  "tasks_path": "fixtures/tasks.json",
+  "price_card_path": "config/pricing/anthropic-direct-2026-11-13.json",
+  "agent": {
+    "model": "claude-haiku-4-5",
+    "max_tokens": 256,
+    "system_prompt": "Answer the user's question using only the available environment tools. Do not guess.",
+    "timeout_seconds": 60,
+    "max_retries": 2,
+    "max_turns": 8
+  },
+  "task_ids": [
+    "upload-chunk",
+    "auth-session",
+    "billing-retry",
+    "grading-score",
+    "database-pool",
+    "queue-timeout",
+    "notifications-batch",
+    "audit-retention"
+  ],
+  "grader_version": "exact-match-v1",
+  "cache_condition": "disabled",
+  "expected_reuse_runs": 4,
+  "local_compute_usd_per_hour": "2.00"
+}

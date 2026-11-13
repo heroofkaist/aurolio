@@ -78,6 +78,7 @@ class AgentAttempt:
     usage: TokenUsage | None
     usage_observation: AnthropicUsageObservation | None
     estimated_cost_usd: Decimal | None
+    is_retry: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,7 @@ class AgentRun:
     tool_calls: int
     elapsed_ms: float
     error_code: str | None
+    tool_time_ms: float = 0.0
 
     @property
     def retry_count(self) -> int:
@@ -143,15 +145,20 @@ class AnthropicMessagesAgent:
         attempts: list[AgentAttempt] = []
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         tool_calls = 0
+        tool_time_ms = 0.0
 
         for _turn in range(self.config.max_turns):
             response, error_code = self._request(messages, attempts)
             if response is None:
-                return self._result(task_id, "", attempts, tool_calls, started, error_code)
+                return self._result(
+                    task_id, "", attempts, tool_calls, started, error_code, tool_time_ms
+                )
 
             content = _field(response, "content")
             if not isinstance(content, Sequence) or isinstance(content, (str, bytes)):
-                return self._result(task_id, "", attempts, tool_calls, started, "invalid_response")
+                return self._result(
+                    task_id, "", attempts, tool_calls, started, "invalid_response", tool_time_ms
+                )
 
             blocks: list[dict[str, Any]] = []
             tool_blocks: list[dict[str, Any]] = []
@@ -168,15 +175,25 @@ class AnthropicMessagesAgent:
                             raise ValueError("text block has no string text")
                         text_blocks.append(text)
             except (TypeError, ValueError):
-                return self._result(task_id, "", attempts, tool_calls, started, "invalid_response")
+                return self._result(
+                    task_id, "", attempts, tool_calls, started, "invalid_response", tool_time_ms
+                )
 
             if not tool_blocks:
                 return self._result(
-                    task_id, "\n".join(text_blocks), attempts, tool_calls, started, None
+                    task_id,
+                    "\n".join(text_blocks),
+                    attempts,
+                    tool_calls,
+                    started,
+                    None,
+                    tool_time_ms,
                 )
             tool_calls += len(tool_blocks)
             if len(attempts) >= self.config.max_turns:
-                return self._result(task_id, "", attempts, tool_calls, started, "max_turns")
+                return self._result(
+                    task_id, "", attempts, tool_calls, started, "max_turns", tool_time_ms
+                )
 
             results: list[dict[str, Any]] = []
             for block in tool_blocks:
@@ -185,12 +202,23 @@ class AnthropicMessagesAgent:
                 arguments = block.get("input")
                 if not isinstance(tool_id, str) or not tool_id or not isinstance(name, str):
                     return self._result(
-                        task_id, "", attempts, tool_calls, started, "invalid_tool_call"
+                        task_id,
+                        "",
+                        attempts,
+                        tool_calls,
+                        started,
+                        "invalid_tool_call",
+                        tool_time_ms,
                     )
+                tool_started = time.perf_counter()
                 try:
                     output = self.tools.execute(name, arguments)
                 except ToolExecutionError:
-                    return self._result(task_id, "", attempts, tool_calls, started, "tool_error")
+                    tool_time_ms += _elapsed_ms(tool_started)
+                    return self._result(
+                        task_id, "", attempts, tool_calls, started, "tool_error", tool_time_ms
+                    )
+                tool_time_ms += _elapsed_ms(tool_started)
                 results.append(
                     {
                         "type": "tool_result",
@@ -201,7 +229,9 @@ class AnthropicMessagesAgent:
             messages.append({"role": "assistant", "content": blocks})
             messages.append({"role": "user", "content": results})
 
-        return self._result(task_id, "", attempts, tool_calls, started, "max_turns")
+        return self._result(
+            task_id, "", attempts, tool_calls, started, "max_turns", tool_time_ms
+        )
 
     def _request(
         self,
@@ -243,6 +273,7 @@ class AnthropicMessagesAgent:
                         type(error).__name__,
                         None,
                         timed_out=True,
+                        is_retry=retry_index > 0,
                     )
                 )
                 if retry:
@@ -259,6 +290,7 @@ class AnthropicMessagesAgent:
                         type(error).__name__,
                         None,
                         timed_out=False,
+                        is_retry=retry_index > 0,
                     )
                 )
                 if retry:
@@ -277,6 +309,7 @@ class AnthropicMessagesAgent:
                         type(error).__name__,
                         status_code,
                         timed_out=False,
+                        is_retry=retry_index > 0,
                     )
                 )
                 if retry:
@@ -313,6 +346,7 @@ class AnthropicMessagesAgent:
                         None,
                         observation,
                         None,
+                        retry_index > 0,
                     )
                 )
                 return None, "invalid_response"
@@ -335,6 +369,7 @@ class AnthropicMessagesAgent:
                         usage,
                         observation,
                         None,
+                        retry_index > 0,
                     )
                 )
                 return None, "model_mismatch"
@@ -361,6 +396,7 @@ class AnthropicMessagesAgent:
                         usage,
                         observation,
                         estimated_cost,
+                        retry_index > 0,
                     )
                 )
                 return None, "invalid_response"
@@ -378,6 +414,7 @@ class AnthropicMessagesAgent:
                     usage,
                     observation,
                     estimated_cost,
+                    retry_index > 0,
                 )
             )
             return response, None
@@ -414,6 +451,7 @@ class AnthropicMessagesAgent:
         tool_calls: int,
         started: float,
         error_code: str | None,
+        tool_time_ms: float = 0.0,
     ) -> AgentRun:
         return AgentRun(
             task_id,
@@ -422,6 +460,7 @@ class AnthropicMessagesAgent:
             tool_calls,
             _elapsed_ms(started),
             error_code,
+            tool_time_ms,
         )
 
 
@@ -479,6 +518,7 @@ def _failed_attempt(
     status_code: int | None,
     *,
     timed_out: bool,
+    is_retry: bool,
 ) -> AgentAttempt:
     return AgentAttempt(
         attempt_number,
@@ -493,4 +533,5 @@ def _failed_attempt(
         None,
         None,
         None,
+        is_retry,
     )

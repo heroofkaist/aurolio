@@ -5,11 +5,11 @@ The input 'token proxy' counts word/punctuation tokens in mock observations.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from pathlib import Path
 import json
 import re
 import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 STOPWORDS = {"what", "which", "the", "does", "is", "are", "for", "a", "an", "in", "of", "to", "our", "how", "much", "set", "on", "by"}
 
@@ -104,8 +104,11 @@ def build_index(corpus: Path, output: Path) -> dict:
     """
     entries = []
     for path in sorted(corpus.glob("*.md")):
-        topic, _answer = read_topic_answer(path)
-        entries.append({"filename": path.name, "keywords": sorted(tokens(topic))})
+        text = path.read_text(encoding="utf-8")
+        topic = re.search(r"^topic:\s*(.*)$", text, flags=re.MULTILINE)
+        if not topic:
+            raise ValueError(f"Missing topic in {path}")
+        entries.append({"filename": path.name, "keywords": sorted(tokens(topic.group(1)))})
     payload = {"method": "toy_topic_index", "entries": entries}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

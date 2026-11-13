@@ -41,10 +41,11 @@ class ToolExecutionError(ValueError):
 
 
 class EnvironmentToolExecutor:
-    def __init__(self, environment: Environment):
+    def __init__(self, environment: Environment, *, hide_expected_answers: bool = False):
         self._environment = environment
         self._docs = {path.name: path for path in environment.docs}
         self._corpus = environment.corpus.resolve()
+        self._hide_expected_answers = hide_expected_answers
 
     def execute(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(arguments, Mapping):
@@ -70,7 +71,13 @@ class EnvironmentToolExecutor:
                 raise ToolExecutionError("file is not in the environment")
             path = self._docs[filename]
             self._known_filename(path)
-            return {"filename": filename, "content": path.read_text(encoding="utf-8")}
+            content = path.read_text(encoding="utf-8")
+            if self._hide_expected_answers:
+                content = "".join(
+                    line for line in content.splitlines(keepends=True)
+                    if not line.lstrip().startswith("answer:")
+                )
+            return {"filename": filename, "content": content}
 
         raise ToolExecutionError("unknown tool")
 
