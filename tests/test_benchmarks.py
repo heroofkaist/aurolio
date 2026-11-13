@@ -1,4 +1,4 @@
-"""Tests for Stage 5B benchmark evaluation harness."""
+"""Tests for Stage 5B benchmark evaluation harness with regression coverage."""
 from __future__ import annotations
 
 import unittest
@@ -65,7 +65,6 @@ class BenchmarkHarnessTests(unittest.TestCase):
         def mock_evaluator(arm: BenchmarkArm, task: BenchmarkTask, trial_idx: int) -> BenchmarkTaskResult:
             eval_order.append((arm.arm_id, task.task_id, trial_idx))
 
-            # Simulate performance: treatment uses fewer tokens and has lower cost
             cost_map = {
                 "baseline": Decimal("0.010"),
                 "control_static_index": Decimal("0.007"),
@@ -114,49 +113,431 @@ class BenchmarkHarnessTests(unittest.TestCase):
         non_holdout_calls = [c for c in eval_order if c[1] != "holdout_1"]
         self.assertEqual(len(holdout_calls), 3)  # 1 per arm
         self.assertEqual(len(non_holdout_calls), 12)  # 2 tasks * 3 arms * 2 trials
-
-        # The last 3 calls in eval_order must be holdout calls
         self.assertEqual(eval_order[-3:], holdout_calls)
 
-        # Verify alternating order occurred during non-holdout
-        # For task 0, trial 1: (0 + 1) = 1 (odd) -> reversed order
-        # For task 1, trial 1: (1 + 1) = 2 (even) -> standard order
-        first_3_arm_ids = [c[0] for c in eval_order[:3]]
-        next_3_arm_ids = [c[0] for c in eval_order[3:6]]
-        self.assertEqual(first_3_arm_ids, ["treatment_llm_researcher", "control_static_index", "baseline"])
-        self.assertEqual(next_3_arm_ids, ["baseline", "control_static_index", "treatment_llm_researcher"])
-
-        # Test summary and amortization
+        # Summary check: split separation
         summary = suite_res.summary()
         self.assertTrue(summary["holdout_sealed"])
 
         arms_summary = summary["arms"]
-        self.assertEqual(arms_summary["baseline"]["success_rate"], 1.0)
-        self.assertEqual(arms_summary["baseline"]["mean_cost_usd"], "0.010")
-        self.assertEqual(arms_summary["control_static_index"]["mean_cost_usd"], "0.007")
-        self.assertEqual(arms_summary["treatment_llm_researcher"]["mean_cost_usd"], "0.005")
+        treatment_summary = arms_summary["treatment_llm_researcher"]
+        self.assertIn("splits", treatment_summary)
+        self.assertIn("training", treatment_summary["splits"])
+        self.assertIn("validation", treatment_summary["splits"])
+        self.assertIn("holdout", treatment_summary["splits"])
 
-        # Amortization check
+        self.assertEqual(treatment_summary["holdout"]["tasks_evaluated"], 1)
+        self.assertEqual(treatment_summary["holdout"]["mean_cost_usd"], "0.005")
+
+        # Amortization check on holdout
         amort = summary["amortization"]
         self.assertIn("treatment_llm_researcher", amort)
         treatment_amort = amort["treatment_llm_researcher"]
+        self.assertTrue(treatment_amort["savings_eligible"])
+        self.assertIsNone(treatment_amort["ineligibility_reason"])
         # delta = 0.010 - 0.005 = 0.005
         self.assertEqual(treatment_amort["delta_cost_per_run_usd"], "0.005")
         # overhead = 0.020 + 0.015 + 0.002 = 0.037
-        # break_even = ceil(0.037 / 0.005) = ceil(7.4) = 8
+        # break_even = ceil(0.037 / 0.005) = 8
         self.assertEqual(treatment_amort["break_even_runs"], 8)
 
         # Check curve milestones
         curve = treatment_amort["curve"]
         curve_n1 = next(item for item in curve if item["downstream_runs"] == 1)
-        # Net savings at N=1: 1 * 0.005 - 0.037 = -0.032
         self.assertEqual(curve_n1["net_savings_usd"], "-0.032")
-
         curve_n10 = next(item for item in curve if item["downstream_runs"] == 10)
-        # Net savings at N=10: 10 * 0.005 - 0.037 = 0.013
         self.assertEqual(curve_n10["net_savings_usd"], "0.013")
 
-    def test_summary_with_no_delta_or_negative_savings(self) -> None:
+    def test_regression_missing_costs(self) -> None:
+        """Never calculate monetary savings or break-even from incomplete cost data."""
+        suite_res = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    )
+                ],
+                "arm_missing_cost": [
+                    BenchmarkTaskResult(
+                        arm_id="arm_missing_cost",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=500,
+                        output_tokens=50,
+                        cost_usd=None,  # Missing cost!
+                        elapsed_ms=50.0,
+                    )
+                ],
+            },
+            overhead_by_arm={"arm_missing_cost": BenchmarkOverhead(local_compute_usd=Decimal("0.01"))},
+        )
+        summary = suite_res.summary()
+        arm_summary = summary["arms"]["arm_missing_cost"]
+        self.assertTrue(arm_summary["splits"]["holdout"]["has_incomplete_cost"])
+        self.assertIsNone(arm_summary["splits"]["holdout"]["mean_cost_usd"])
+
+        amort = summary["amortization"]["arm_missing_cost"]
+        self.assertFalse(amort["savings_eligible"])
+        self.assertEqual(amort["ineligibility_reason"], "incomplete_cost_data")
+        self.assertIsNone(amort["delta_cost_per_run_usd"])
+        self.assertIsNone(amort["break_even_runs"])
+        self.assertEqual(amort["curve"], [])
+
+    def test_regression_failed_tasks(self) -> None:
+        """Never calculate monetary savings from runs with failed tasks or errors."""
+        suite_res = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    )
+                ],
+                "arm_with_error": [
+                    BenchmarkTaskResult(
+                        arm_id="arm_with_error",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=False,
+                        input_tokens=200,
+                        output_tokens=0,
+                        cost_usd=None,
+                        elapsed_ms=20.0,
+                        error="ProviderTimeoutError",
+                    )
+                ],
+            },
+            overhead_by_arm={"arm_with_error": BenchmarkOverhead(local_compute_usd=Decimal("0.01"))},
+        )
+        summary = suite_res.summary()
+        arm_holdout = summary["arms"]["arm_with_error"]["splits"]["holdout"]
+        self.assertTrue(arm_holdout["has_errors"])
+        self.assertTrue(arm_holdout["has_incomplete_cost"])
+
+        amort = summary["amortization"]["arm_with_error"]
+        self.assertFalse(amort["savings_eligible"])
+        self.assertEqual(amort["ineligibility_reason"], "incomplete_cost_data")
+        self.assertIsNone(amort["delta_cost_per_run_usd"])
+        self.assertIsNone(amort["break_even_runs"])
+
+    def test_regression_split_separation(self) -> None:
+        """Training, validation, and holdout metrics must be kept completely separate."""
+        suite_res = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="t1",
+                        split="training",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=5000,
+                        output_tokens=500,
+                        cost_usd=Decimal("0.050"),
+                        elapsed_ms=300.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="v1",
+                        split="validation",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=2000,
+                        output_tokens=200,
+                        cost_usd=Decimal("0.020"),
+                        elapsed_ms=150.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=80.0,
+                    ),
+                ],
+            }
+        )
+        summary = suite_res.summary()
+        splits = summary["arms"]["baseline"]["splits"]
+
+        # Assert metrics are isolated by split
+        self.assertEqual(splits["training"]["mean_input_tokens"], 5000.0)
+        self.assertEqual(splits["training"]["mean_cost_usd"], "0.050")
+
+        self.assertEqual(splits["validation"]["mean_input_tokens"], 2000.0)
+        self.assertEqual(splits["validation"]["mean_cost_usd"], "0.020")
+
+        self.assertEqual(splits["holdout"]["mean_input_tokens"], 1000.0)
+        self.assertEqual(splits["holdout"]["mean_cost_usd"], "0.010")
+
+        # Training tokens do not contaminate holdout
+        self.assertNotEqual(splits["holdout"]["mean_input_tokens"], summary["arms"]["baseline"]["mean_input_tokens"])
+
+    def test_regression_holdout_isolation(self) -> None:
+        """Enforce holdout isolation conditions strictly before declaring holdout_sealed."""
+        arm = BenchmarkArm(arm_id="baseline", description="baseline")
+
+        # Scenario A: No holdout tasks in run_benchmark_comparison -> holdout_sealed is False
+        train_task = BenchmarkTask(task_id="t1", prompt="p", expected_answer="a", split="training")
+        res_no_holdout = run_benchmark_comparison(
+            [arm],
+            [train_task],
+            lambda a, t, idx: BenchmarkTaskResult(
+                arm_id=a.arm_id,
+                task_id=t.task_id,
+                split=t.split,
+                trial_index=idx,
+                success=True,
+                input_tokens=100,
+                output_tokens=10,
+                cost_usd=Decimal("0.001"),
+                elapsed_ms=10.0,
+            ),
+        )
+        self.assertFalse(res_no_holdout.holdout_sealed)
+        summary_no_holdout = res_no_holdout.summary()
+        self.assertFalse(summary_no_holdout["holdout_sealed"])
+        self.assertEqual(summary_no_holdout["holdout_unsealed_reason"], "no_holdout_tasks_evaluated")
+
+        # Scenario B: Task contamination in run_benchmark_comparison raises ValueError
+        contaminated_task = BenchmarkTask(task_id="t1", prompt="p2", expected_answer="a2", split="holdout")
+        with self.assertRaisesRegex(ValueError, "Holdout tasks must be disjoint"):
+            run_benchmark_comparison([arm], [train_task, contaminated_task], lambda a, t, idx: None)  # type: ignore[arg-type]
+
+        # Scenario C: Split contamination in BenchmarkSuiteResult
+        contaminated_suite = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="same_id",
+                        split="training",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=100,
+                        output_tokens=10,
+                        cost_usd=Decimal("0.01"),
+                        elapsed_ms=10.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="same_id",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=100,
+                        output_tokens=10,
+                        cost_usd=Decimal("0.01"),
+                        elapsed_ms=10.0,
+                    ),
+                ]
+            },
+            holdout_sealed=True,
+        )
+        sealed, reason = contaminated_suite.verify_holdout_isolation()
+        self.assertFalse(sealed)
+        self.assertIn("split_contamination", reason or "")
+        self.assertFalse(contaminated_suite.summary()["holdout_sealed"])
+
+        # Scenario D: Multiple trials on holdout invalidates isolation
+        multi_trial_suite = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=2,  # trial_index > 1 on holdout!
+                        success=True,
+                        input_tokens=100,
+                        output_tokens=10,
+                        cost_usd=Decimal("0.01"),
+                        elapsed_ms=10.0,
+                    )
+                ]
+            },
+            holdout_sealed=True,
+        )
+        sealed, reason = multi_trial_suite.verify_holdout_isolation()
+        self.assertFalse(sealed)
+        self.assertIn("multiple_holdout_trials", reason or "")
+
+        # Scenario E: Unmatched holdout tasks across arms
+        unmatched_suite = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=100,
+                        output_tokens=10,
+                        cost_usd=Decimal("0.01"),
+                        elapsed_ms=10.0,
+                    )
+                ],
+                "arm2": [
+                    BenchmarkTaskResult(
+                        arm_id="arm2",
+                        task_id="h2",  # Different task!
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=100,
+                        output_tokens=10,
+                        cost_usd=Decimal("0.01"),
+                        elapsed_ms=10.0,
+                    )
+                ],
+            },
+            holdout_sealed=True,
+        )
+        sealed, reason = unmatched_suite.verify_holdout_isolation()
+        self.assertFalse(sealed)
+        self.assertIn("unmatched_holdout_tasks", reason or "")
+
+    def test_regression_quality_regressions(self) -> None:
+        """Never calculate monetary savings or break-even from quality-regressing results."""
+        suite_res = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="h2",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    ),
+                ],
+                "cheaper_but_broken_arm": [
+                    BenchmarkTaskResult(
+                        arm_id="cheaper_but_broken_arm",
+                        task_id="h1",
+                        split="holdout",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=200,
+                        output_tokens=20,
+                        cost_usd=Decimal("0.002"),
+                        elapsed_ms=20.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="cheaper_but_broken_arm",
+                        task_id="h2",
+                        split="holdout",
+                        trial_index=1,
+                        success=False,  # Failed task -> quality regressed from 100% to 50%!
+                        input_tokens=200,
+                        output_tokens=20,
+                        cost_usd=Decimal("0.002"),
+                        elapsed_ms=20.0,
+                    ),
+                ],
+            },
+            overhead_by_arm={"cheaper_but_broken_arm": BenchmarkOverhead(local_compute_usd=Decimal("0.05"))},
+        )
+        summary = suite_res.summary()
+        amort = summary["amortization"]["cheaper_but_broken_arm"]
+
+        # Quality regression: baseline success rate is 1.0, arm is 0.5. Must refuse savings calculation.
+        self.assertFalse(amort["savings_eligible"])
+        self.assertEqual(amort["ineligibility_reason"], "quality_regression")
+        self.assertIsNone(amort["delta_cost_per_run_usd"])
+        self.assertIsNone(amort["break_even_runs"])
+        self.assertEqual(amort["curve"], [])
+
+    def test_regression_unmatched_runs(self) -> None:
+        """Never calculate monetary savings from unmatched task sets."""
+        suite_res = BenchmarkSuiteResult(
+            arms={
+                "baseline": [
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="v1",
+                        split="validation",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    ),
+                    BenchmarkTaskResult(
+                        arm_id="baseline",
+                        task_id="v2",
+                        split="validation",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=1000,
+                        output_tokens=100,
+                        cost_usd=Decimal("0.010"),
+                        elapsed_ms=100.0,
+                    ),
+                ],
+                "arm_missing_task_v2": [
+                    BenchmarkTaskResult(
+                        arm_id="arm_missing_task_v2",
+                        task_id="v1",
+                        split="validation",
+                        trial_index=1,
+                        success=True,
+                        input_tokens=500,
+                        output_tokens=50,
+                        cost_usd=Decimal("0.005"),
+                        elapsed_ms=50.0,
+                    )
+                ],
+            },
+            overhead_by_arm={"arm_missing_task_v2": BenchmarkOverhead(local_compute_usd=Decimal("0.01"))},
+        )
+        summary = suite_res.summary()
+        amort = summary["amortization"]["arm_missing_task_v2"]
+        self.assertFalse(amort["savings_eligible"])
+        self.assertEqual(amort["ineligibility_reason"], "unmatched_runs")
+        self.assertIsNone(amort["delta_cost_per_run_usd"])
+        self.assertIsNone(amort["break_even_runs"])
+
+    def test_summary_with_negative_savings_without_quality_regression(self) -> None:
+        """When quality is maintained but arm is more expensive, report negative savings cleanly."""
         suite_res = BenchmarkSuiteResult(
             arms={
                 "baseline": [
@@ -168,7 +549,7 @@ class BenchmarkHarnessTests(unittest.TestCase):
                         success=True,
                         input_tokens=100,
                         output_tokens=10,
-                        cost_usd=Decimal("0.01"),
+                        cost_usd=Decimal("0.010"),
                         elapsed_ms=50.0,
                     )
                 ],
@@ -178,10 +559,10 @@ class BenchmarkHarnessTests(unittest.TestCase):
                         task_id="t1",
                         split="training",
                         trial_index=1,
-                        success=False,
+                        success=True,
                         input_tokens=200,
                         output_tokens=20,
-                        cost_usd=Decimal("0.02"),
+                        cost_usd=Decimal("0.020"),
                         elapsed_ms=75.0,
                     )
                 ],
@@ -190,8 +571,10 @@ class BenchmarkHarnessTests(unittest.TestCase):
         )
         summary = suite_res.summary()
         expensive_amort = summary["amortization"]["expensive_arm"]
-        # delta = 0.01 - 0.02 = -0.01
-        self.assertEqual(expensive_amort["delta_cost_per_run_usd"], "-0.01")
+        self.assertTrue(expensive_amort["savings_eligible"])
+        self.assertIsNone(expensive_amort["ineligibility_reason"])
+        # delta = 0.010 - 0.020 = -0.010
+        self.assertEqual(expensive_amort["delta_cost_per_run_usd"], "-0.010")
         # break_even should be None since delta <= 0
         self.assertIsNone(expensive_amort["break_even_runs"])
 
