@@ -1,4 +1,5 @@
 import json
+import tempfile
 import time
 import unittest
 from dataclasses import replace
@@ -10,9 +11,99 @@ from tokenpilot.optimization.engine import load_optimization_config, run_optimiz
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "optimization" / "offline.json"
+LLM_CONFIG = ROOT / "config" / "optimization" / "llm-mock.json"
 
 
 class OptimizationEngineTests(unittest.TestCase):
+    def test_mock_researcher_participates_in_the_existing_optimization_loop(self):
+        config = load_optimization_config(LLM_CONFIG, project_root=ROOT)
+
+        report = run_optimization(config)
+
+        researcher = report["researcher"]
+        self.assertEqual(researcher["mode"], "mock_llm")
+        self.assertGreaterEqual(researcher["calls"], 1)
+        self.assertEqual(researcher["paid_provider_requests_executed"], 0)
+        self.assertEqual(researcher["usage"]["measurement_type"], "simulated_token_proxy")
+        self.assertFalse(researcher["usage"]["provider_reported"])
+        self.assertIsNone(researcher["usage"]["estimated_list_price_usd"])
+        self.assertTrue(
+            any(item["status"] == "valid" for item in researcher["proposal_outcomes"])
+        )
+        self.assertGreaterEqual(researcher["valid_proposals"], 1)
+        self.assertTrue(
+            any(
+                item["status"] == "invalid"
+                and item["reason"] == "no_training_behavior_change"
+                for item in researcher["proposal_outcomes"]
+            )
+        )
+        self.assertTrue(report["accepted_candidates"])
+        self.assertTrue(report["rejected_candidates"])
+        self.assertGreater(report["rollback_count"], 0)
+        self.assertTrue(
+            any(
+                item["status"] == "rejected"
+                and "did not improve" in item["reason"]
+                for item in report["candidate_evaluations"]
+            )
+        )
+        self.assertEqual(report["paid_api_requests_executed"], 0)
+        self.assertIsNone(report["actual_provider_billing_usd"])
+        self.assertIsNone(report["cost_report"]["break_even_reuse_count"])
+
+    def test_live_researcher_mode_is_disabled_before_any_provider_can_be_constructed(self):
+        payload = json.loads(LLM_CONFIG.read_text(encoding="utf-8"))
+        payload["researcher"]["mode"] = "anthropic"
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            config_path = Path(temporary_directory) / "anthropic.json"
+            config_path.write_text(json.dumps(payload), encoding="utf-8")
+            config = load_optimization_config(config_path, project_root=ROOT)
+
+        with self.assertRaisesRegex(RuntimeError, "disabled in Stage 5A"):
+            run_optimization(config)
+
+    def test_mock_researcher_handles_invalid_or_unhelpful_proposals_gracefully(self):
+        config = load_optimization_config(LLM_CONFIG, project_root=ROOT)
+        from tokenpilot.optimization.researcher import (
+            LLMResearcher,
+            MockLLMProposalProvider,
+            ResearcherLimits,
+        )
+        limits = ResearcherLimits(
+            max_proposals_per_response=config.max_researcher_proposals_per_response,
+            max_calls_per_optimization=config.max_researcher_calls,
+            max_tokens_per_response=config.max_researcher_tokens_per_response,
+            max_response_bytes=config.max_researcher_response_bytes,
+            max_reserved_exposure_usd=config.max_researcher_exposure_usd,
+            max_duration_seconds=float(config.max_duration_seconds),
+        )
+        invalid_proposal = {
+            "transformation": "unsupported_shell_command",
+            "parameters": {"command": "rm -rf /"},
+            "rationale": "Arbitrary command execution",
+            "evidence_event_ids": ["E0001"],
+        }
+        provider = MockLLMProposalProvider([invalid_proposal])
+        researcher = LLMResearcher(provider, limits, mode="mock_llm")
+
+        report = run_optimization(config, researcher=researcher)
+
+        self.assertEqual(report["researcher"]["valid_proposals"], 0)
+        self.assertTrue(
+            any(
+                item["status"] == "invalid"
+                and item["reason"] == "unknown_transformation"
+                for item in report["researcher"]["proposal_outcomes"]
+            )
+        )
+        self.assertEqual(report["accepted_candidates"], [])
+        self.assertEqual(report["termination_reason"], "no_candidates")
+        self.assertEqual(report["holdout"]["evaluations"], 1)
+        self.assertIsNone(report["holdout"]["environment_candidate_id"])
+        self.assertEqual(report["holdout"]["result"]["tasks"], len(report["holdout_task_ids"]))
+        self.assertFalse(report["paid_api_requests_executed"])
+
     def test_offline_run_selects_only_quality_preserving_validation_improvements(self):
         config = load_optimization_config(CONFIG, project_root=ROOT)
         report = run_optimization(config)

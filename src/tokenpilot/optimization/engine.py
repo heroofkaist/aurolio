@@ -13,7 +13,14 @@ from typing import Any
 from ..core import Environment, Task, Trace, build_index, load_tasks, run_task
 from ..tools import ToolEvent, summarize_tool_events
 from .candidates import Candidate, CandidateRegistry
-from .proposals import generate_candidates
+from .researcher import (
+    DeterministicResearcher,
+    LLMResearcher,
+    MockLLMProposalProvider,
+    ResearcherLimits,
+    ResearcherRun,
+    ResearchRequest,
+)
 from .trace_analysis import diagnose_traces
 from .workspace import WorkspaceSnapshot
 
@@ -34,6 +41,12 @@ class OptimizationConfig:
     expected_reuse_runs: int
     local_compute_usd_per_hour: Decimal | None
     max_local_compute_usd: Decimal | None
+    researcher_mode: str
+    max_researcher_proposals_per_response: int
+    max_researcher_calls: int
+    max_researcher_tokens_per_response: int
+    max_researcher_response_bytes: int
+    max_researcher_exposure_usd: Decimal
     config_sha256: str
 
     def __post_init__(self) -> None:
@@ -59,6 +72,32 @@ class OptimizationConfig:
             raise ValueError("max_local_compute_usd must be finite and non-negative")
         if self.max_local_compute_usd is not None and self.local_compute_usd_per_hour is None:
             raise ValueError("max_local_compute_usd requires local compute pricing")
+        if not isinstance(self.researcher_mode, str) or self.researcher_mode not in {
+            "deterministic",
+            "mock_llm",
+            "anthropic",
+        }:
+            raise ValueError("researcher mode must be deterministic, mock_llm, or anthropic")
+        for name in (
+            "max_researcher_proposals_per_response",
+            "max_researcher_calls",
+            "max_researcher_tokens_per_response",
+            "max_researcher_response_bytes",
+        ):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (
+            not isinstance(self.max_researcher_exposure_usd, Decimal)
+            or not self.max_researcher_exposure_usd.is_finite()
+            or self.max_researcher_exposure_usd < 0
+        ):
+            raise ValueError(
+                "max_researcher_exposure_usd must be a finite non-negative Decimal"
+            )
+        if self.max_researcher_proposals_per_response > self.max_candidates:
+            raise ValueError(
+                "max_researcher_proposals_per_response cannot exceed max_candidates"
+            )
 
 
 def load_optimization_config(
@@ -128,6 +167,54 @@ def load_optimization_config(
         raise ValueError("max_local_compute_usd must be finite and non-negative")
     if local_budget is not None and local_rate is None:
         raise ValueError("max_local_compute_usd requires local_compute_usd_per_hour")
+    researcher_config = payload.get("researcher", {})
+    if not isinstance(researcher_config, dict):
+        raise TypeError("researcher must be an object")
+    allowed_researcher_keys = {
+        "mode",
+        "max_proposals_per_response",
+        "max_calls_per_optimization",
+        "max_tokens_per_response",
+        "max_response_bytes",
+        "max_reserved_exposure_usd",
+    }
+    if set(researcher_config) - allowed_researcher_keys:
+        raise ValueError("researcher contains unsupported configuration fields")
+    researcher_mode = researcher_config.get("mode", "deterministic")
+    if not isinstance(researcher_mode, str) or researcher_mode not in {
+        "deterministic",
+        "mock_llm",
+        "anthropic",
+    }:
+        raise ValueError("researcher.mode must be deterministic, mock_llm, or anthropic")
+    researcher_limits: dict[str, int] = {}
+    for config_key, field_name, default in (
+        (
+            "max_proposals_per_response",
+            "max_researcher_proposals_per_response",
+            min(4, limits["max_candidates"]),
+        ),
+        ("max_calls_per_optimization", "max_researcher_calls", 2),
+        ("max_tokens_per_response", "max_researcher_tokens_per_response", 512),
+        ("max_response_bytes", "max_researcher_response_bytes", 16_384),
+    ):
+        value = researcher_config.get(config_key, default)
+        if type(value) is not int or value < 1:
+            raise ValueError(f"researcher.{config_key} must be a positive integer")
+        researcher_limits[field_name] = value
+    exposure_value = researcher_config.get("max_reserved_exposure_usd", "0")
+    if not isinstance(exposure_value, str):
+        raise TypeError("researcher.max_reserved_exposure_usd must be a decimal string")
+    try:
+        researcher_exposure = Decimal(exposure_value)
+    except InvalidOperation as error:
+        raise ValueError(
+            "researcher.max_reserved_exposure_usd must be a valid decimal string"
+        ) from error
+    if not researcher_exposure.is_finite() or researcher_exposure < 0:
+        raise ValueError(
+            "researcher.max_reserved_exposure_usd must be finite and non-negative"
+        )
     corpus_path = _config_path(root, payload.get("corpus_path"), "corpus_path")
     tasks_path = _config_path(root, payload.get("tasks_path"), "tasks_path")
     return OptimizationConfig(
@@ -145,11 +232,35 @@ def load_optimization_config(
         expected_reuse_runs=expected_reuse_runs,
         local_compute_usd_per_hour=local_rate,
         max_local_compute_usd=local_budget,
+        researcher_mode=researcher_mode,
+        max_researcher_proposals_per_response=researcher_limits[
+            "max_researcher_proposals_per_response"
+        ],
+        max_researcher_calls=researcher_limits["max_researcher_calls"],
+        max_researcher_tokens_per_response=researcher_limits[
+            "max_researcher_tokens_per_response"
+        ],
+        max_researcher_response_bytes=researcher_limits[
+            "max_researcher_response_bytes"
+        ],
+        max_researcher_exposure_usd=researcher_exposure,
         config_sha256=hashlib.sha256(config_path.read_bytes()).hexdigest(),
     )
 
 
-def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
+def run_optimization(
+    config: OptimizationConfig,
+    *,
+    researcher: Any | None = None,
+) -> dict[str, Any]:
+    if config.researcher_mode == "anthropic":
+        raise RuntimeError(
+            "live Anthropic researcher mode is disabled in Stage 5A; "
+            "no provider request was made"
+        )
+    active_researcher = researcher or _make_researcher(config)
+    if getattr(active_researcher, "mode", None) != config.researcher_mode:
+        raise ValueError("injected researcher mode must match optimization config")
     started = time.perf_counter()
     duration_deadline = started + config.max_duration_seconds
     local_compute_deadline = None
@@ -176,6 +287,8 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
     holdout_tasks = [tasks_by_id[task_id] for task_id in config.holdout_task_ids]
 
     phase_ms: dict[str, float] = {}
+    researcher_runs: list[ResearcherRun] = []
+    researcher_proposal_outcomes: list[dict[str, Any]] = []
     phase_started = time.perf_counter()
     snapshot = _answer_free_snapshot(config.corpus_path)
     phase_ms["snapshot"] = _elapsed_ms(phase_started)
@@ -208,13 +321,33 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
         duration_deadline,
         local_compute_deadline,
     ) if not training_baseline["all_tasks_completed"] or _deadline_reached(deadline) else None
-    candidates = (
-        generate_candidates(snapshot, diagnoses)[: config.max_candidates]
-        if training_stop_reason is None
-        else ()
+    if training_stop_reason is None:
+        first_research = active_researcher.propose(
+            ResearchRequest(
+                snapshot=snapshot,
+                events=tuple(events),
+                diagnoses=diagnoses,
+                previous_outcomes=(),
+                remaining_candidates=config.max_candidates,
+                remaining_evaluations=max(1, config.max_evaluations - 1),
+                expected_reuse_runs=config.expected_reuse_runs,
+            )
+        )
+        first_research = _reject_no_behavior_changes(
+            first_research,
+            config.corpus_path,
+            training_tasks,
+            baseline_index=None,
+        )
+    else:
+        first_research = _empty_research_run(config.researcher_mode)
+    researcher_runs.append(first_research)
+    researcher_proposal_outcomes.extend(
+        _proposal_outcome_dict(item, iteration=1) for item in first_research.outcomes
     )
-    candidate_proposals = len(candidates)
-    iterations[0]["candidate_proposals"] = len(candidates)
+    candidates = first_research.candidates[: config.max_candidates]
+    candidate_proposals = len(first_research.outcomes)
+    iterations[0]["candidate_proposals"] = candidate_proposals
     registry = CandidateRegistry(snapshot.content_hash)
     registered: list[Candidate] = []
     for candidate in candidates:
@@ -556,12 +689,35 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
             else:
                 iteration_phase_started = time.perf_counter()
                 next_snapshot = replace(snapshot, content_hash=parent_hash)
-                next_candidates = generate_candidates(next_snapshot, next_diagnoses)[
-                    : config.max_candidates
-                ]
+                next_research = active_researcher.propose(
+                    ResearchRequest(
+                        snapshot=next_snapshot,
+                        events=tuple(next_events),
+                        diagnoses=next_diagnoses,
+                        previous_outcomes=tuple(candidate_results),
+                        remaining_candidates=config.max_candidates,
+                        remaining_evaluations=max(
+                            1,
+                            config.max_evaluations - evaluation_count,
+                        ),
+                        expected_reuse_runs=config.expected_reuse_runs,
+                    )
+                )
+                next_research = _reject_no_behavior_changes(
+                    next_research,
+                    config.corpus_path,
+                    training_tasks,
+                    baseline_index=selected_index,
+                )
+                researcher_runs.append(next_research)
+                researcher_proposal_outcomes.extend(
+                    _proposal_outcome_dict(item, iteration=iteration_number)
+                    for item in next_research.outcomes
+                )
+                next_candidates = next_research.candidates[: config.max_candidates]
                 phase_ms["candidate_generation"] += _elapsed_ms(iteration_phase_started)
-                candidate_proposals += len(next_candidates)
-                iteration["candidate_proposals"] = len(next_candidates)
+                candidate_proposals += len(next_research.outcomes)
+                iteration["candidate_proposals"] = len(next_research.outcomes)
                 if not next_candidates:
                     iteration["termination_reason"] = "no_candidates"
                     stop_reason = "no_candidates"
@@ -922,17 +1078,32 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
         ],
     }
     all_tool_summary = summarize_tool_events(all_training_events)
-    return {
-        "schema_version": 1,
-        "measurement_type": "offline_proxy",
-        "simulated": True,
-        "simulation_details": [
+    researcher_report = _researcher_report(
+        config.researcher_mode,
+        researcher_runs,
+        researcher_proposal_outcomes,
+    )
+    if config.researcher_mode == "mock_llm":
+        simulation_details = [
+            "The agent is a deterministic fixture evaluator, not an LLM.",
+            "Research proposals are fixed local mock responses, not model output.",
+            "Training tool events are recorded during actual local tool-executor calls.",
+            "Token counts are word/punctuation proxies, not model tokenization.",
+            "Candidate evaluation uses synthetic fixture documents and exact-match grading.",
+        ]
+    else:
+        simulation_details = [
             "The agent is a deterministic fixture evaluator, not an LLM.",
             "Training tool events are recorded during actual local tool-executor calls.",
             "Token counts are word/punctuation proxies, not model tokenization.",
             "Candidate evaluation uses synthetic fixture documents and exact-match grading.",
-        ],
-        "paid_api_requests_executed": False,
+        ]
+    return {
+        "schema_version": 1,
+        "measurement_type": "offline_proxy",
+        "simulated": True,
+        "simulation_details": simulation_details,
+        "paid_api_requests_executed": researcher_report["paid_provider_requests_executed"] > 0,
         "actual_provider_billing_usd": None,
         "estimated_api_cost_usd": None,
         "objective": "minimize validation input_token_proxy subject to validation quality constraint",
@@ -971,6 +1142,8 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
             ],
             "runs": [_public_evaluation(run) for run in training_runs],
         },
+        "researcher": researcher_report,
+        "researcher_proposal_outcomes": researcher_proposal_outcomes,
         "candidate_proposals": candidate_proposals,
         "candidates": [
             {
@@ -1050,12 +1223,22 @@ def run_optimization(config: OptimizationConfig) -> dict[str, Any]:
             holdout_result,
             total_elapsed_ms,
             stop_reason,
+            researcher_report,
         ),
         "limits": {
             "max_candidates": config.max_candidates,
             "max_iterations": config.max_iterations,
             "max_evaluations": config.max_evaluations,
             "max_duration_seconds": config.max_duration_seconds,
+            "max_researcher_proposals_per_response": (
+                config.max_researcher_proposals_per_response
+            ),
+            "max_researcher_calls": config.max_researcher_calls,
+            "max_researcher_tokens_per_response": (
+                config.max_researcher_tokens_per_response
+            ),
+            "max_researcher_response_bytes": config.max_researcher_response_bytes,
+            "max_researcher_exposure_usd": str(config.max_researcher_exposure_usd),
             "max_local_compute_usd": (
                 str(config.max_local_compute_usd)
                 if config.max_local_compute_usd is not None
@@ -1073,6 +1256,150 @@ def _config_path(root: Path, value: Any, name: str) -> Path:
     if not candidate.is_relative_to(root):
         raise ValueError(f"{name} must stay within the project root")
     return candidate
+
+
+def _make_researcher(config: OptimizationConfig) -> Any:
+    if config.researcher_mode == "deterministic":
+        return DeterministicResearcher(config.max_candidates)
+    if config.researcher_mode == "mock_llm":
+        limits = ResearcherLimits(
+            max_proposals_per_response=config.max_researcher_proposals_per_response,
+            max_calls_per_optimization=config.max_researcher_calls,
+            max_tokens_per_response=config.max_researcher_tokens_per_response,
+            max_response_bytes=config.max_researcher_response_bytes,
+            max_reserved_exposure_usd=config.max_researcher_exposure_usd,
+            max_duration_seconds=config.max_duration_seconds,
+        )
+        return LLMResearcher(MockLLMProposalProvider(), limits, mode="mock_llm")
+    raise RuntimeError("live Anthropic researcher mode is disabled in Stage 5A")
+
+
+def _empty_research_run(mode: str) -> ResearcherRun:
+    return ResearcherRun(
+        mode=mode,
+        candidates=(),
+        outcomes=(),
+        calls=0,
+        attempts=0,
+        retries=0,
+        elapsed_ms=0.0,
+        usage_source="not_applicable",
+        provider_usage=None,
+        estimated_list_price_usd=None,
+    )
+
+
+def _proposal_outcome_dict(outcome: Any, *, iteration: int) -> dict[str, Any]:
+    return {
+        "iteration": iteration,
+        "proposal_index": outcome.proposal_index,
+        "transformation": outcome.transformation,
+        "status": outcome.status,
+        "reason": outcome.reason,
+        "candidate_id": outcome.candidate_id,
+        "rationale": outcome.rationale,
+    }
+
+
+def _researcher_report(
+    mode: str,
+    runs: list[ResearcherRun],
+    proposal_outcomes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    provider_runs = [
+        run
+        for run in runs
+        if run.mode == "anthropic" and run.attempts > 0
+    ]
+    provider_usage_complete = bool(provider_runs) and all(
+        run.usage_source == "provider_reported" and run.provider_usage is not None
+        for run in provider_runs
+    )
+    provider_cost_complete = provider_usage_complete and all(
+        run.estimated_list_price_usd is not None for run in provider_runs
+    )
+    provider_usage = None
+    estimated_cost = None
+    if provider_usage_complete:
+        usages = [run.provider_usage for run in provider_runs if run.provider_usage is not None]
+        provider_usage = {
+            "uncached_input_tokens": sum(item.uncached_input_tokens for item in usages),
+            "cache_write_5m_tokens": sum(item.cache_write_5m_tokens for item in usages),
+            "cache_write_1h_tokens": sum(item.cache_write_1h_tokens for item in usages),
+            "cache_read_tokens": sum(item.cache_read_tokens for item in usages),
+            "output_tokens": sum(item.output_tokens for item in usages),
+        }
+    if provider_cost_complete:
+        estimated_cost = str(
+            sum(
+                (
+                    run.estimated_list_price_usd
+                    for run in provider_runs
+                    if run.estimated_list_price_usd is not None
+                ),
+                Decimal(0),
+            )
+        )
+
+    simulated_runs = [run for run in runs if run.mode == "mock_llm"]
+    simulated_inputs = [
+        run.simulated_input_token_proxy
+        for run in simulated_runs
+        if run.simulated_input_token_proxy is not None
+    ]
+    simulated_outputs = [
+        run.simulated_output_token_proxy
+        for run in simulated_runs
+        if run.simulated_output_token_proxy is not None
+    ]
+    if mode == "mock_llm":
+        measurement_type = "simulated_token_proxy"
+    elif provider_runs:
+        measurement_type = "provider_reported" if provider_usage_complete else "unknown"
+    else:
+        measurement_type = "not_applicable"
+    return {
+        "mode": mode,
+        "calls": sum(run.calls for run in runs),
+        "attempts": sum(run.attempts for run in runs),
+        "retries": sum(run.retries for run in runs),
+        "failed_attempts": sum(
+            run.attempts
+            for run in runs
+            if run.failure_reason is not None
+        ),
+        "candidate_generation_ms": sum(run.elapsed_ms for run in runs),
+        "valid_proposals": sum(item["status"] == "valid" for item in proposal_outcomes),
+        "invalid_proposals": sum(item["status"] == "invalid" for item in proposal_outcomes),
+        "duplicate_proposals": sum(
+            item["status"] == "duplicate" for item in proposal_outcomes
+        ),
+        "proposed_transformations": [
+            item["transformation"]
+            for item in proposal_outcomes
+            if item["transformation"] is not None
+        ],
+        "proposal_outcomes": proposal_outcomes,
+        "paid_provider_requests_executed": sum(run.attempts for run in provider_runs),
+        "actual_provider_billing_usd": None,
+        "usage": {
+            "measurement_type": measurement_type,
+            "provider_reported": provider_usage_complete,
+            "provider_tokens": provider_usage,
+            "simulated_input_token_proxy": (
+                sum(simulated_inputs) if simulated_inputs else None
+            ),
+            "simulated_output_token_proxy": (
+                sum(simulated_outputs) if simulated_outputs else None
+            ),
+            "estimated_list_price_usd": estimated_cost,
+            "list_price_cost_complete": provider_cost_complete,
+        },
+        "cost_ledgers": [run.cost_ledger for run in runs if run.cost_ledger is not None],
+        "pricing_versions": sorted(
+            {run.pricing_version for run in runs if run.pricing_version is not None}
+        ),
+    }
 
 
 def _answer_free_snapshot(corpus_path: Path) -> WorkspaceSnapshot:
@@ -1163,13 +1490,82 @@ def _candidate_index(candidate: Candidate) -> dict[str, Any] | None:
             {"filename": entry["path"], "keywords": entry["search_terms"]}
             for entry in payload["entries"]
         ]
-        return {"entries": entries}
+        index: dict[str, Any] = {"entries": entries}
+        if "ranking" in payload:
+            index["ranking"] = payload["ranking"]
+        return index
     elif candidate.transform == "navigation_map":
-        return {"strategy": "term_postings", "entries": payload["entries"]}
+        index = {"strategy": "term_postings", "entries": payload["entries"]}
+        if "match_policy" in payload:
+            index["match_policy"] = payload["match_policy"]
+        return index
     elif candidate.transform == "json_tool_output_compaction":
         return None
     else:
         raise ValueError(f"unsupported candidate transform: {candidate.transform}")
+
+
+def _reject_no_behavior_changes(
+    research: ResearcherRun,
+    corpus_path: Path,
+    training_tasks: list[Task],
+    *,
+    baseline_index: dict[str, Any] | None,
+) -> ResearcherRun:
+    if research.mode == "deterministic" or not research.candidates:
+        return research
+    kept: list[Candidate] = []
+    rejected_ids: set[str] = set()
+    for candidate in research.candidates:
+        candidate_index = _candidate_index(candidate)
+        if candidate_index is None or not _changes_training_retrieval(
+            corpus_path,
+            training_tasks,
+            baseline_index,
+            candidate_index,
+        ):
+            rejected_ids.add(candidate.candidate_id)
+        else:
+            kept.append(candidate)
+    if not rejected_ids:
+        return research
+    outcomes = tuple(
+        replace(
+            outcome,
+            status="invalid",
+            reason="no_training_behavior_change",
+        )
+        if outcome.candidate_id in rejected_ids
+        else outcome
+        for outcome in research.outcomes
+    )
+    return replace(research, candidates=tuple(kept), outcomes=outcomes)
+
+
+def _changes_training_retrieval(
+    corpus_path: Path,
+    training_tasks: list[Task],
+    baseline_index: dict[str, Any] | None,
+    candidate_index: dict[str, Any],
+) -> bool:
+    with tempfile.TemporaryDirectory(prefix="tokenpilot-research-check-") as directory:
+        root = Path(directory)
+        baseline_path = None
+        if baseline_index is not None:
+            baseline_path = root / "baseline.json"
+            baseline_path.write_text(json.dumps(baseline_index), encoding="utf-8")
+        candidate_path = root / "candidate.json"
+        candidate_path.write_text(json.dumps(candidate_index), encoding="utf-8")
+        baseline_environment = Environment(corpus_path, baseline_path)
+        candidate_environment = Environment(corpus_path, candidate_path)
+        for task in training_tasks:
+            baseline_files, _ = baseline_environment.select(task.question)
+            candidate_files, _ = candidate_environment.select(task.question)
+            if tuple(path.name for path in baseline_files) != tuple(
+                path.name for path in candidate_files
+            ):
+                return True
+    return False
 
 
 def _evaluate(
@@ -1268,6 +1664,7 @@ def _cost_report(
     holdout_result: dict[str, Any] | None,
     total_elapsed_ms: float,
     termination_reason: str | None,
+    researcher_report: dict[str, Any],
 ) -> dict[str, Any]:
     optimization_local_cost = _local_compute_cost(
         optimization_overhead_ms,
@@ -1315,12 +1712,21 @@ def _cost_report(
         ),
         "expected_reuse_runs": config.expected_reuse_runs,
         "target_agent_api_cost_usd": None,
+        "researcher_estimated_list_price_usd": (
+            researcher_report["usage"]["estimated_list_price_usd"]
+        ),
+        "researcher_usage_complete": (
+            researcher_report["usage"]["list_price_cost_complete"]
+        ),
+        "cost_complete": False,
+        "savings_eligible": False,
         "projected_lifecycle_cost_usd": None,
         "break_even_reuse_count": None,
         "expected_savings_usd": None,
         "unavailable_reasons": [
             "The offline target reports proxy tokens, not provider usage.",
             "Proxy tokens are not monetized as API cost or billed savings.",
+            "Target-agent provider pricing and billing are unavailable in this offline run.",
         ],
     }
 
