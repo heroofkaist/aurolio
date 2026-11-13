@@ -8,7 +8,6 @@ from typing import Any
 
 from .usage import PriceCard
 
-
 _RATE_KEYS = {
     "uncached_input",
     "cache_write_5m",
@@ -27,17 +26,19 @@ def load_price_card(
     """Load a versioned price card with decimal-string USD/MTok rates."""
     payload: Any = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
-        raise ValueError("price card must be a JSON object")
+        raise TypeError("price card must be a JSON object")
     if type(payload.get("schema_version")) is not int or payload["schema_version"] != 1:
         raise ValueError("unsupported price-card schema_version")
 
     rates = payload.get("rates_usd_per_million")
-    if not isinstance(rates, dict) or set(rates) != _RATE_KEYS:
+    if not isinstance(rates, dict):
+        raise TypeError("rates_usd_per_million must be an object")
+    if set(rates) != _RATE_KEYS:
         raise ValueError("price card must include exactly the five supported token rates")
     converted: dict[str, Decimal] = {}
     for key, value in rates.items():
         if not isinstance(value, str):
-            raise ValueError(f"rates_usd_per_million.{key} must be a decimal string")
+            raise TypeError(f"rates_usd_per_million.{key} must be a decimal string")
         try:
             converted[key] = Decimal(value)
         except InvalidOperation as error:

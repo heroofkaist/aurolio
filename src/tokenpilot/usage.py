@@ -117,10 +117,10 @@ def _usage_mapping(usage: Mapping[str, Any] | object) -> Mapping[str, Any]:
         return usage
     model_dump = getattr(usage, "model_dump", None)
     if not callable(model_dump):
-        raise ValueError("usage must be a mapping or an SDK model with model_dump()")
+        raise TypeError("usage must be a mapping or an SDK model with model_dump()")
     result = model_dump(exclude_none=True)
     if not isinstance(result, Mapping):
-        raise ValueError("SDK usage model did not serialize to a mapping")
+        raise TypeError("SDK usage model did not serialize to a mapping")
     return result
 
 
@@ -206,9 +206,13 @@ def parse_anthropic_usage(
         if write_1h is None:
             missing_fields.append("cache_creation.ephemeral_1h_input_tokens")
 
-    if write_5m is not None and write_1h is not None and aggregate is not None:
-        if aggregate != write_5m + write_1h:
-            raise ValueError("cache_creation_input_tokens does not match TTL breakdown")
+    if (
+        write_5m is not None
+        and write_1h is not None
+        and aggregate is not None
+        and aggregate != write_5m + write_1h
+    ):
+        raise ValueError("cache_creation_input_tokens does not match TTL breakdown")
 
     if cache_read is not None and cache_read > 0:
         cache_state = "warm"
