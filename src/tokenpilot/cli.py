@@ -1,5 +1,6 @@
 """TokenPilot CLI for offline demos and explicitly authorized experiments."""
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -8,8 +9,15 @@ from .anthropic_agent import (
     AnthropicMessagesAgent,
     create_live_client,
 )
+from .budget import ExperimentBudgetGuard
 from .core import demo
-from .experiment import load_experiment_config, run_experiment
+from .experiment import (
+    EXACT_MATCH_GRADER,
+    load_experiment_config,
+    run_experiment,
+    run_smoke,
+)
+from .optimization.engine import load_optimization_config, run_optimization
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -37,6 +45,39 @@ def main(argv: list[str] | None = None) -> None:
         "--output", type=Path, default=Path(".tokenpilot") / "runs" / "experiment.json"
     )
 
+    smoke_parser = commands.add_parser(
+        "smoke", help="Run one explicitly authorized Anthropic tool-use smoke task"
+    )
+    smoke_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path(__file__).resolve().parents[2]
+        / "config"
+        / "experiments"
+        / "anthropic-smoke.json",
+    )
+    smoke_parser.add_argument("--dry-run", action="store_true")
+    smoke_parser.add_argument("--confirm-paid", action="store_true")
+    smoke_parser.add_argument(
+        "--output", type=Path, default=Path(".tokenpilot") / "runs" / "anthropic-smoke.json"
+    )
+
+    optimize_parser = commands.add_parser(
+        "optimize", help="Run the deterministic offline environment optimizer"
+    )
+    optimize_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path(__file__).resolve().parents[2]
+        / "config"
+        / "optimization"
+        / "offline.json",
+    )
+    optimize_parser.add_argument("--dry-run", action="store_true")
+    optimize_parser.add_argument(
+        "--output", type=Path, default=Path(".tokenpilot") / "runs" / "optimization.json"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "demo":
         result = demo(args.project.resolve(), args.output.resolve())
@@ -46,17 +87,117 @@ def main(argv: list[str] | None = None) -> None:
 
     project_root = Path(__file__).resolve().parents[2]
     config_path = args.config.resolve()
+    if args.command == "optimize":
+        optimization_config = load_optimization_config(config_path, project_root=project_root)
+        if args.dry_run:
+            print(
+                json.dumps(
+                    {
+                        "optimization": "deterministic-offline",
+                        "config_path": str(config_path),
+                        "config_sha256": optimization_config.config_sha256,
+                        "training_task_ids": list(optimization_config.training_task_ids),
+                        "validation_task_ids": list(optimization_config.validation_task_ids),
+                        "holdout_task_ids": list(optimization_config.holdout_task_ids),
+                        "max_candidates": optimization_config.max_candidates,
+                        "max_iterations": optimization_config.max_iterations,
+                        "max_evaluations": optimization_config.max_evaluations,
+                        "max_duration_seconds": optimization_config.max_duration_seconds,
+                        "local_compute_usd_per_hour": (
+                            str(optimization_config.local_compute_usd_per_hour)
+                            if optimization_config.local_compute_usd_per_hour is not None
+                            else None
+                        ),
+                        "max_local_compute_usd": (
+                            str(optimization_config.max_local_compute_usd)
+                            if optimization_config.max_local_compute_usd is not None
+                            else None
+                        ),
+                        "paid_api_requests_executed": False,
+                    },
+                    indent=2,
+                )
+            )
+            return
+        report = run_optimization(optimization_config)
+        output = args.output.resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
+        print(f"\nReport written to: {output}")
+        return
+
     config = load_experiment_config(config_path, project_root=project_root)
     if args.dry_run:
         print(
             json.dumps(
                 {
-                    "experiment": "standard-vs-optimized",
+                    "experiment": (
+                        "anthropic-smoke" if args.command == "smoke" else "standard-vs-optimized"
+                    ),
+                    "config_path": str(config_path),
+                    "config_sha256": hashlib.sha256(config_path.read_bytes()).hexdigest(),
                     "model": config.agent_config.model,
                     "task_ids": list(config.task_ids),
                     "grader_version": config.grader_version,
+                    "trial_count": config.trial_count,
                     "cache_condition": config.cache_condition,
+                    "telemetry_enabled": config.telemetry_enabled,
                     "price_version": config.price_card.pricing_version,
+                    "agent": {
+                        "max_tokens": config.agent_config.max_tokens,
+                        "timeout_seconds": config.agent_config.timeout_seconds,
+                        "max_retries": config.agent_config.max_retries,
+                        "max_turns": config.agent_config.max_turns,
+                        "cache_enabled": config.agent_config.cache_enabled,
+                        "cache_ttl": config.agent_config.cache_ttl,
+                        "compact_tool_outputs": config.agent_config.compact_tool_outputs,
+                        "system_prompt_sha256": hashlib.sha256(
+                            config.agent_config.system_prompt.encode("utf-8")
+                        ).hexdigest(),
+                    },
+                    "corpus_path": str(config.corpus_path),
+                    "tasks_path": str(config.tasks_path),
+                    "expected_reuse_runs": config.expected_reuse_runs,
+                    "local_compute_usd_per_hour": (
+                        str(config.local_compute_usd_per_hour)
+                        if config.local_compute_usd_per_hour is not None
+                        else None
+                    ),
+                    "safety_limits": (
+                        {
+                            "budget_usd": str(config.safety_limits.budget_usd),
+                            "max_requests": config.safety_limits.max_requests,
+                            "max_input_tokens": config.safety_limits.max_input_tokens,
+                            "max_output_tokens": config.safety_limits.max_output_tokens,
+                            "max_retries": config.safety_limits.max_retries,
+                            "max_duration_seconds": (
+                                config.safety_limits.max_duration_seconds
+                            ),
+                        }
+                        if config.safety_limits is not None
+                        else None
+                    ),
+                    "pricing": {
+                        "provider": config.price_card.provider,
+                        "model": config.price_card.model,
+                        "service_variant": config.price_card.service_variant,
+                        "effective_date": config.price_card.effective_date,
+                        "source_url": config.price_card.source_url,
+                        "rates_usd_per_million": {
+                            "uncached_input": str(
+                                config.price_card.uncached_input_usd_per_million
+                            ),
+                            "cache_write_5m": str(
+                                config.price_card.cache_write_5m_usd_per_million
+                            ),
+                            "cache_write_1h": str(
+                                config.price_card.cache_write_1h_usd_per_million
+                            ),
+                            "cache_read": str(config.price_card.cache_read_usd_per_million),
+                            "output": str(config.price_card.output_usd_per_million),
+                        },
+                    },
                     "paid_api_requests_executed": False,
                 },
                 indent=2,
@@ -67,14 +208,44 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(
             "live experiments require --confirm-paid; use --dry-run for an offline preview"
         )
+    if config.safety_limits is None:
+        parser.error("live runs require explicit safety_limits in the experiment config")
 
+    budget_guard = ExperimentBudgetGuard(config.safety_limits, config.price_card)
     client = create_live_client(config.agent_config, confirm_paid=True)
+    if args.command == "smoke":
+        report = run_smoke(
+            config,
+            lambda agent_config, prices, tools: AnthropicMessagesAgent(
+                agent_config,
+                prices,
+                tools,
+                client=client,
+                budget_guard=budget_guard,
+            ),
+            EXACT_MATCH_GRADER,
+            budget_guard=budget_guard,
+        )
+        output = args.output.resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report, indent=2))
+        print(f"\nReport written to: {output}")
+        if not report["validation"]["passed"]:
+            raise SystemExit(1)
+        return
+
     report = run_experiment(
         config,
         lambda agent_config, prices, tools: AnthropicMessagesAgent(
-            agent_config, prices, tools, client=client
+            agent_config,
+            prices,
+            tools,
+            client=client,
+            budget_guard=budget_guard,
         ),
-        lambda answer, expected: answer.strip().casefold() == expected.strip().casefold(),
+        EXACT_MATCH_GRADER,
+        budget_guard=budget_guard,
     )
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

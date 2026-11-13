@@ -1,0 +1,48 @@
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tokenpilot.cli import main
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config" / "optimization" / "offline.json"
+
+
+class OptimizationCliTests(unittest.TestCase):
+    def test_optimize_writes_offline_report_without_constructing_provider_client(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output = Path(temporary_directory) / "optimization.json"
+            stdout = io.StringIO()
+            with (
+                patch(
+                    "tokenpilot.cli.create_live_client",
+                    side_effect=AssertionError("offline optimize must not construct a client"),
+                ),
+                contextlib.redirect_stdout(stdout),
+            ):
+                main(
+                    [
+                        "optimize",
+                        "--config",
+                        str(CONFIG),
+                        "--output",
+                        str(output),
+                    ]
+                )
+
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(report["measurement_type"], "offline_proxy")
+            self.assertFalse(report["paid_api_requests_executed"])
+            self.assertIn("accepted_candidates", report)
+            self.assertIn("rejected_candidates", report)
+            self.assertIn("rollback_count", report)
+            self.assertIn("optimization_overhead_ms", report)
+            self.assertIn("Report written to:", stdout.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
