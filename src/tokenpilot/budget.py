@@ -64,6 +64,7 @@ class RequestReservation:
     input_tokens: int
     output_tokens: int
     component: str = "agent"
+    prices: PriceCard | None = None
 
 
 class ExperimentBudgetGuard:
@@ -75,15 +76,23 @@ class ExperimentBudgetGuard:
         prices: PriceCard,
         *,
         clock: Callable[[], float] = time.monotonic,
+        component_prices: dict[str, PriceCard] | None = None,
     ) -> None:
         self.limits = limits
         prices.validate_for_model(prices.model) if hasattr(prices, "validate_for_model") else None
         self.prices = prices
+        self.component_prices = dict(component_prices or {})
+        if "agent" not in self.component_prices:
+            self.component_prices["agent"] = prices
         self._clock = clock
         self._started_at = self._read_clock()
         self._deadline = self._started_at + limits.max_duration_seconds
         self._requests_used = 0
         self._requests_by_component: dict[str, int] = {"agent": 0, "researcher": 0}
+        self._estimated_cost_by_component: dict[str, Decimal] = {
+            "agent": Decimal(0),
+            "researcher": Decimal(0),
+        }
         self._next_reservation_id = 1
         self._active: dict[int, RequestReservation] = {}
         self._retained: dict[int, RequestReservation] = {}
@@ -104,6 +113,10 @@ class ExperimentBudgetGuard:
         return dict(self._requests_by_component)
 
     @property
+    def estimated_list_price_by_component(self) -> dict[str, Decimal]:
+        return dict(self._estimated_cost_by_component)
+
+    @property
     def remaining_budget_usd(self) -> Decimal:
         return max(Decimal(0), self.limits.budget_usd - self._exposure_usd())
 
@@ -115,9 +128,16 @@ class ExperimentBudgetGuard:
     def check_deadline(self) -> None:
         self._ensure_running()
 
-    def reserve_token_count(self, *, component: str = "agent") -> RequestReservation:
+    def reserve_token_count(
+        self,
+        *,
+        component: str = "agent",
+        prices: PriceCard | None = None,
+    ) -> RequestReservation:
+        card = prices or self.component_prices.get(component, self.prices)
         reserved_usd = self._input_cost(
-            _INPUT_RESERVATION_MULTIPLIER * self.limits.max_input_tokens
+            _INPUT_RESERVATION_MULTIPLIER * self.limits.max_input_tokens,
+            prices=card,
         )
         return self._reserve(
             "token_count",
@@ -125,6 +145,7 @@ class ExperimentBudgetGuard:
             _INPUT_RESERVATION_MULTIPLIER * self.limits.max_input_tokens,
             0,
             component=component,
+            prices=card,
         )
 
     def complete_token_count(self, reservation: RequestReservation) -> None:
@@ -139,6 +160,7 @@ class ExperimentBudgetGuard:
         estimated_input_tokens: int,
         *,
         component: str = "agent",
+        prices: PriceCard | None = None,
     ) -> RequestReservation:
         if type(estimated_input_tokens) is not int or estimated_input_tokens < 0:
             self._stop("invalid_input_estimate")
@@ -146,9 +168,14 @@ class ExperimentBudgetGuard:
         if estimated_input_tokens > self.limits.max_input_tokens:
             self._stop("input_token_limit")
             raise BudgetLimitExceeded("input_token_limit")
+        card = prices or self.component_prices.get(component, self.prices)
         input_reservation_tokens = _INPUT_RESERVATION_MULTIPLIER * estimated_input_tokens
-        reserved_usd = self._input_cost(input_reservation_tokens) + self._output_cost(
-            self.limits.max_output_tokens
+        reserved_usd = self._input_cost(
+            input_reservation_tokens,
+            prices=card,
+        ) + self._output_cost(
+            self.limits.max_output_tokens,
+            prices=card,
         )
         return self._reserve(
             "message",
@@ -156,22 +183,29 @@ class ExperimentBudgetGuard:
             input_reservation_tokens,
             self.limits.max_output_tokens,
             component=component,
+            prices=card,
         )
 
     def settle_message(
         self,
         reservation: RequestReservation,
         usage: TokenUsage,
+        *,
+        prices: PriceCard | None = None,
     ) -> None:
         active = self._take_active(reservation, expected_kind="message")
+        card = prices or active.prices or self.prices
         actual_input_tokens = (
             usage.uncached_input_tokens
             + usage.cache_write_5m_tokens
             + usage.cache_write_1h_tokens
             + usage.cache_read_tokens
         )
-        actual_cost = estimate_cost_usd(usage, self.prices)
+        actual_cost = estimate_cost_usd(usage, card)
         self._estimated_list_price_usd += actual_cost
+        self._estimated_cost_by_component[active.component] = (
+            self._estimated_cost_by_component.get(active.component, Decimal(0)) + actual_cost
+        )
 
         if (
             actual_input_tokens > self.limits.max_input_tokens
@@ -215,6 +249,9 @@ class ExperimentBudgetGuard:
             "max_requests": self.limits.max_requests,
             "requests_used": self._requests_used,
             "requests_by_component": dict(self._requests_by_component),
+            "estimated_list_price_by_component": {
+                k: str(v) for k, v in self._estimated_cost_by_component.items()
+            },
             "max_input_tokens": self.limits.max_input_tokens,
             "max_output_tokens": self.limits.max_output_tokens,
             "max_retries": self.limits.max_retries,
@@ -235,6 +272,7 @@ class ExperimentBudgetGuard:
         output_tokens: int,
         *,
         component: str = "agent",
+        prices: PriceCard | None = None,
     ) -> RequestReservation:
         self._ensure_running()
         if self._requests_used >= self.limits.max_requests:
@@ -251,6 +289,7 @@ class ExperimentBudgetGuard:
             input_tokens,
             output_tokens,
             component=component,
+            prices=prices,
         )
         self._next_reservation_id += 1
         self._requests_used += 1
@@ -299,11 +338,13 @@ class ExperimentBudgetGuard:
             raise ValueError("clock must return a finite number")
         return float(value)
 
-    def _input_cost(self, tokens: int) -> Decimal:
-        return Decimal(tokens) * self.prices.uncached_input_usd_per_million / _MILLION
+    def _input_cost(self, tokens: int, prices: PriceCard | None = None) -> Decimal:
+        card = prices or self.prices
+        return Decimal(tokens) * card.uncached_input_usd_per_million / _MILLION
 
-    def _output_cost(self, tokens: int) -> Decimal:
-        return Decimal(tokens) * self.prices.output_usd_per_million / _MILLION
+    def _output_cost(self, tokens: int, prices: PriceCard | None = None) -> Decimal:
+        card = prices or self.prices
+        return Decimal(tokens) * card.output_usd_per_million / _MILLION
 
     def _exposure_usd(self) -> Decimal:
         return (
