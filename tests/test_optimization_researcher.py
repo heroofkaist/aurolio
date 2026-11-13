@@ -1147,6 +1147,16 @@ class ResearcherProviderTests(unittest.TestCase):
                 confirm_paid=True,
             )
 
+        for retired_model in ("claude-3-haiku-20240307", "claude-3-5-haiku-20241022", "claude-3-5-sonnet-20241022"):
+            with self.assertRaisesRegex(ValueError, "unsupported researcher model"):
+                create_live_researcher_provider(
+                    model=retired_model,
+                    prices=self.prices(),
+                    budget_guard=self.guard(),
+                    limits=self.limits,
+                    confirm_paid=True,
+                )
+
         haiku_prices = PriceCard(
             provider="anthropic",
             model="claude-haiku-4-5",
