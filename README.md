@@ -32,6 +32,14 @@ tokenpilot optimize --config config/optimization/offline.json
 
 It runs the deterministic fixture agent through the local tool executor, records sanitized tool events, proposes metadata-navigation candidates, screens them on training tasks, selects only candidates that preserve validation quality and reduce the input-token proxy, then re-runs training on the selected environment before evaluating the held-out split once. The report includes a static-index comparison, rollback and measured local-compute overhead. The JSON report is written under `.tokenpilot/runs/optimization.json`. Preview the split and limits without running the optimizer with `tokenpilot optimize --dry-run`.
 
+Exercise the same optimizer with the offline mock-researcher path:
+
+```bash
+tokenpilot optimize --config config/optimization/llm-mock.json
+```
+
+The mock uses fixed local proposals, not model-generated output, and makes no provider requests. It is useful for testing proposal validation, candidate evaluation, and rollback without credentials or network access.
+
 Preview the configured standard-versus-optimized Anthropic experiment without making a request:
 
 ```bash
@@ -71,12 +79,14 @@ Live requests may incur provider charges. The local limits are conservative expo
 - Optional JSON tool-result whitespace compaction with semantic-equivalence checks and separate byte/proxy measurements.
 - Offline experiment runner that compares both arms on the same immutable corpus snapshot and task set.
 - Deterministic offline optimizer with disjoint training, validation, and holdout splits; actual local tool-executor telemetry; candidate training screens; static-index comparisons; quality-gated selection; rollback; and configurable evaluation, up-to-two-iteration, duration, and local-compute limits.
+- Offline mock-researcher mode that exercises the optimizer's structured proposal and candidate-validation path without model or provider traffic.
 - Synthetic fixtures for repeatable local tests.
 
 ## Limitations
 
 - Offline token counts are proxies, not provider tokenization or billing.
 - The optimizer's agent is a deterministic fixture simulation, not a real LLM. Its tool events are recorded from actual local executor calls, but are not real model-generated agent trajectories.
+- Mock-researcher proposals are fixed test data, not LLM output. The Anthropic researcher adapter is mock-tested, but live researcher mode is disabled.
 - Validation and holdout results from the offline optimizer are fixture-evaluation results, not evidence of production generalization.
 - The optimizer reports measured local wall-clock overhead, but does not estimate API dollars from proxy tokens.
 - The optimizer currently supports at most two optimization iterations and a single offline fixture grader.
@@ -95,7 +105,7 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 
 ## Roadmap
 
-- Add an optional provider adapter with auditable usage, pricing, retries, and cache accounting.
+- Enable researcher-provider experiments only after separate authorization, audited budgets and pricing, and controlled offline validation.
 - Compare standard and optimized environments using identical tasks, settings, and evaluation criteria.
 - Measure optimization overhead and report amortized savings only when task quality and cost data are complete.
 - Expand evaluation beyond synthetic fixtures before making performance claims.
