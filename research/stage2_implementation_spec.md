@@ -13,7 +13,7 @@
 
 ## Anthropic API boundary
 
-Use the official Anthropic Python SDK release `2.8.0`, compatible SDK request/response types, and its supported HTTP transport. Test the transport offline with `httpx.MockTransport`. Configure a finite request timeout and `max_retries=0` so TokenPilot can count every attempt. Read the API key only from `ANTHROPIC_API_KEY`; never log it or request headers.
+Use the official Anthropic Python SDK release `2.8.0`, compatible SDK request/response types, and its supported `httpx2` transport. Test the transport offline with `httpx2.MockTransport`. Configure a finite request timeout and `max_retries=0` so TokenPilot can count every attempt. Read the API key only from `ANTHROPIC_API_KEY`; never log it or request headers.
 
 Only a caller that explicitly opts in through the live experiment CLI (`--confirm-paid`) can construct the live SDK client. The CLI must reject a live run before client creation when the flag is absent. CI runs only offline commands and never receives provider credentials. This custom Messages API agent is a separate adapter; it makes no performance claims about Claude Code or future Codex integrations.
 

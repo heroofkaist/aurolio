@@ -1,6 +1,6 @@
 # EnvOpt Replication and First Adapter Specification
 
-**Status:** Research specification; implementation approval is still needed for the provider adapter and any API traffic.
+**Status:** Research specification; the Anthropic Messages adapter is implemented, while live API traffic remains explicitly gated and has not been run.
 **Source review date:** 2026-11-13.
 
 ## Purpose and claims
@@ -71,31 +71,31 @@ Existing benchmark smoke-test result (2026-11-13): all 8 fixture tasks pass in b
 
 ## First API agent adapter design
 
-### Proposed first provider (not yet implemented)
+### First provider adapter (implemented; no live request run)
 
-Use the direct Anthropic Messages API as the first adapter candidate, subject to approval before connecting credentials or sending requests. This is a practical proposal because cache creation and cache-read usage are explicit in its response usage fields, and separates the token categories needed for auditable per-turn cost estimates. The adapter must be provider-isolated so other APIs can be added without changing the research protocol.
+Use the direct Anthropic Messages API as the first provider adapter. Cache creation and cache-read usage are explicit in its response usage fields, which separates the token categories needed for auditable per-turn cost estimates. The custom Messages agent is provider-isolated; future Claude Code or Codex integrations remain separate adapters and have not been implemented.
 
 ### Adapter boundary
 
 Implement a target-agent adapter with a fixed, versioned configuration: provider, exact model ID, endpoint/region, SDK/API version, system prompt, tool schemas, sampling and output parameters, prompt-cache settings, retry policy, and a pinned price-card identifier. Keep this configuration unchanged between baseline and candidate environment runs.
 
-The initial adapter should:
+The adapter:
 
 1. Accept one task and a controlled environment/tool executor.
 2. Send model requests through the provider's official API/SDK; return tool-use requests to the local executor and append tool results until the model ends the turn or a configured limit is reached.
 3. Save a per-request record from the API response, not a local tokenizer: request ID, model ID, input tokens, output tokens, cache-read tokens, cache-creation tokens (separating cache TTL classes when reported), latency, stop reason, retries, and errors.
 4. Fail or mark a record incomplete if required usage fields are absent or inconsistent; never silently treat unknown usage as zero.
-5. Avoid logging credentials, and use only synthetic, approved pilot data until the user separately approves API traffic and any real project data.
+5. Avoid logging credentials. Live traffic requires explicit `--confirm-paid` and `ANTHROPIC_API_KEY`; this implementation has only used mocked responses and synthetic fixtures.
 
 The adapter logs API-reported usage. That is not itself an invoice record: provider discounts, surcharges, credits, taxes, and billing adjustments may differ from list-price calculations. Keep calculated list-price estimates and invoice/provider-billed amounts in distinct fields and never label an estimate as “billed.”
 
 ### Usage and cost accounting
 
-The first independently testable component is a pure-Python usage and cost calculator; it does not make API calls and does not add a provider SDK dependency. It accepts explicit per-call counts for uncached input, cache-write tokens by TTL, cache-read tokens, and output tokens. Rates are explicit `Decimal` USD per million tokens in a versioned price card that identifies provider, model, service/region variant, effective date, source URL, and cache TTL. Calculate:
+The independently testable usage and cost calculator accepts explicit per-call counts for uncached input, cache-write tokens by TTL, cache-read tokens, and output tokens. Rates are explicit `Decimal` USD per million tokens in a versioned price card that identifies provider, model, service/region variant, effective date, source URL, and cache TTL. Calculate:
 
 `cost = (uncached_input × input_rate + cache_write_5m × write_5m_rate + cache_write_1h × write_1h_rate + cache_read × read_rate + output × output_rate) / 1,000,000`
 
-Use provider-reported token counts only. Do not embed mutable prices as defaults, infer cache splits, tokenize request text locally, or imply that price-card output is actual provider billing. Keep token quantities as integers, reject negative quantities/rates, and compute with `Decimal` to avoid binary floating-point rounding. Use an explicit price card per run; any missing rate or required usage category is an error, not a zero.
+Use provider-reported token counts only. Do not embed mutable prices as defaults, infer cache splits without request configuration, tokenize request text locally, or imply that price-card output is actual provider billing. Keep token quantities as integers, reject negative quantities/rates, and compute with `Decimal` to avoid binary floating-point rounding. Use an explicit price card per run; any missing rate or required usage category is incomplete, not a zero.
 
 For Anthropic Messages responses, map `usage.input_tokens` to uncached input, `usage.output_tokens` to output, `usage.cache_read_input_tokens` to cache reads, and `usage.cache_creation.ephemeral_5m_input_tokens` / `usage.cache_creation.ephemeral_1h_input_tokens` to their corresponding cache-write categories. When present, check that `usage.cache_creation_input_tokens` equals the sum of the TTL breakdown. The TTL breakdown and aggregate cache-creation count are optional in the current Python SDK schema. If the TTL breakdown is absent, only map the aggregate when the request configuration proves one cache TTL was used; if caching was enabled and the response does not provide sufficient counters, mark the estimate incomplete rather than assume zero. If caching was disabled in the request, zero cache usage follows from that controlled configuration.
 

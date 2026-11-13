@@ -8,10 +8,12 @@
 
 **Current implementation** — original demonstration code authored for TokenPilot; no third-party research repository code imported.
 
-**First metering milestone** — original TokenPilot usage-cost accounting using explicit provider-reported usage categories and a supplied price card. It uses no provider SDK, API calls, credentials, or real project data. Cost outputs are list-price estimates, not actual invoices. The future direct Anthropic Messages API adapter is designed but not implemented.
+**First metering milestone** — original TokenPilot usage-cost accounting using explicit provider-reported usage categories and a supplied price card. Cost outputs are list-price estimates, not actual invoices.
 
-The EnvOpt reproduction specification and first metering plan are in [`research/envopt_replication_spec.md`](research/envopt_replication_spec.md) and [`docs/superpowers/plans/2026-11-13-envopt-metering.md`](docs/superpowers/plans/2026-11-13-envopt-metering.md).
+**Anthropic Messages adapter** — implemented as a separate custom agent in `src/tokenpilot/anthropic_agent.py`, with local tools, explicit retry accounting, versioned pricing, and mocked/offline SDK transport tests. The dependency is `anthropic==2.8.0` under Apache-2.0; no SDK source code is copied. The compatible `httpx2` transport is described in `THIRD_PARTY_NOTICES.md`. No live or paid API request has been made.
 
-The future adapter's usage-field and pricing design references Anthropic's official [Messages API](https://platform.claude.com/docs/en/api/messages), [prompt caching guide](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), and [API pricing](https://platform.claude.com/docs/en/about-claude/pricing). The official Python SDK schema was checked at commit `5139cf2e7d07aa618a6c30b7e0c712f10ccb5ad9` (Apache-2.0); no SDK code was copied or dependency added.
+The adapter's usage-field and pricing design references Anthropic's official [Messages API](https://platform.claude.com/docs/en/api/messages), [prompt caching guide](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), and [API pricing](https://platform.claude.com/docs/en/about-claude/pricing). The official Python SDK usage schema was checked at commit `5139cf2e7d07aa618a6c30b7e0c712f10ccb5ad9`; the implementation is tested against SDK 2.8.0.
 
-Before importing code from any source, pin the commit, audit LICENSE/NOTICE and dependency licenses, and record files copied, modifications and attribution. Citations alone do not grant code reuse permission.
+The EnvOpt reproduction specification is in [`research/envopt_replication_spec.md`](research/envopt_replication_spec.md). Sensitive strategy notes remain local and ignored; this provenance and the reproducibility specification are tracked only in the private repository.
+
+Before importing source code from any project, pin the commit, audit LICENSE/NOTICE and dependency licenses, and record files copied, modifications, and attribution. Citations alone do not grant code reuse permission.
