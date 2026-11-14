@@ -26,6 +26,7 @@ from tokenpilot.benchmark.tasks import (
     get_task_by_id,
 )
 from tokenpilot.ollama_agent import OllamaAgentConfig
+from tokenpilot.optimization.candidates import Candidate
 
 
 class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
@@ -163,9 +164,27 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertIn("rsa/core.py", catalog_text)
         self.assertIn("assert_int", catalog_text)
 
-        # 3. TokenPilot: researcher navigation map
+        # 3. Static navigation map fallback
+        fallback_ws = self.td_path / "fallback"
+        prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, fallback_ws, "static_navigation_map")
+        self.assertTrue((fallback_ws / "NAVIGATION.md").is_file())
+
+        # 4. TokenPilot without candidate raises ValueError (Gate B enforcement)
         tp_ws = self.td_path / "tp"
-        prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, tp_ws, "tokenpilot")
+        with self.assertRaises(ValueError):
+            prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, tp_ws, "tokenpilot")
+
+        # 5. TokenPilot with candidate renders correctly
+        candidate = Candidate(
+            candidate_id="cand-1",
+            parent_hash="p1",
+            transform="navigation_map",
+            parameters={"match_policy": "all"},
+            artifact_hash="hash1",
+            artifact_payload={},
+            evidence_event_ids=("e1",),
+        )
+        prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, tp_ws, "tokenpilot", selected_candidate=candidate)
         self.assertTrue((tp_ws / "NAVIGATION.md").is_file())
         self.assertFalse((tp_ws / "CATALOG.md").exists())
         nav_text = (tp_ws / "NAVIGATION.md").read_text(encoding="utf-8")
@@ -207,6 +226,16 @@ class BenchmarkRunnerTests(unittest.TestCase):
         client = httpx2.Client(transport=httpx2.MockTransport(mock_agent_responder))
         config = OllamaAgentConfig(max_turns=2, allow_local_inference=True)
 
+        mock_candidate = Candidate(
+            candidate_id="cand-1",
+            parent_hash="p1",
+            transform="navigation_map",
+            parameters={"match_policy": "all"},
+            artifact_hash="hash1",
+            artifact_payload={},
+            evidence_event_ids=("e1",),
+        )
+
         # Run 1 task to keep test fast
         runner = BenchmarkRunner(
             config,
@@ -217,14 +246,19 @@ class BenchmarkRunnerTests(unittest.TestCase):
         report = runner.run_comparison(
             conditions=("baseline", "static", "tokenpilot"),
             repetitions=1,
+            selected_candidate=mock_candidate,
             optimization_overhead_tokens=150,
             optimization_overhead_ms=500.0,
+            optimization_measured=True,
         )
 
         self.assertEqual(report.model, "qwen3:4b")
         self.assertIn("baseline", report.conditions)
         self.assertIn("static", report.conditions)
         self.assertIn("tokenpilot", report.conditions)
+        self.assertIsNotNone(report.selected_candidate)
+        self.assertEqual(report.selected_candidate["candidate_id"], "cand-1")
+        self.assertEqual(report.selected_candidate["artifact_hash"], "hash1")
 
         base_summary = report.conditions["baseline"]
         self.assertEqual(base_summary.tasks_attempted, 1)
@@ -277,7 +311,7 @@ class BenchmarkRunnerTests(unittest.TestCase):
         runner = BenchmarkRunner(config, http_client=client, tasks=[TASK_ASSERT_INT])
 
         report = runner.run_comparison(
-            conditions=("baseline", "tokenpilot"),
+            conditions=("baseline", "static_navigation_map"),
             repetitions=1,
             optimization_overhead_tokens=0,
             optimization_overhead_ms=0.0,
@@ -308,6 +342,16 @@ class BenchmarkRunnerTests(unittest.TestCase):
         config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
         runner = BenchmarkRunner(config, http_client=client, tasks=[TASK_ASSERT_INT])
 
+        mock_candidate = Candidate(
+            candidate_id="cand-1",
+            parent_hash="p1",
+            transform="navigation_map",
+            parameters={"match_policy": "all"},
+            artifact_hash="hash1",
+            artifact_payload={},
+            evidence_event_ids=("e1",),
+        )
+
         # Spy on run_arm
         original_run_arm = runner.run_arm
 
@@ -320,11 +364,47 @@ class BenchmarkRunnerTests(unittest.TestCase):
         runner.run_comparison(
             conditions=("baseline", "static", "tokenpilot"),
             repetitions=2,
+            selected_candidate=mock_candidate,
         )
 
         # Repetition 0 should be normal order; Repetition 1 should be reversed order
         expected = ["baseline", "static", "tokenpilot", "tokenpilot", "static", "baseline"]
         self.assertEqual(execution_order, expected)
+        client.close()
+
+    def test_runner_gate_b_relabels_to_static_navigation_map_when_no_candidate(self) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 10,
+                        "eval_count": 5,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(config, http_client=client, tasks=[TASK_ASSERT_INT])
+
+        # Without selected_candidate and without mock diagnoses, researcher proposes 0 candidates
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+        )
+
+        # Arm must be relabeled to static_navigation_map per Gate B
+        self.assertNotIn("tokenpilot", report.conditions)
+        self.assertIn("static_navigation_map", report.conditions)
+        self.assertIsNone(report.selected_candidate)
+        self.assertFalse(report.tokenpilot_delta_vs_baseline["savings_eligible"])
+        self.assertIn(
+            "Researcher candidate not selected; evaluated as static_navigation_map",
+            report.tokenpilot_delta_vs_baseline["savings_ineligible_reasons"],
+        )
         client.close()
 
 

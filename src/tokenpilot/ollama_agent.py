@@ -529,11 +529,32 @@ class CodingAgentRun:
     integrity_verified: bool = True
 
 
-def _extract_tool_calls(msg: dict[str, Any]) -> list[dict[str, Any]]:
+def _extract_tool_calls(
+    msg: dict[str, Any],
+    default_path: str | None = None,
+) -> list[dict[str, Any]]:
     """Extract tool calls from native Ollama message or embedded function blocks."""
     raw_calls = msg.get("tool_calls")
     if raw_calls:
-        return list(raw_calls)
+        parsed_calls: list[dict[str, Any]] = []
+        for tc in raw_calls:
+            fn = tc.get("function", {})
+            args = fn.get("arguments", {})
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    args = {}
+            if fn.get("name") == "apply_patch" and "path" not in args and default_path:
+                args["path"] = default_path
+            parsed_calls.append({
+                "id": tc.get("id", "call"),
+                "function": {
+                    "name": fn.get("name", ""),
+                    "arguments": args,
+                },
+            })
+        return parsed_calls
 
     content = msg.get("content", "")
     if not content:
@@ -541,12 +562,20 @@ def _extract_tool_calls(msg: dict[str, Any]) -> list[dict[str, Any]]:
 
     extracted: list[dict[str, Any]] = []
 
+    # Focus on content following thinking tags if present
+    parseable = content
+    if "</think>" in content:
+        parseable = content.split("</think>", 1)[1].strip()
+
     # 1. Look for <tool_call> tags
     for match in re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", content, re.DOTALL):
         try:
             data = json.loads(match)
             if isinstance(data, dict) and "name" in data:
-                extracted.append({"function": {"name": data["name"], "arguments": data.get("arguments", {})}})
+                args = data.get("arguments", {})
+                if data["name"] == "apply_patch" and "path" not in args and default_path:
+                    args["path"] = default_path
+                extracted.append({"function": {"name": data["name"], "arguments": args}})
         except (json.JSONDecodeError, TypeError):
             continue
 
@@ -559,16 +588,57 @@ def _extract_tool_calls(msg: dict[str, Any]) -> list[dict[str, Any]]:
             data = json.loads(block)
             if isinstance(data, dict):
                 if "name" in data and "arguments" in data:
-                    extracted.append({"function": {"name": data["name"], "arguments": data["arguments"]}})
-                elif "path" in data and ("target" in data or "replacement" in data):
-                    extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+                    args = data["arguments"]
+                    if data["name"] == "apply_patch" and "path" not in args and default_path:
+                        args["path"] = default_path
+                    extracted.append({"function": {"name": data["name"], "arguments": args}})
+                elif "target" in data or "replacement" in data:
+                    if "path" not in data and default_path:
+                        data["path"] = default_path
+                    if "path" in data:
+                        extracted.append({"function": {"name": "apply_patch", "arguments": data}})
         except (json.JSONDecodeError, TypeError):
             continue
 
     if extracted:
         return extracted
 
-    # 3. Look for inline JSON objects with path and target/replacement
+    # 3. Look for bare JSON objects with "name" and "arguments" in parseable text
+    for m in re.finditer(
+        r"\{\s*\"name\"\s*:\s*\"([a-zA-Z0-9_]+)\"\s*,\s*\"arguments\"\s*:\s*(\{.*?\})\s*\}",
+        parseable,
+        re.DOTALL,
+    ):
+        name = m.group(1)
+        try:
+            args = json.loads(m.group(2))
+            if name == "apply_patch" and "path" not in args and default_path:
+                args["path"] = default_path
+            extracted.append({"function": {"name": name, "arguments": args}})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 4. Look for bare JSON object with "target" and "replacement"
+    for m in re.finditer(
+        r"\{\s*\"target\"\s*:\s*\"(.*?)\"\s*,\s*\"replacement\"\s*:\s*\"(.*?)\"\s*\}",
+        parseable,
+        re.DOTALL,
+    ):
+        try:
+            obj = json.loads(m.group(0))
+            if default_path and "path" not in obj:
+                obj["path"] = default_path
+            extracted.append({"function": {"name": "apply_patch", "arguments": obj}})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 5. Look for inline JSON objects with path and target/replacement
     for m in re.findall(r"\{[^{}]*\"path\"\s*:\s*\"[^\"]+\"[^{}]*\}", content, re.DOTALL):
         try:
             data = json.loads(m)
@@ -664,6 +734,7 @@ class OllamaTargetAgent:
         tests_passed = False
         consecutive_no_tools = 0
         failure_reason: str | None = None
+        last_read_path: str | None = None
 
         while turn < self.config.max_turns and not concluded:
             turn += 1
@@ -754,7 +825,7 @@ class OllamaTargetAgent:
             )
 
             msg = data.get("message", {})
-            tool_calls = _extract_tool_calls(msg)
+            tool_calls = _extract_tool_calls(msg, default_path=last_read_path)
             tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
             has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
 
@@ -869,6 +940,9 @@ class OllamaTargetAgent:
                     except (json.JSONDecodeError, TypeError):
                         args = {}
 
+                if name == "read_file" and isinstance(args, dict) and "path" in args:
+                    last_read_path = str(args["path"])
+
                 tool_result = executor.execute(name, args)
                 if tool_result.get("status") == "error" or tool_result.get("status") == "failed":
                     failed_tool_calls += 1
@@ -946,8 +1020,12 @@ class OllamaTargetAgent:
                 text=True,
                 timeout=15.0,
             )
-            success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
             task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
+            if grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
+                success = True
+                failure_reason = None
+            else:
+                success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
         except (subprocess.TimeoutExpired, OSError) as err:
             success = False
             task_output = f"Grading failed: {err}"

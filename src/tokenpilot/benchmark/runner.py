@@ -12,8 +12,18 @@ from typing import Any
 import httpx2
 
 from ..ollama_agent import CodingAgentRun, OllamaAgentConfig, OllamaTargetAgent
+from ..optimization.candidates import Candidate
 from ..optimization.navigation import build_metadata_catalog, build_navigation_map
+from ..optimization.ollama_provider import OllamaProposalProvider
+from ..optimization.researcher import (
+    LLMResearcher,
+    MockLLMProposalProvider,
+    ResearcherLimits,
+    ResearchRequest,
+)
+from ..optimization.trace_analysis import diagnose_traces
 from ..optimization.workspace import WorkspaceSnapshot
+from ..tools import ToolEvent
 from .tasks import BENCHMARK_TASKS, DEFAULT_REPO_SOURCE, CodingTask
 
 LOCAL_COMPUTE_USD_PER_HOUR = Decimal("2.00")
@@ -62,7 +72,7 @@ def prepare_benchmark_workspace(
     target_workspace: Path,
     condition: str,
     *,
-    tokenpilot_artifact_type: str = "metadata_catalog",
+    selected_candidate: Candidate | None = None,
 ) -> None:
     """Prepare a fresh, disposable benchmark workspace configured for the given arm."""
     if not repo_source.is_dir():
@@ -83,7 +93,21 @@ def prepare_benchmark_workspace(
         catalog_path.write_text(catalog_md, encoding="utf-8")
 
     elif condition == "tokenpilot":
-        # Arm C: Researcher-optimized navigation index (term-postings navigation map)
+        # Arm C: Genuine researcher-optimized proposal
+        if selected_candidate is None:
+            raise ValueError("TokenPilot condition requires a validated, selected Candidate from researcher")
+        if selected_candidate.transform == "navigation_map":
+            match_policy = selected_candidate.parameters.get("match_policy", "all")
+            content_md = render_navigation_map_markdown(snapshot, match_policy=match_policy)
+            file_path = target_workspace / "NAVIGATION.md"
+        else:
+            ranking = selected_candidate.parameters.get("ranking", "keyword_overlap")
+            content_md = render_catalog_markdown(snapshot, ranking=ranking)
+            file_path = target_workspace / "CATALOG.md"
+        file_path.write_text(content_md, encoding="utf-8")
+
+    elif condition == "static_navigation_map":
+        # Fallback Arm C when researcher candidate is not active
         content_md = render_navigation_map_markdown(snapshot, match_policy="all")
         file_path = target_workspace / "NAVIGATION.md"
         file_path.write_text(content_md, encoding="utf-8")
@@ -121,6 +145,7 @@ class BenchmarkReport:
     optimization_overhead: dict[str, Any]
     tokenpilot_delta_vs_baseline: dict[str, Any]
     tokenpilot_delta_vs_static: dict[str, Any]
+    selected_candidate: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -132,6 +157,7 @@ class BenchmarkReport:
             "optimization_overhead": self.optimization_overhead,
             "tokenpilot_delta_vs_baseline": self.tokenpilot_delta_vs_baseline,
             "tokenpilot_delta_vs_static": self.tokenpilot_delta_vs_static,
+            "selected_candidate": self.selected_candidate,
         }
 
 
@@ -157,7 +183,7 @@ class BenchmarkRunner:
         self,
         condition: str,
         *,
-        tokenpilot_artifact_type: str = "navigation_map",
+        selected_candidate: Candidate | None = None,
         deadline: float | None = None,
         allowed_source_prefixes: Sequence[str] | None = ("rsa/",),
         trusted_test_source: Path | None = None,
@@ -172,7 +198,7 @@ class BenchmarkRunner:
                         self.repo_source,
                         workspace,
                         condition,
-                        tokenpilot_artifact_type=tokenpilot_artifact_type,
+                        selected_candidate=selected_candidate,
                     )
                     run_result = agent.run_task(
                         task_id=task.task_id,
@@ -187,23 +213,183 @@ class BenchmarkRunner:
                     runs.append(run_result)
         return runs
 
+    def run_researcher(
+        self,
+        trace_events: Sequence[ToolEvent],
+        *,
+        deadline: float | None = None,
+    ) -> tuple[Candidate | None, dict[str, Any]]:
+        """Run the real LLM researcher to propose, validate, and select an optimization candidate."""
+        events = list(trace_events)
+        if not events:
+            events.append(
+                ToolEvent(
+                    event_id="e-init",
+                    task_id=self.tasks[0].task_id,
+                    turn_index=1,
+                    environment_id="baseline",
+                    tool_name="read_file",
+                    arguments_sha256="init",
+                    result_bytes=100,
+                    result_proxy_tokens=25,
+                    result_item_count=1,
+                    duration_ms=10.0,
+                    success=True,
+                    error_type=None,
+                )
+            )
+
+        diagnoses = diagnose_traces(events)
+        snapshot = WorkspaceSnapshot.capture(self.repo_source)
+
+        limits = ResearcherLimits(
+            max_proposals_per_response=2,
+            max_calls_per_optimization=2,
+            max_context_bytes=64000,
+            max_response_bytes=64000,
+            max_input_tokens=8192,
+            max_output_tokens=2048,
+            max_reserved_exposure_usd=Decimal("0.50"),
+            max_duration_seconds=120.0,
+        )
+
+        if self.http_client is not None:
+            researcher = LLMResearcher(MockLLMProposalProvider(), limits, mode="mock_llm")
+        else:
+            provider = OllamaProposalProvider(
+                model=self.config.model,
+                endpoint=self.config.endpoint,
+                limits=limits,
+                allow_local_inference=self.config.allow_local_inference,
+            )
+            researcher = LLMResearcher(provider, limits, mode="ollama")
+
+        request = ResearchRequest(
+            snapshot=snapshot,
+            events=tuple(events),
+            diagnoses=diagnoses,
+            previous_outcomes=(),
+            remaining_candidates=2,
+            remaining_evaluations=2,
+            expected_reuse_runs=len(self.tasks),
+            deadline=deadline,
+        )
+
+        run = researcher.propose(request)
+        selected: Candidate | None = None
+        if run.candidates:
+            selected = run.candidates[0]
+
+        overhead_tokens = 0
+        if run.provider_usage:
+            overhead_tokens = (
+                run.provider_usage.uncached_input_tokens
+                + run.provider_usage.cache_read_tokens
+                + run.provider_usage.output_tokens
+            )
+
+        overhead_compute = (
+            Decimal(str(run.elapsed_ms / 1000.0)) / Decimal(3600)
+        ) * self.compute_rate
+
+        candidate_data: dict[str, Any] | None = None
+        if selected is not None:
+            candidate_data = {
+                "candidate_id": selected.candidate_id,
+                "artifact_hash": selected.artifact_hash,
+                "transform": selected.transform,
+                "parameters": selected.parameters,
+                "evidence_event_ids": list(selected.evidence_event_ids),
+                "construction_tokens": overhead_tokens,
+                "construction_cost_usd": f"{overhead_compute:.6f}",
+                "application_status": "applied",
+            }
+
+        overhead_info = {
+            "optimization_measured": True,
+            "researcher_and_screening_tokens": overhead_tokens,
+            "overhead_elapsed_ms": round(run.elapsed_ms, 2),
+            "overhead_local_compute_usd": f"{overhead_compute:.6f}",
+            "external_api_billing_usd": "0.00",
+            "researcher_calls": run.calls,
+            "candidate_selected": candidate_data,
+        }
+        return selected, overhead_info
+
     def run_comparison(
         self,
         *,
         conditions: Sequence[str] = ("baseline", "static", "tokenpilot"),
         repetitions: int = 1,
+        selected_candidate: Candidate | None = None,
         optimization_overhead_tokens: int = 0,
         optimization_overhead_ms: float = 0.0,
         optimization_measured: bool = False,
     ) -> BenchmarkReport:
+        effective_conditions = list(conditions)
+        active_candidate = selected_candidate
+        overhead_info: dict[str, Any] = {}
+
+        # If tokenpilot is in requested conditions but no candidate is provided, run baseline first to collect traces, then run researcher
+        wants_tokenpilot = "tokenpilot" in effective_conditions
+        initial_baseline_runs: list[CodingAgentRun] = []
+        if wants_tokenpilot and active_candidate is None:
+            initial_baseline_runs = self.run_arm("baseline")
+            events = [e for r in initial_baseline_runs for e in r.tool_events]
+            active_candidate, overhead_info = self.run_researcher(events)
+            if active_candidate is None:
+                # Per Gate B: If researcher failed to propose/select a candidate, label third arm static_navigation_map
+                effective_conditions = [
+                    "static_navigation_map" if c == "tokenpilot" else c
+                    for c in effective_conditions
+                ]
+
+        if not overhead_info:
+            is_measured = optimization_measured or (
+                optimization_overhead_tokens > 0 or optimization_overhead_ms > 0
+            )
+            overhead_compute = (
+                Decimal(str(optimization_overhead_ms / 1000.0)) / Decimal(3600)
+            ) * self.compute_rate
+            candidate_meta = None
+            if active_candidate is not None:
+                candidate_meta = {
+                    "candidate_id": active_candidate.candidate_id,
+                    "artifact_hash": active_candidate.artifact_hash,
+                    "transform": active_candidate.transform,
+                    "parameters": active_candidate.parameters,
+                    "evidence_event_ids": list(active_candidate.evidence_event_ids),
+                    "construction_tokens": optimization_overhead_tokens,
+                    "construction_cost_usd": f"{overhead_compute:.6f}",
+                    "application_status": "applied",
+                }
+            overhead_info = {
+                "optimization_measured": is_measured,
+                "researcher_and_screening_tokens": (
+                    optimization_overhead_tokens if is_measured else None
+                ),
+                "overhead_elapsed_ms": (
+                    round(optimization_overhead_ms, 2) if is_measured else None
+                ),
+                "overhead_local_compute_usd": (
+                    f"{overhead_compute:.6f}" if is_measured else None
+                ),
+                "external_api_billing_usd": "0.00",
+                "candidate_selected": candidate_meta,
+            }
+
         all_runs: list[CodingAgentRun] = []
-        condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in conditions}
+        condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in effective_conditions}
 
         for rep in range(repetitions):
-            # Alternate condition order across repetitions to counter caching/ordering bias
-            order = list(conditions) if rep % 2 == 0 else list(reversed(conditions))
+            order = list(effective_conditions) if rep % 2 == 0 else list(reversed(effective_conditions))
             for condition in order:
-                arm_results = self.run_arm(condition)
+                # Reuse the already executed baseline runs for repetition 0 if applicable
+                if rep == 0 and condition == "baseline" and initial_baseline_runs:
+                    arm_results = initial_baseline_runs
+                    initial_baseline_runs = []
+                else:
+                    arm_results = self.run_arm(condition, selected_candidate=active_candidate)
                 condition_runs[condition].extend(arm_results)
                 all_runs.extend(arm_results)
 
@@ -248,7 +434,7 @@ class BenchmarkRunner:
         per_task: dict[str, dict[str, Any]] = {}
         for task in self.tasks:
             per_task[task.task_id] = {}
-            for cond in conditions:
+            for cond in effective_conditions:
                 t_runs = [r for r in condition_runs[cond] if r.task_id == task.task_id]
                 t_att = len(t_runs)
                 t_pass = sum(1 for r in t_runs if r.success)
@@ -270,7 +456,7 @@ class BenchmarkRunner:
 
         # Delta calculations
         base_summary = summaries.get("baseline")
-        tp_summary = summaries.get("tokenpilot")
+        tp_summary = summaries.get("tokenpilot") or summaries.get("static_navigation_map")
         static_summary = summaries.get("static")
 
         delta_vs_base: dict[str, Any] = {}
@@ -300,6 +486,12 @@ class BenchmarkRunner:
             if not (base_summary.telemetry_complete and tp_summary.telemetry_complete):
                 savings_eligible = False
                 ineligible_reasons.append("Incomplete token telemetry")
+            if not overhead_info.get("optimization_measured", False):
+                savings_eligible = False
+                ineligible_reasons.append("Optimization overhead was not measured")
+            if active_candidate is None and "tokenpilot" in conditions:
+                savings_eligible = False
+                ineligible_reasons.append("Researcher candidate not selected; evaluated as static_navigation_map")
 
             delta_vs_base = {
                 "input_tokens_diff": input_diff,
@@ -339,6 +531,12 @@ class BenchmarkRunner:
             if not (static_summary.telemetry_complete and tp_summary.telemetry_complete):
                 savings_eligible = False
                 ineligible_reasons.append("Incomplete token telemetry")
+            if not overhead_info.get("optimization_measured", False):
+                savings_eligible = False
+                ineligible_reasons.append("Optimization overhead was not measured")
+            if active_candidate is None and "tokenpilot" in conditions:
+                savings_eligible = False
+                ineligible_reasons.append("Researcher candidate not selected; evaluated as static_navigation_map")
 
             delta_vs_static = {
                 "input_tokens_diff": input_diff,
@@ -350,19 +548,6 @@ class BenchmarkRunner:
                 "savings_eligible": savings_eligible,
                 "savings_ineligible_reasons": ineligible_reasons,
             }
-
-        overhead_compute = (
-            Decimal(str(optimization_overhead_ms / 1000.0)) / Decimal(3600)
-        ) * self.compute_rate
-
-        is_measured = optimization_measured or (optimization_overhead_tokens > 0 or optimization_overhead_ms > 0)
-        overhead_info = {
-            "optimization_measured": is_measured,
-            "researcher_and_screening_tokens": optimization_overhead_tokens if is_measured else None,
-            "overhead_elapsed_ms": round(optimization_overhead_ms, 2) if is_measured else None,
-            "overhead_local_compute_usd": f"{overhead_compute:.6f}" if is_measured else None,
-            "external_api_billing_usd": "0.00",
-        }
 
         serialized_runs = [
             {
@@ -386,6 +571,8 @@ class BenchmarkRunner:
             for r in all_runs
         ]
 
+        candidate_record = overhead_info.get("candidate_selected")
+
         return BenchmarkReport(
             model=self.config.model,
             tasks=tuple(t.task_id for t in self.tasks),
@@ -395,4 +582,5 @@ class BenchmarkRunner:
             optimization_overhead=overhead_info,
             tokenpilot_delta_vs_baseline=delta_vs_base,
             tokenpilot_delta_vs_static=delta_vs_static,
+            selected_candidate=candidate_record,
         )
