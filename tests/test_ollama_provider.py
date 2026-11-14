@@ -375,6 +375,215 @@ class OllamaProviderTests(unittest.TestCase):
             ollama_mod.create_ollama_researcher_provider = orig_create
             client.close()
 
+    def test_missing_or_malformed_telemetry_marked_unknown(self):
+        proposal_content = json.dumps(_sample_proposal_payload())
+        limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=1,
+            max_context_bytes=16384,
+            max_response_bytes=16384,
+            max_input_tokens=4096,
+            max_output_tokens=512,
+            max_reserved_exposure_usd=Decimal("0.00"),
+            max_duration_seconds=60.0,
+        )
+
+        test_cases = [
+            # 1. Missing prompt_eval_count
+            {"eval_count": 50, "prompt_eval_cached_count": 0},
+            # 2. Missing eval_count
+            {"prompt_eval_count": 100, "prompt_eval_cached_count": 0},
+            # 3. Negative prompt_eval_count
+            {"prompt_eval_count": -5, "eval_count": 50},
+            # 4. Negative eval_count
+            {"prompt_eval_count": 100, "eval_count": -1},
+            # 5. Non-integer prompt_eval_count (string)
+            {"prompt_eval_count": "100", "eval_count": 50},
+            # 6. Inconsistent: cached exceeds total prompt tokens
+            {"prompt_eval_count": 50, "prompt_eval_cached_count": 80, "eval_count": 30},
+        ]
+
+        for case_data in test_cases:
+            def mock_responder(request: httpx2.Request, payload_data=case_data) -> httpx2.Response:
+                resp_payload = {
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": proposal_content},
+                    "done": True,
+                    **payload_data,
+                }
+                return httpx2.Response(200, request=request, json=resp_payload)
+
+            client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+            provider = create_ollama_researcher_provider(
+                limits=limits,
+                allow_local_inference=True,
+                http_client=client,
+            )
+            resp = provider.generate("context", max_tokens=256, max_response_bytes=16384)
+            self.assertEqual(resp.usage_source, "unknown")
+            self.assertIsNone(resp.provider_usage)
+            self.assertIsNotNone(resp.raw_content)
+            client.close()
+
+    def test_input_token_limit_overrun_detected(self):
+        proposal_content = json.dumps(_sample_proposal_payload())
+        limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=1,
+            max_context_bytes=16384,
+            max_response_bytes=16384,
+            max_input_tokens=1000,
+            max_output_tokens=512,
+            max_reserved_exposure_usd=Decimal("0.00"),
+            max_duration_seconds=60.0,
+        )
+
+        def mock_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": proposal_content},
+                    "done": True,
+                    "prompt_eval_count": 1500,  # exceeds max_input_tokens 1000
+                    "eval_count": 50,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        provider = create_ollama_researcher_provider(
+            limits=limits,
+            allow_local_inference=True,
+            http_client=client,
+        )
+        resp = provider.generate("context", max_tokens=256, max_response_bytes=16384)
+        self.assertEqual(resp.failure_reason, "input_token_limit_exceeded")
+        self.assertIsNone(resp.raw_content)
+        client.close()
+
+    def test_context_window_truncation_detected(self):
+        proposal_content = json.dumps(_sample_proposal_payload())
+        limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=1,
+            max_context_bytes=16384,
+            max_response_bytes=16384,
+            max_input_tokens=4096,
+            max_output_tokens=512,
+            max_reserved_exposure_usd=Decimal("0.00"),
+            max_duration_seconds=60.0,
+        )
+
+        def mock_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": proposal_content},
+                    "done": True,
+                    "done_reason": "context_length",
+                    "prompt_eval_count": 2048,
+                    "eval_count": 50,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        provider = create_ollama_researcher_provider(
+            limits=limits,
+            allow_local_inference=True,
+            http_client=client,
+        )
+        resp = provider.generate("context", max_tokens=256, max_response_bytes=16384)
+        self.assertEqual(resp.failure_reason, "input_token_limit_exceeded")
+        self.assertIsNone(resp.raw_content)
+        client.close()
+
+    def test_bounded_deadline_enforcement(self):
+        recorded_requests: list[httpx2.Request] = []
+        limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=1,
+            max_context_bytes=16384,
+            max_response_bytes=16384,
+            max_input_tokens=4096,
+            max_output_tokens=512,
+            max_reserved_exposure_usd=Decimal("0.00"),
+            max_duration_seconds=60.0,
+        )
+
+        def mock_responder(request: httpx2.Request) -> httpx2.Response:
+            recorded_requests.append(request)
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": json.dumps(_sample_proposal_payload())},
+                    "done": True,
+                    "prompt_eval_count": 100,
+                    "eval_count": 50,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        provider = create_ollama_researcher_provider(
+            limits=limits,
+            allow_local_inference=True,
+            http_client=client,
+        )
+
+        # 1. Past deadline fails immediately with timeout before sending HTTP request
+        import time
+        past_deadline = time.perf_counter() - 1.0
+        resp_expired = provider.generate("context", max_tokens=256, max_response_bytes=16384, deadline=past_deadline)
+        self.assertEqual(resp_expired.failure_reason, "timeout")
+        self.assertEqual(len(recorded_requests), 0)
+
+        # 2. Future deadline sends request
+        future_deadline = time.perf_counter() + 10.0
+        resp_future = provider.generate("context", max_tokens=256, max_response_bytes=16384, deadline=future_deadline)
+        self.assertIsNone(resp_future.failure_reason)
+        self.assertEqual(len(recorded_requests), 1)
+        client.close()
+
+    def test_empty_proposals_array_is_valid_measurable_outcome(self):
+        limits = ResearcherLimits(
+            max_proposals_per_response=3,
+            max_calls_per_optimization=1,
+            max_context_bytes=16384,
+            max_response_bytes=16384,
+            max_input_tokens=4096,
+            max_output_tokens=512,
+            max_reserved_exposure_usd=Decimal("0.00"),
+            max_duration_seconds=60.0,
+        )
+
+        def mock_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": json.dumps({"proposals": []})},
+                    "done": True,
+                    "prompt_eval_count": 150,
+                    "eval_count": 10,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        provider = create_ollama_researcher_provider(
+            limits=limits,
+            allow_local_inference=True,
+            http_client=client,
+        )
+        resp = provider.generate("context", max_tokens=256, max_response_bytes=16384)
+        self.assertIsNone(resp.failure_reason)
+        self.assertEqual(resp.raw_content, json.dumps({"proposals": []}))
+        client.close()
+
 
 if __name__ == "__main__":
     unittest.main()

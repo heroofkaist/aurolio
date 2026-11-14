@@ -299,6 +299,7 @@ def run_researcher_smoke(
         context.serialized,
         max_tokens=limits.max_output_tokens,
         max_response_bytes=limits.max_response_bytes,
+        deadline=deadline,
     )
 
     # 8, 9, 10. Parse tool-use response, validate transformations, construct artifacts locally

@@ -5,11 +5,11 @@ description = "Tools for measuring and optimizing AI-agent execution costs"
 requires-python = ">=3.11"
 dependencies = [
     "anthropic==2.8.0",
+    "httpx2>=2,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "httpx2>=2,<3",
     "ruff>=0.14,<1",
 ]
 
