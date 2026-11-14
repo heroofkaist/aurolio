@@ -26,7 +26,7 @@ def build_proposal_json_schema(max_proposals: int = 3) -> dict[str, Any]:
         "properties": {
             "proposals": {
                 "type": "array",
-                "minItems": 1,
+                "minItems": 0,
                 "maxItems": bounded_max,
                 "items": {
                     "type": "object",
@@ -83,7 +83,8 @@ OLLAMA_SYSTEM_PROMPT = (
     "Do not return code, commands, hashes, scores, permissions, or budget changes. "
     "For 'metadata_catalog', parameters must be {'ranking': 'keyword_overlap'} or {'ranking': 'filename_overlap'}. "
     "For 'navigation_map', parameters must be {'match_policy': 'any'} or {'match_policy': 'all'}. "
-    "Every proposal must include a concise rationale (1 sentence) and 1 to 3 valid evidence_event_ids matching input aliases (e.g. ['E0001'])."
+    "Every proposal must include a concise rationale (1 sentence) and 1 to 3 valid evidence_event_ids matching input aliases (e.g. ['E0001']). "
+    "If no evidence-supported improvement exists, return an empty proposals array: {\"proposals\": []}."
 )
 
 
@@ -158,6 +159,7 @@ class OllamaProposalProvider:
         *,
         max_tokens: int,
         max_response_bytes: int,
+        deadline: float | None = None,
     ) -> ProposalResponse:
         context_str = context.serialized if isinstance(context, ResearchContext) else str(context)
         context_bytes = len(context_str.encode("utf-8"))
@@ -173,6 +175,32 @@ class OllamaProposalProvider:
                 f"({self.limits.max_output_tokens})"
             )
 
+        now = time.perf_counter()
+        if deadline is not None:
+            remaining_seconds = deadline - now
+            if remaining_seconds <= 0:
+                duration_ms = 0.0
+                attempt = ResearcherAttempt(
+                    "timeout",
+                    duration_ms,
+                    None,
+                    error_type="DeadlineExceeded",
+                    timed_out=True,
+                    request_kind="messages",
+                )
+                return ProposalResponse(
+                    raw_content=None,
+                    usage_source="not_applicable",
+                    failure_reason="timeout",
+                    attempts=(attempt,),
+                    messages_requests=0,
+                    cost_ledger=self.cost_ledger.to_dict(),
+                    pricing_version="local_ollama_v1",
+                )
+            timeout = min(remaining_seconds, float(self.limits.max_duration_seconds))
+        else:
+            timeout = float(self.limits.max_duration_seconds)
+
         schema = build_proposal_json_schema(self.limits.max_proposals_per_response)
         payload = {
             "model": self.model,
@@ -181,6 +209,7 @@ class OllamaProposalProvider:
             "options": {
                 "temperature": self.temperature,
                 "num_predict": max_tokens,
+                "num_ctx": max(self.limits.max_input_tokens + max_tokens, 2048),
             },
             "format": schema,
             "messages": [
@@ -196,7 +225,6 @@ class OllamaProposalProvider:
         }
 
         url = f"{self.endpoint}/api/chat"
-        timeout = float(self.limits.max_duration_seconds)
         started = time.perf_counter()
 
         client = self.http_client
@@ -210,6 +238,7 @@ class OllamaProposalProvider:
                 url,
                 json=payload,
                 headers={"Content-Type": "application/json"},
+                timeout=timeout,
             )
         except httpx2.TimeoutException as error:
             duration_ms = (time.perf_counter() - started) * 1000.0
@@ -388,34 +417,101 @@ class OllamaProposalProvider:
                 cost_ledger=self.cost_ledger.to_dict(),
             )
 
-        # Extract provider telemetry
-        prompt_eval = int(data.get("prompt_eval_count") or 0)
-        eval_count = int(data.get("eval_count") or 0)
-        cached_eval = int(data.get("prompt_eval_cached_count") or 0)
-        uncached = max(0, prompt_eval - cached_eval)
+        # Extract and validate provider telemetry strictly
+        prompt_eval_raw = data.get("prompt_eval_count")
+        eval_count_raw = data.get("eval_count")
+        cached_eval_raw = data.get("prompt_eval_cached_count", 0)
 
-        usage = TokenUsage(
-            uncached_input_tokens=uncached,
-            cache_write_5m_tokens=0,
-            cache_write_1h_tokens=0,
-            cache_read_tokens=cached_eval,
-            output_tokens=eval_count,
-        )
+        usage: TokenUsage | None = None
+        usage_source: str = "unknown"
+
+        has_prompt = type(prompt_eval_raw) is int and prompt_eval_raw >= 0
+        has_eval = type(eval_count_raw) is int and eval_count_raw >= 0
+        has_cached = type(cached_eval_raw) is int and cached_eval_raw >= 0
+
+        if has_prompt and has_eval and has_cached:
+            assert isinstance(prompt_eval_raw, int)
+            assert isinstance(eval_count_raw, int)
+            assert isinstance(cached_eval_raw, int)
+            if cached_eval_raw <= prompt_eval_raw:
+                uncached = prompt_eval_raw - cached_eval_raw
+                try:
+                    usage = TokenUsage(
+                        uncached_input_tokens=uncached,
+                        cache_write_5m_tokens=0,
+                        cache_write_1h_tokens=0,
+                        cache_read_tokens=cached_eval_raw,
+                        output_tokens=eval_count_raw,
+                    )
+                    usage_source = "provider_reported"
+                except (ValueError, TypeError):
+                    usage = None
+                    usage_source = "unknown"
+            else:
+                usage = None
+                usage_source = "unknown"
+        else:
+            usage = None
+            usage_source = "unknown"
 
         total_duration_ns = data.get("total_duration")
         measured_duration_ms = (
-            float(total_duration_ns) / 1_000_000.0 if total_duration_ns else duration_ms
+            float(total_duration_ns) / 1_000_000.0
+            if isinstance(total_duration_ns, (int, float)) and total_duration_ns > 0
+            else duration_ms
         )
+
+        # Detect context-window truncation or input token limit overruns
+        done_reason = data.get("done_reason")
+        if done_reason == "context_length":
+            attempt = ResearcherAttempt(
+                "context_window_truncated",
+                measured_duration_ms,
+                usage,
+                error_type="ContextLengthExceeded",
+                status_code=200,
+                request_kind="messages",
+            )
+            return ProposalResponse(
+                raw_content=None,
+                usage_source=usage_source,
+                provider_usage=usage,
+                failure_reason="input_token_limit_exceeded",
+                attempts=(attempt,),
+                messages_requests=1,
+                cost_ledger=self.cost_ledger.to_dict(),
+                pricing_version="local_ollama_v1",
+            )
+
+        if isinstance(prompt_eval_raw, int) and prompt_eval_raw > self.limits.max_input_tokens:
+            attempt = ResearcherAttempt(
+                "input_token_limit_exceeded",
+                measured_duration_ms,
+                usage,
+                error_type="InputTokenLimitExceeded",
+                status_code=200,
+                request_kind="messages",
+            )
+            return ProposalResponse(
+                raw_content=None,
+                usage_source=usage_source,
+                provider_usage=usage,
+                failure_reason="input_token_limit_exceeded",
+                attempts=(attempt,),
+                messages_requests=1,
+                cost_ledger=self.cost_ledger.to_dict(),
+                pricing_version="local_ollama_v1",
+            )
 
         self.cost_ledger.record_local(
             "optimization_agent",
             measured_duration_ms,
             self.local_compute_usd_per_hour,
-            outcome="success",
+            outcome="success" if usage is not None else "unknown_usage",
         )
 
         attempt = ResearcherAttempt(
-            outcome="success",
+            outcome="success" if usage is not None else "unknown_usage",
             duration_ms=measured_duration_ms,
             usage=usage,
             status_code=200,
@@ -424,7 +520,7 @@ class OllamaProposalProvider:
 
         return ProposalResponse(
             raw_content=content,
-            usage_source="provider_reported",
+            usage_source=usage_source,
             provider_usage=usage,
             estimated_list_price_usd=Decimal("0.00"),
             failure_reason=None,

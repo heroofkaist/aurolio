@@ -383,6 +383,7 @@ def run_optimization(
                 remaining_candidates=config.max_candidates,
                 remaining_evaluations=max(1, config.max_evaluations - 1),
                 expected_reuse_runs=config.expected_reuse_runs,
+                deadline=deadline,
             )
         )
         first_research = _reject_no_behavior_changes(
@@ -753,6 +754,7 @@ def run_optimization(
                             config.max_evaluations - evaluation_count,
                         ),
                         expected_reuse_runs=config.expected_reuse_runs,
+                        deadline=deadline,
                     )
                 )
                 next_research = _reject_no_behavior_changes(
