@@ -16,9 +16,13 @@ from .optimization.engine import (
     _candidate_index,
     _run_training_tasks,
 )
+from .optimization.ollama_provider import (
+    create_ollama_researcher_provider,
+    validate_local_endpoint,
+)
 from .optimization.proposal_validation import validate_and_build_proposals
 from .optimization.researcher import (
-    AnthropicMessagesProposalProvider,
+    ProposalProvider,
     ResearcherLimits,
     create_live_researcher_provider,
 )
@@ -28,12 +32,29 @@ from .pricing import load_price_card
 from .usage import PriceCard
 
 
+def local_ollama_price_card(model: str = "qwen3:4b") -> PriceCard:
+    """Zero-cost local price card for local Ollama execution."""
+    return PriceCard(
+        provider="ollama",
+        model=model,
+        service_variant="local",
+        effective_date="2026-01-01T00:00:00Z",
+        source_url="http://127.0.0.1:11434",
+        uncached_input_usd_per_million=Decimal("0.00"),
+        cache_write_5m_usd_per_million=Decimal("0.00"),
+        cache_write_1h_usd_per_million=Decimal("0.00"),
+        cache_read_usd_per_million=Decimal("0.00"),
+        output_usd_per_million=Decimal("0.00"),
+        pricing_version="local_ollama_v1",
+    )
+
+
 @dataclass(frozen=True)
 class ResearcherSmokeConfig:
     corpus_path: Path
     tasks_path: Path
-    price_card_path: Path
-    price_card: PriceCard
+    price_card_path: Path | None
+    price_card: PriceCard | None
     training_task_ids: tuple[str, ...]
     provider: str
     model: str
@@ -46,24 +67,37 @@ class ResearcherSmokeConfig:
     max_reserved_exposure_usd: Decimal
     safety_limits: ExperimentLimits
     config_sha256: str
+    endpoint: str = "http://127.0.0.1:11434"
+    temperature: float = 0.0
+    think: bool = False
 
     def __post_init__(self) -> None:
         if not self.training_task_ids:
             raise ValueError("training_task_ids must not be empty")
-        if self.provider != "anthropic":
-            raise ValueError(f"unsupported provider {self.provider!r}; must be 'anthropic'")
+        if self.provider not in {"anthropic", "ollama"}:
+            raise ValueError(
+                f"unsupported provider {self.provider!r}; must be 'anthropic' or 'ollama'"
+            )
         if self.max_calls != 1:
             raise ValueError("researcher smoke test requires max_calls == 1")
         if self.max_proposals_per_response < 1:
             raise ValueError("max_proposals_per_response must be positive")
-        if self.max_reserved_exposure_usd <= Decimal(0):
-            raise ValueError("max_reserved_exposure_usd must be positive")
+        if self.provider == "anthropic":
+            if self.max_reserved_exposure_usd <= Decimal(0):
+                raise ValueError("max_reserved_exposure_usd must be positive")
+            if self.price_card is None:
+                raise ValueError("price_card is required for anthropic provider")
+        elif self.provider == "ollama":
+            validate_local_endpoint(self.endpoint)
 
 
 def load_researcher_smoke_config(
     path: Path,
     *,
     project_root: Path,
+    provider: str | None = None,
+    model: str | None = None,
+    endpoint: str | None = None,
 ) -> ResearcherSmokeConfig:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
@@ -78,19 +112,28 @@ def load_researcher_smoke_config(
 
     corpus_path = resolve_path("corpus_path")
     tasks_path = resolve_path("tasks_path")
-    price_card_path = resolve_path("price_card_path")
 
     researcher_data = payload.get("researcher")
     if not isinstance(researcher_data, dict):
         raise TypeError("researcher must be an object")
 
-    provider = researcher_data.get("provider", "anthropic")
-    model = researcher_data.get("model", "claude-haiku-4-5")
-    price_card = load_price_card(
-        price_card_path,
-        expected_provider=provider,
-        expected_model=model,
-    )
+    effective_provider = provider or researcher_data.get("provider", "anthropic")
+    effective_model = model or researcher_data.get("model", "claude-haiku-4-5")
+    effective_endpoint = endpoint or researcher_data.get("endpoint", "http://127.0.0.1:11434")
+    effective_temperature = float(researcher_data.get("temperature", 0.0))
+    effective_think = bool(researcher_data.get("think", False))
+
+    price_card_path: Path | None = None
+    price_card: PriceCard | None = None
+    if effective_provider == "ollama":
+        price_card = local_ollama_price_card(effective_model)
+    else:
+        price_card_path = resolve_path("price_card_path")
+        price_card = load_price_card(
+            price_card_path,
+            expected_provider=effective_provider,
+            expected_model=effective_model,
+        )
 
     training_task_ids = payload.get("training_task_ids")
     if not isinstance(training_task_ids, list) or not all(
@@ -98,7 +141,10 @@ def load_researcher_smoke_config(
     ):
         raise ValueError("training_task_ids must be an array of strings")
 
-    exposure_raw = researcher_data.get("max_reserved_exposure_usd", "0.50")
+    exposure_raw = researcher_data.get(
+        "max_reserved_exposure_usd",
+        "0.00" if effective_provider == "ollama" else "0.50",
+    )
     try:
         max_reserved_exposure = Decimal(str(exposure_raw))
     except InvalidOperation as error:
@@ -109,7 +155,9 @@ def load_researcher_smoke_config(
         raise TypeError("safety_limits must be an object")
 
     try:
-        budget_usd = Decimal(str(limits_data.get("budget_usd", "0.50")))
+        budget_usd = Decimal(
+            str(limits_data.get("budget_usd", "0.00" if effective_provider == "ollama" else "0.50"))
+        )
     except InvalidOperation as error:
         raise ValueError("invalid safety_limits.budget_usd") from error
 
@@ -128,8 +176,8 @@ def load_researcher_smoke_config(
         price_card_path=price_card_path,
         price_card=price_card,
         training_task_ids=tuple(training_task_ids),
-        provider=provider,
-        model=model,
+        provider=effective_provider,
+        model=effective_model,
         max_proposals_per_response=int(researcher_data.get("max_proposals_per_response", 3)),
         max_calls=int(researcher_data.get("max_calls", 1)),
         max_context_bytes=int(researcher_data.get("max_context_bytes", 16384)),
@@ -139,6 +187,9 @@ def load_researcher_smoke_config(
         max_reserved_exposure_usd=max_reserved_exposure,
         safety_limits=safety_limits,
         config_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        endpoint=effective_endpoint,
+        temperature=effective_temperature,
+        think=effective_think,
     )
 
 
@@ -146,23 +197,20 @@ def run_researcher_smoke(
     config: ResearcherSmokeConfig,
     *,
     confirm_paid: bool = False,
+    allow_local_inference: bool = False,
     budget_guard: ExperimentBudgetGuard | None = None,
     http_client: Any | None = None,
-    provider: AnthropicMessagesProposalProvider | None = None,
+    provider: ProposalProvider | None = None,
 ) -> dict[str, Any]:
     """Execute a single-call, isolated LLM researcher proposal generation smoke test."""
-    if not confirm_paid:
-        raise PermissionError(
-            "live experiments require --confirm-paid; use --dry-run for an offline preview"
-        )
-
     started_at = time.perf_counter()
+    effective_card = config.price_card or local_ollama_price_card(config.model)
     guard = budget_guard or ExperimentBudgetGuard(
         config.safety_limits,
-        config.price_card,
+        effective_card,
         component_prices={
-            "researcher": config.price_card,
-            "agent": config.price_card,
+            "researcher": effective_card,
+            "agent": effective_card,
         },
     )
 
@@ -177,14 +225,35 @@ def run_researcher_smoke(
         max_duration_seconds=float(config.safety_limits.max_duration_seconds),
     )
 
-    active_provider = provider or create_live_researcher_provider(
-        model=config.model,
-        prices=config.price_card,
-        budget_guard=guard,
-        limits=limits,
-        confirm_paid=confirm_paid,
-        http_client=http_client,
-    )
+    if config.provider == "anthropic":
+        if not confirm_paid:
+            raise PermissionError(
+                "live experiments require --confirm-paid; use --dry-run for an offline preview"
+            )
+        active_provider = provider or create_live_researcher_provider(
+            model=config.model,
+            prices=effective_card,
+            budget_guard=guard,
+            limits=limits,
+            confirm_paid=confirm_paid,
+            http_client=http_client,
+        )
+    elif config.provider == "ollama":
+        if provider is None and not allow_local_inference:
+            raise PermissionError(
+                "local inference requires --allow-local-inference; use --dry-run for an offline preview"
+            )
+        active_provider = provider or create_ollama_researcher_provider(
+            model=config.model,
+            endpoint=config.endpoint,
+            temperature=config.temperature,
+            think=config.think,
+            limits=limits,
+            allow_local_inference=allow_local_inference,
+            http_client=http_client,
+        )
+    else:
+        raise ValueError(f"unsupported provider {config.provider!r}")
 
     # 1. Load frozen synthetic training snapshot without answer lines
     snapshot = _answer_free_snapshot(config.corpus_path)
@@ -290,8 +359,10 @@ def run_researcher_smoke(
         "failure_reason": response.failure_reason,
         "provider": config.provider,
         "model": config.model,
-        "pricing_version": config.price_card.pricing_version,
-        "paid_api_requests_executed": total_http_requests > 0,
+        "pricing_version": effective_card.pricing_version,
+        "paid_api_requests_executed": (
+            total_http_requests > 0 if config.provider == "anthropic" else False
+        ),
         "http_requests": total_http_requests,
         "token_count_requests": response.token_count_requests,
         "messages_requests": response.messages_requests,
