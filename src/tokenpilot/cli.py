@@ -124,6 +124,24 @@ def main(argv: list[str] | None = None) -> None:
         default="all",
         help="Task ID to evaluate or 'all' (default: all)",
     )
+    benchmark_parser.add_argument(
+        "--train-task",
+        type=str,
+        default=None,
+        help="Task ID for training split (default: rsa-assert-int-bool)",
+    )
+    benchmark_parser.add_argument(
+        "--validation-task",
+        type=str,
+        default=None,
+        help="Task ID for validation split (default: rsa-byte-size-negative)",
+    )
+    benchmark_parser.add_argument(
+        "--holdout-task",
+        type=str,
+        default=None,
+        help="Task ID for holdout split (default: rsa-int2bytes-fill-size)",
+    )
     benchmark_parser.add_argument("--max-turns", type=int, default=8)
     benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
@@ -183,7 +201,17 @@ def main(argv: list[str] | None = None) -> None:
             timeout_seconds=args.timeout,
             allow_local_inference=args.allow_local_inference,
         )
-        runner = BenchmarkRunner(agent_config, tasks=tasks_to_run)
+        train_tasks = (get_task_by_id(args.train_task),) if args.train_task else None
+        validation_tasks = (get_task_by_id(args.validation_task),) if args.validation_task else None
+        holdout_tasks = (get_task_by_id(args.holdout_task),) if args.holdout_task else None
+
+        runner = BenchmarkRunner(
+            agent_config,
+            tasks=tasks_to_run if not (train_tasks or validation_tasks or holdout_tasks) else None,
+            train_tasks=train_tasks,
+            validation_tasks=validation_tasks,
+            holdout_tasks=holdout_tasks,
+        )
         report = runner.run_comparison(
             conditions=conditions_to_run,
             repetitions=args.repetitions,

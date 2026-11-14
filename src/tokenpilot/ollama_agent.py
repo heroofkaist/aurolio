@@ -133,7 +133,7 @@ CODING_AGENT_SYSTEM_PROMPT = (
     "You are an automated Python software repair agent fixing bugs in a repository.\n"
     "You must interact with the codebase exclusively through tool calls.\n\n"
     "Workflow:\n"
-    "1. Use read_file to inspect the source code.\n"
+    "1. Discover the relevant file using search_code, list_files, or repository navigation guides if present, then inspect with read_file.\n"
     "2. Locate the bug and call apply_patch with exact unique target and replacement strings.\n"
     "3. Call run_tests to verify the fix passes.\n"
     "4. When tests pass, summarize the solution.\n\n"
@@ -527,6 +527,10 @@ class CodingAgentRun:
     failure_reason: str | None = None
     task_output: str | None = None
     integrity_verified: bool = True
+    telemetry_complete: bool = True
+    accessed_navigation_artifact: bool = False
+    navigation_artifact_access_count: int = 0
+    navigation_artifact_paths: tuple[str, ...] = ()
 
 
 def _extract_tool_calls(
@@ -735,6 +739,10 @@ class OllamaTargetAgent:
         consecutive_no_tools = 0
         failure_reason: str | None = None
         last_read_path: str | None = None
+        telemetry_complete = True
+        accessed_navigation_artifact = False
+        navigation_artifact_access_count = 0
+        navigation_artifact_paths: set[str] = set()
 
         while turn < self.config.max_turns and not concluded:
             turn += 1
@@ -807,12 +815,19 @@ class OllamaTargetAgent:
             total_dur = data.get("total_duration")
             done_reason = data.get("done_reason")
 
-            if isinstance(prompt_eval, int) and prompt_eval >= 0:
+            if not isinstance(prompt_eval, int) or prompt_eval < 0:
+                telemetry_complete = False
+            else:
                 total_input_tokens += prompt_eval
+
+            if not isinstance(eval_count, int) or eval_count < 0:
+                telemetry_complete = False
+            else:
+                total_output_tokens += eval_count
+
             if isinstance(cached_eval, int) and cached_eval >= 0:
                 total_cached_tokens += cached_eval
-            if isinstance(eval_count, int) and eval_count >= 0:
-                total_output_tokens += eval_count
+
             if isinstance(total_dur, (int, float)) and total_dur >= 0:
                 total_model_duration_ms += float(total_dur) / 1_000_000.0
             else:
@@ -941,7 +956,12 @@ class OllamaTargetAgent:
                         args = {}
 
                 if name == "read_file" and isinstance(args, dict) and "path" in args:
+                    raw_p = str(args["path"]).strip().lstrip("/")
                     last_read_path = str(args["path"])
+                    if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
+                        accessed_navigation_artifact = True
+                        navigation_artifact_access_count += 1
+                        navigation_artifact_paths.add(raw_p)
 
                 tool_result = executor.execute(name, args)
                 if tool_result.get("status") == "error" or tool_result.get("status") == "failed":
@@ -1060,4 +1080,8 @@ class OllamaTargetAgent:
             failure_reason=failure_reason if not success else None,
             task_output=task_output[:1000],
             integrity_verified=integrity_verified,
+            telemetry_complete=telemetry_complete,
+            accessed_navigation_artifact=accessed_navigation_artifact,
+            navigation_artifact_access_count=navigation_artifact_access_count,
+            navigation_artifact_paths=tuple(sorted(navigation_artifact_paths)),
         )
