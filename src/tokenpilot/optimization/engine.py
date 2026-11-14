@@ -53,6 +53,10 @@ class OptimizationConfig:
     max_researcher_output_tokens: int
     max_researcher_exposure_usd: Decimal
     config_sha256: str
+    researcher_model: str = "qwen3:4b"
+    researcher_endpoint: str = "http://127.0.0.1:11434"
+    researcher_temperature: float = 0.0
+    researcher_think: bool = False
 
     @property
     def max_researcher_tokens_per_response(self) -> int:
@@ -85,8 +89,11 @@ class OptimizationConfig:
             "deterministic",
             "mock_llm",
             "anthropic",
+            "ollama",
         }:
-            raise ValueError("researcher mode must be deterministic, mock_llm, or anthropic")
+            raise ValueError(
+                "researcher mode must be deterministic, mock_llm, anthropic, or ollama"
+            )
         for name in (
             "max_researcher_proposals_per_response",
             "max_researcher_calls",
@@ -183,6 +190,13 @@ def load_optimization_config(
         raise TypeError("researcher must be an object")
     allowed_researcher_keys = {
         "mode",
+        "provider",
+        "model",
+        "endpoint",
+        "temperature",
+        "think",
+        "max_calls",
+        "max_duration_seconds",
         "max_proposals_per_response",
         "max_calls_per_optimization",
         "max_context_bytes",
@@ -199,8 +213,13 @@ def load_optimization_config(
         "deterministic",
         "mock_llm",
         "anthropic",
+        "ollama",
     }:
-        raise ValueError("researcher.mode must be deterministic, mock_llm, or anthropic")
+        raise ValueError("researcher.mode must be deterministic, mock_llm, anthropic, or ollama")
+    researcher_model = str(researcher_config.get("model", "qwen3:4b"))
+    researcher_endpoint = str(researcher_config.get("endpoint", "http://127.0.0.1:11434"))
+    researcher_temperature = float(researcher_config.get("temperature", 0.0))
+    researcher_think = bool(researcher_config.get("think", False))
     max_response_bytes = researcher_config.get("max_response_bytes", 16_384)
     max_context_bytes = researcher_config.get("max_context_bytes", max_response_bytes)
     max_input_tokens = researcher_config.get("max_input_tokens", 4096)
@@ -211,7 +230,10 @@ def load_optimization_config(
     max_proposals = researcher_config.get(
         "max_proposals_per_response", min(4, limits["max_candidates"])
     )
-    max_calls = researcher_config.get("max_calls_per_optimization", 2)
+    max_calls = researcher_config.get(
+        "max_calls_per_optimization",
+        researcher_config.get("max_calls", 2),
+    )
     for name, value in (
         ("max_proposals_per_response", max_proposals),
         ("max_calls_per_optimization", max_calls),
@@ -261,6 +283,10 @@ def load_optimization_config(
         max_researcher_output_tokens=max_output_tokens,
         max_researcher_exposure_usd=researcher_exposure,
         config_sha256=hashlib.sha256(config_path.read_bytes()).hexdigest(),
+        researcher_model=researcher_model,
+        researcher_endpoint=researcher_endpoint,
+        researcher_temperature=researcher_temperature,
+        researcher_think=researcher_think,
     )
 
 
@@ -269,6 +295,7 @@ def run_optimization(
     *,
     researcher: Any | None = None,
     confirm_paid: bool = False,
+    allow_local_inference: bool = False,
     budget_guard: ExperimentBudgetGuard | None = None,
     prices: PriceCard | None = None,
     http_client: Any | None = None,
@@ -279,6 +306,7 @@ def run_optimization(
         active_researcher = _make_researcher(
             config,
             confirm_paid=confirm_paid,
+            allow_local_inference=allow_local_inference,
             budget_guard=budget_guard,
             prices=prices,
             http_client=http_client,
@@ -355,6 +383,7 @@ def run_optimization(
                 remaining_candidates=config.max_candidates,
                 remaining_evaluations=max(1, config.max_evaluations - 1),
                 expected_reuse_runs=config.expected_reuse_runs,
+                deadline=deadline,
             )
         )
         first_research = _reject_no_behavior_changes(
@@ -725,6 +754,7 @@ def run_optimization(
                             config.max_evaluations - evaluation_count,
                         ),
                         expected_reuse_runs=config.expected_reuse_runs,
+                        deadline=deadline,
                     )
                 )
                 next_research = _reject_no_behavior_changes(
@@ -1300,6 +1330,7 @@ def _make_researcher(
     config: OptimizationConfig,
     *,
     confirm_paid: bool = False,
+    allow_local_inference: bool = False,
     budget_guard: ExperimentBudgetGuard | None = None,
     prices: PriceCard | None = None,
     http_client: Any | None = None,
@@ -1337,6 +1368,24 @@ def _make_researcher(
             http_client=http_client,
         )
         return LLMResearcher(provider, limits, mode="anthropic")
+    if config.researcher_mode == "ollama":
+        if not allow_local_inference:
+            raise PermissionError(
+                "local Ollama researcher mode requires explicit allow_local_inference authorization; "
+                "no inference request was made"
+            )
+        from .ollama_provider import create_ollama_researcher_provider
+        provider = create_ollama_researcher_provider(
+            model=config.researcher_model,
+            endpoint=config.researcher_endpoint,
+            temperature=config.researcher_temperature,
+            think=config.researcher_think,
+            limits=limits,
+            allow_local_inference=allow_local_inference,
+            http_client=http_client,
+            local_compute_usd_per_hour=config.local_compute_usd_per_hour,
+        )
+        return LLMResearcher(provider, limits, mode="ollama")
     raise ValueError(f"unsupported researcher_mode {config.researcher_mode!r}")
 
 
@@ -1377,7 +1426,7 @@ def _researcher_report(
     provider_runs = [
         run
         for run in runs
-        if run.mode == "anthropic" and run.attempts > 0
+        if run.mode in {"anthropic", "ollama"} and run.attempts > 0
     ]
     provider_usage_complete = bool(provider_runs) and all(
         run.usage_source == "provider_reported" and run.provider_usage is not None
@@ -1429,6 +1478,11 @@ def _researcher_report(
     http_requests = sum(
         run.token_count_requests + run.messages_requests for run in provider_runs
     )
+    paid_requests = sum(
+        run.token_count_requests + run.messages_requests
+        for run in provider_runs
+        if run.mode == "anthropic"
+    )
     return {
         "mode": mode,
         "limits": limits or {},
@@ -1455,7 +1509,7 @@ def _researcher_report(
         "http_requests": http_requests,
         "token_count_requests": sum(run.token_count_requests for run in provider_runs),
         "messages_requests": sum(run.messages_requests for run in provider_runs),
-        "paid_provider_requests_executed": http_requests,
+        "paid_provider_requests_executed": paid_requests,
         "actual_provider_billing_usd": None,
         "usage": {
             "measurement_type": measurement_type,

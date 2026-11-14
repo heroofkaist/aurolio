@@ -103,6 +103,7 @@ class ResearchRequest:
     remaining_candidates: int
     remaining_evaluations: int
     expected_reuse_runs: int
+    deadline: float | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,7 @@ class ProposalProvider(Protocol):
         *,
         max_tokens: int,
         max_response_bytes: int,
+        deadline: float | None = None,
     ) -> ProposalResponse: ...
 
 
@@ -216,6 +218,7 @@ class MockLLMProposalProvider:
         *,
         max_tokens: int,
         max_response_bytes: int,
+        deadline: float | None = None,
     ) -> ProposalResponse:
         self.calls += 1
         context_json = (
@@ -295,8 +298,8 @@ class LLMResearcher:
         *,
         mode: str,
     ):
-        if mode not in {"mock_llm", "anthropic"}:
-            raise ValueError("LLMResearcher mode must be mock_llm or anthropic")
+        if mode not in {"mock_llm", "anthropic", "ollama"}:
+            raise ValueError("LLMResearcher mode must be mock_llm, anthropic, or ollama")
         self.provider = provider
         self.limits = limits
         self.mode = mode
@@ -320,11 +323,39 @@ class LLMResearcher:
         except ValueError as error:
             return _failed_run(self.mode, str(error))
 
+        if request.deadline is not None:
+            remaining = request.deadline - time.perf_counter()
+            if remaining <= 0:
+                failure = ProposalOutcome(
+                    None,
+                    None,
+                    "invalid",
+                    "timeout",
+                )
+                response = ProposalResponse(
+                    raw_content=None,
+                    usage_source="not_applicable",
+                    failure_reason="timeout",
+                    attempts=(
+                        ResearcherAttempt(
+                            "timeout",
+                            0.0,
+                            None,
+                            error_type="DeadlineExceeded",
+                            timed_out=True,
+                            request_kind="messages",
+                        ),
+                    ),
+                    messages_requests=0,
+                )
+                return _response_run(self.mode, (), (failure,), response, 0.0)
+
         self._calls += 1
         response = self.provider.generate(
             context.serialized,
             max_tokens=self.limits.max_output_tokens,
             max_response_bytes=self.limits.max_response_bytes,
+            deadline=request.deadline,
         )
         elapsed_ms = _elapsed_ms(started)
         if response.failure_reason is not None:
@@ -565,6 +596,7 @@ class AnthropicMessagesProposalProvider:
         *,
         max_tokens: int,
         max_response_bytes: int,
+        deadline: float | None = None,
     ) -> ProposalResponse:
         if not self.confirm_paid:
             raise ValueError("Anthropic researcher requests require confirm_paid=True")
