@@ -351,19 +351,12 @@ class LLMResearcher:
                 return _response_run(self.mode, (), (failure,), response, 0.0)
 
         self._calls += 1
-        try:
-            response = self.provider.generate(
-                context.serialized,
-                max_tokens=self.limits.max_output_tokens,
-                max_response_bytes=self.limits.max_response_bytes,
-                deadline=request.deadline,
-            )
-        except TypeError:
-            response = self.provider.generate(
-                context.serialized,
-                max_tokens=self.limits.max_output_tokens,
-                max_response_bytes=self.limits.max_response_bytes,
-            )
+        response = self.provider.generate(
+            context.serialized,
+            max_tokens=self.limits.max_output_tokens,
+            max_response_bytes=self.limits.max_response_bytes,
+            deadline=request.deadline,
+        )
         elapsed_ms = _elapsed_ms(started)
         if response.failure_reason is not None:
             failure = ProposalOutcome(
