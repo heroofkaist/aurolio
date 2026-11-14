@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -47,6 +48,9 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             self.assertTrue(task.description.strip())
             self.assertTrue(task.target_file.endswith(".py"))
             self.assertGreater(len(task.test_command), 0)
+            self.assertTrue(task.initial_failure_reason.strip())
+            self.assertTrue(task.reference_fix_description.strip())
+            self.assertTrue(task.provenance.strip())
 
         # Lookup by ID
         self.assertEqual(get_task_by_id("rsa-assert-int-bool"), TASK_ASSERT_INT)
@@ -78,6 +82,61 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             )
 
 
+    def test_reference_fix_passes_all_tasks(self) -> None:
+        env = {
+            "PYTHONPATH": str(DEFAULT_REPO_SOURCE),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy = Path(td)
+            shutil.copytree(DEFAULT_REPO_SOURCE, repo_copy, dirs_exist_ok=True)
+            env["PYTHONPATH"] = str(repo_copy)
+
+            # Reference fix 1: rsa/core.py (reject bool in assert_int)
+            core_file = repo_copy / "rsa" / "core.py"
+            core_text = core_file.read_text(encoding="utf-8")
+            core_fixed = core_text.replace(
+                "def assert_int(var: int, name: str) -> None:\n    if isinstance(var, int):",
+                "def assert_int(var: int, name: str) -> None:\n    if isinstance(var, bool):\n        raise TypeError('bool not int')\n    if isinstance(var, int):",
+            )
+            core_file.write_text(core_fixed, encoding="utf-8")
+
+            # Reference fix 2: rsa/common.py (reject negative in byte_size)
+            common_file = repo_copy / "rsa" / "common.py"
+            common_text = common_file.read_text(encoding="utf-8")
+            common_fixed = common_text.replace(
+                "def byte_size(number: int) -> int:\n",
+                "def byte_size(number: int) -> int:\n    if number < 0:\n        raise ValueError('Negative number')\n",
+            )
+            common_file.write_text(common_fixed, encoding="utf-8")
+
+            # Reference fix 3: rsa/transform.py (reject negative fill_size)
+            tf_file = repo_copy / "rsa" / "transform.py"
+            tf_text = tf_file.read_text(encoding="utf-8")
+            tf_fixed = tf_text.replace(
+                "def int2bytes(number: int, fill_size: int = 0) -> bytes:\n",
+                "def int2bytes(number: int, fill_size: int = 0) -> bytes:\n    if fill_size is not None and fill_size < 0:\n        raise ValueError('Negative fill_size')\n",
+            )
+            tf_file.write_text(tf_fixed, encoding="utf-8")
+
+            for task in BENCHMARK_TASKS:
+                proc = subprocess.run(
+                    list(task.test_command),
+                    check=False,
+                    cwd=str(repo_copy),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                )
+                self.assertEqual(
+                    proc.returncode,
+                    0,
+                    f"Task {task.task_id} failed with reference fix: {proc.stderr}",
+                )
+
+
 class BenchmarkRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -87,25 +146,31 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_prepare_workspace_conditions(self) -> None:
-        # 1. Baseline
+        # 1. Baseline: pure repo, no navigation or catalog files
         base_ws = self.td_path / "base"
         prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, base_ws, "baseline")
         self.assertTrue((base_ws / "rsa" / "core.py").is_file())
         self.assertFalse((base_ws / "CATALOG.md").exists())
+        self.assertFalse((base_ws / "NAVIGATION.md").exists())
 
-        # 2. Static
+        # 2. Static: metadata catalog
         static_ws = self.td_path / "static"
         prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, static_ws, "static")
         self.assertTrue((static_ws / "CATALOG.md").is_file())
+        self.assertFalse((static_ws / "NAVIGATION.md").exists())
         catalog_text = (static_ws / "CATALOG.md").read_text(encoding="utf-8")
         self.assertIn("Repository Navigation Catalog", catalog_text)
         self.assertIn("rsa/core.py", catalog_text)
         self.assertIn("assert_int", catalog_text)
 
-        # 3. TokenPilot
+        # 3. TokenPilot: researcher navigation map
         tp_ws = self.td_path / "tp"
         prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, tp_ws, "tokenpilot")
-        self.assertTrue((tp_ws / "CATALOG.md").is_file())
+        self.assertTrue((tp_ws / "NAVIGATION.md").is_file())
+        self.assertFalse((tp_ws / "CATALOG.md").exists())
+        nav_text = (tp_ws / "NAVIGATION.md").read_text(encoding="utf-8")
+        self.assertIn("Repository Navigation Map", nav_text)
+        self.assertIn("Term Postings", nav_text)
 
     def test_runner_three_arm_comparison_with_mock(self) -> None:
         call_count = 0
@@ -163,13 +228,103 @@ class BenchmarkRunnerTests(unittest.TestCase):
 
         base_summary = report.conditions["baseline"]
         self.assertEqual(base_summary.tasks_attempted, 1)
+        self.assertEqual(base_summary.total_input_tokens, 160)
+        self.assertEqual(base_summary.total_cached_tokens, 80)
+        self.assertEqual(base_summary.total_uncached_tokens, 80)
         self.assertEqual(base_summary.external_api_billing_usd, "0.00")
+        self.assertTrue(base_summary.telemetry_complete)
+
+        # Optimization overhead measured
         self.assertEqual(report.optimization_overhead["external_api_billing_usd"], "0.00")
         self.assertEqual(report.optimization_overhead["researcher_and_screening_tokens"], 150)
+        self.assertTrue(report.optimization_overhead["optimization_measured"])
+
+        # Per task results breakdown
+        self.assertIn("rsa-assert-int-bool", report.per_task_results)
+        self.assertIn("baseline", report.per_task_results["rsa-assert-int-bool"])
+
+        # Savings eligibility is False when 0 tasks passed
+        self.assertFalse(report.tokenpilot_delta_vs_baseline["savings_eligible"])
+        self.assertIn("Zero tasks passed", report.tokenpilot_delta_vs_baseline["savings_ineligible_reasons"][0])
+        self.assertFalse(report.tokenpilot_delta_vs_static["savings_eligible"])
+
+        # Verify run diagnostics serialized
+        self.assertEqual(len(report.runs), 3)
+        self.assertIn("turn_diagnostics", report.runs[0])
+        self.assertTrue(report.runs[0]["integrity_verified"])
 
         # Serialize to dict / json
         as_dict = report.to_dict()
         self.assertIsInstance(json.dumps(as_dict), str)
+        client.close()
+
+    def test_runner_unmeasured_overhead_handling(self) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 10,
+                        "eval_count": 5,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(config, http_client=client, tasks=[TASK_ASSERT_INT])
+
+        report = runner.run_comparison(
+            conditions=("baseline", "tokenpilot"),
+            repetitions=1,
+            optimization_overhead_tokens=0,
+            optimization_overhead_ms=0.0,
+            optimization_measured=False,
+        )
+
+        self.assertFalse(report.optimization_overhead["optimization_measured"])
+        self.assertIsNone(report.optimization_overhead["researcher_and_screening_tokens"])
+        self.assertIsNone(report.optimization_overhead["overhead_elapsed_ms"])
+        client.close()
+
+    def test_runner_alternating_arm_order_across_repetitions(self) -> None:
+        execution_order: list[str] = []
+
+        def tracking_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "Ok"},
+                    "prompt_eval_count": 10,
+                    "eval_count": 5,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(tracking_responder))
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(config, http_client=client, tasks=[TASK_ASSERT_INT])
+
+        # Spy on run_arm
+        original_run_arm = runner.run_arm
+
+        def spied_run_arm(condition: str, **kwargs):
+            execution_order.append(condition)
+            return original_run_arm(condition, **kwargs)
+
+        runner.run_arm = spied_run_arm  # type: ignore[method-assign]
+
+        runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=2,
+        )
+
+        # Repetition 0 should be normal order; Repetition 1 should be reversed order
+        expected = ["baseline", "static", "tokenpilot", "tokenpilot", "static", "baseline"]
+        self.assertEqual(execution_order, expected)
         client.close()
 
 

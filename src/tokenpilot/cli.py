@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> None:
         help="Task ID to evaluate or 'all' (default: all)",
     )
     benchmark_parser.add_argument("--max-turns", type=int, default=8)
-    benchmark_parser.add_argument("--timeout", type=float, default=60.0)
+    benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
     benchmark_parser.add_argument("--dry-run", action="store_true")
     benchmark_parser.add_argument(

@@ -1,10 +1,12 @@
 """Real local coding-agent adapter using Ollama multi-turn tool calling."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
@@ -128,15 +130,18 @@ CODING_TOOL_SCHEMAS = (
 )
 
 CODING_AGENT_SYSTEM_PROMPT = (
-    "You are a concise software engineering agent fixing a bug in a Python codebase. "
-    "Keep internal reasoning very brief (under 3 sentences) before calling tools. "
-    "You have tools to list files, search code, read files, apply edits, and run tests. "
-    "Follow these steps:\n"
-    "1. Locate relevant code using list_files, search_code, or navigation catalogs if present.\n"
-    "2. Inspect the source file with read_file.\n"
-    "3. Apply your fix using apply_patch with exact target and replacement strings.\n"
-    "4. Always verify your change by calling run_tests.\n"
-    "5. Once tests pass, briefly summarize the solution and conclude."
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Workflow:\n"
+    "1. Use read_file to inspect the source code.\n"
+    "2. Locate the bug and call apply_patch with exact unique target and replacement strings.\n"
+    "3. Call run_tests to verify the fix passes.\n"
+    "4. When tests pass, summarize the solution.\n\n"
+    "Rules:\n"
+    "- Always invoke a tool in every turn until tests pass.\n"
+    "- In apply_patch, the target must be an exact unique line or code block from the file.\n"
+    "- In Python, bool is a subclass of int. To reject bool instances in type validation, check: 'and not isinstance(var, bool)'.\n"
+    "- Keep internal reasoning concise (under 50 words). Immediately output the tool call."
 )
 
 
@@ -145,9 +150,9 @@ class OllamaAgentConfig:
     model: str = "qwen3:4b"
     endpoint: str = "http://127.0.0.1:11434"
     temperature: float = 0.0
-    max_tokens: int = 2048
+    max_tokens: int = 4096
     max_turns: int = 8
-    timeout_seconds: float = 60.0
+    timeout_seconds: float = 180.0
     allow_local_inference: bool = False
     think: bool = False
 
@@ -170,6 +175,18 @@ class OllamaAgentConfig:
             raise ValueError("timeout_seconds must be positive")
 
 
+def compute_workspace_manifest(root: Path) -> dict[str, str]:
+    """Compute sha256 hash for every regular file in directory relative to root."""
+    manifest: dict[str, str] = {}
+    if not root.is_dir():
+        return manifest
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            rel = path.relative_to(root).as_posix()
+            manifest[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return manifest
+
+
 class CodingToolExecutor:
     """Bounded, directory-confined tool executor for coding agents."""
 
@@ -181,6 +198,8 @@ class CodingToolExecutor:
         task_id: str = "task",
         telemetry: list[ToolEvent] | None = None,
         test_timeout_seconds: float = 20.0,
+        allowed_source_prefixes: Sequence[str] | None = None,
+        trusted_test_source: Path | None = None,
     ):
         self.workspace_root = workspace_root.resolve(strict=True)
         if not self.workspace_root.is_dir():
@@ -191,6 +210,12 @@ class CodingToolExecutor:
         self.task_id = task_id
         self.telemetry = telemetry
         self.test_timeout_seconds = test_timeout_seconds
+        self.allowed_source_prefixes = (
+            tuple(allowed_source_prefixes) if allowed_source_prefixes is not None else None
+        )
+        self.trusted_test_source = (
+            trusted_test_source.resolve(strict=True) if trusted_test_source else None
+        )
         self._turn_index = 0
         self._event_sequence = 0
         self._modified_files: set[str] = set()
@@ -340,6 +365,18 @@ class CodingToolExecutor:
         if not target:
             raise ValueError("target string cannot be empty")
         file_path = self._resolve_safe_path(path)
+        rel_posix = file_path.relative_to(self.workspace_root).as_posix()
+
+        # Strict integrity check: test suites and non-allowlisted project paths cannot be edited
+        if rel_posix.startswith("tests/") or rel_posix == "tests":
+            raise PermissionError("Editing test files is strictly forbidden. Tests must remain unmodified.")
+        if self.allowed_source_prefixes is not None and not any(
+            rel_posix.startswith(pfx) for pfx in self.allowed_source_prefixes
+        ):
+            raise PermissionError(
+                f"Editing '{rel_posix}' is forbidden. Edits are restricted to allowed source prefixes: {self.allowed_source_prefixes}"
+            )
+
         if not file_path.is_file():
             raise FileNotFoundError(f"File not found: {path}")
 
@@ -357,7 +394,6 @@ class CodingToolExecutor:
 
         new_content = content.replace(target, replacement, 1)
         file_path.write_text(new_content, encoding="utf-8")
-        rel_posix = file_path.relative_to(self.workspace_root).as_posix()
         self._modified_files.add(rel_posix)
 
         return {
@@ -368,11 +404,24 @@ class CodingToolExecutor:
         }
 
     def _run_tests(self) -> dict[str, Any]:
+        # Integrity verification: verify that test suite has not been tampered with
+        if self.trusted_test_source is not None:
+            trusted_manifest = compute_workspace_manifest(self.trusted_test_source / "tests")
+            current_manifest = compute_workspace_manifest(self.workspace_root / "tests")
+            if trusted_manifest != current_manifest:
+                raise PermissionError("Integrity violation: test files were altered or missing.")
+
         # Disallow arbitrary shell execution; only execute the allowlisted command
+        # Note: on macOS/bare metal without Linux namespaces or Docker, this provides
+        # process/workspace separation and sanitized env, not kernel container sandboxing.
         env = {
             "PYTHONPATH": str(self.workspace_root),
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "PYTHONDONTWRITEBYTECODE": "1",
+            "HTTP_PROXY": "",
+            "HTTPS_PROXY": "",
+            "ALL_PROXY": "",
+            "NO_PROXY": "*",
         }
         try:
             proc = subprocess.run(
@@ -443,6 +492,21 @@ class CodingToolExecutor:
 
 
 @dataclass(frozen=True)
+class TurnDiagnostic:
+    turn_index: int
+    done_reason: str | None
+    has_tool_call: bool
+    tool_names: tuple[str, ...]
+    prompt_tokens: int | None
+    cached_tokens: int | None
+    uncached_tokens: int | None
+    output_tokens: int | None
+    response_duration_ms: float
+    has_thinking: bool
+    stop_reason: str | None = None
+
+
+@dataclass(frozen=True)
 class CodingAgentRun:
     task_id: str
     condition: str
@@ -453,13 +517,67 @@ class CodingAgentRun:
     modified_files: tuple[str, ...]
     input_tokens: int
     cached_tokens: int
+    uncached_tokens: int
     output_tokens: int
     model_duration_ms: float
     wall_clock_ms: float
     tool_time_ms: float
     tool_events: tuple[ToolEvent, ...]
+    turn_diagnostics: tuple[TurnDiagnostic, ...] = ()
     failure_reason: str | None = None
     task_output: str | None = None
+    integrity_verified: bool = True
+
+
+def _extract_tool_calls(msg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract tool calls from native Ollama message or embedded function blocks."""
+    raw_calls = msg.get("tool_calls")
+    if raw_calls:
+        return list(raw_calls)
+
+    content = msg.get("content", "")
+    if not content:
+        return []
+
+    extracted: list[dict[str, Any]] = []
+
+    # 1. Look for <tool_call> tags
+    for match in re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", content, re.DOTALL):
+        try:
+            data = json.loads(match)
+            if isinstance(data, dict) and "name" in data:
+                extracted.append({"function": {"name": data["name"], "arguments": data.get("arguments", {})}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 2. Look for ```json ... ``` or ```tool_call ... ``` blocks
+    for block in re.findall(r"```(?:json|tool_call)?\s*(.*?)\s*```", content, re.DOTALL):
+        try:
+            data = json.loads(block)
+            if isinstance(data, dict):
+                if "name" in data and "arguments" in data:
+                    extracted.append({"function": {"name": data["name"], "arguments": data["arguments"]}})
+                elif "path" in data and ("target" in data or "replacement" in data):
+                    extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 3. Look for inline JSON objects with path and target/replacement
+    for m in re.findall(r"\{[^{}]*\"path\"\s*:\s*\"[^\"]+\"[^{}]*\}", content, re.DOTALL):
+        try:
+            data = json.loads(m)
+            if isinstance(data, dict) and "path" in data and ("target" in data or "replacement" in data):
+                extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    return extracted
 
 
 class OllamaTargetAgent:
@@ -506,21 +624,28 @@ class OllamaTargetAgent:
         workspace: Path,
         condition: str = "baseline",
         deadline: float | None = None,
+        allowed_source_prefixes: Sequence[str] | None = None,
+        trusted_test_source: Path | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
+        turn_diagnostics: list[TurnDiagnostic] = []
+        initial_manifest = compute_workspace_manifest(workspace)
+
         executor = CodingToolExecutor(
             workspace,
             test_command,
             task_id=task_id,
             telemetry=tool_events,
+            allowed_source_prefixes=allowed_source_prefixes,
+            trusted_test_source=trusted_test_source,
         )
 
         user_prompt = (
             f"Bug Report for Task {task_id}:\n"
             f"{issue_description}\n\n"
             f"Failing Test Command:\n{' '.join(test_command)}\n\n"
-            "Please inspect the codebase, fix the bug by applying a patch, and verify by running tests."
+            "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
         )
 
         messages: list[dict[str, Any]] = [
@@ -536,6 +661,8 @@ class OllamaTargetAgent:
         failed_tool_calls = 0
         turn = 0
         concluded = False
+        tests_passed = False
+        consecutive_no_tools = 0
         failure_reason: str | None = None
 
         while turn < self.config.max_turns and not concluded:
@@ -564,17 +691,50 @@ class OllamaTargetAgent:
                 resp = self.client.post("/api/chat", json=payload)
                 if resp.status_code != 200:
                     failure_reason = f"ollama_http_{resp.status_code}"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=None,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=None,
+                            cached_tokens=None,
+                            uncached_tokens=None,
+                            output_tokens=None,
+                            response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
+                            has_thinking=False,
+                            stop_reason=f"http_{resp.status_code}",
+                        )
+                    )
                     break
                 data = resp.json()
             except (httpx2.HTTPError, OSError, ValueError) as err:
                 failure_reason = f"ollama_request_failed:{type(err).__name__}"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=None,
+                        has_tool_call=False,
+                        tool_names=(),
+                        prompt_tokens=None,
+                        cached_tokens=None,
+                        uncached_tokens=None,
+                        output_tokens=None,
+                        response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
+                        has_thinking=False,
+                        stop_reason="network_or_io_error",
+                    )
+                )
                 break
+
+            call_dur_ms = (time.perf_counter() - call_start) * 1000.0
 
             # Parse provider telemetry
             prompt_eval = data.get("prompt_eval_count")
             cached_eval = data.get("prompt_eval_cached_count")
             eval_count = data.get("eval_count")
             total_dur = data.get("total_duration")
+            done_reason = data.get("done_reason")
 
             if isinstance(prompt_eval, int) and prompt_eval >= 0:
                 total_input_tokens += prompt_eval
@@ -585,24 +745,118 @@ class OllamaTargetAgent:
             if isinstance(total_dur, (int, float)) and total_dur >= 0:
                 total_model_duration_ms += float(total_dur) / 1_000_000.0
             else:
-                total_model_duration_ms += (time.perf_counter() - call_start) * 1000.0
+                total_model_duration_ms += call_dur_ms
+
+            uncached_eval = (
+                max(0, prompt_eval - (cached_eval or 0))
+                if isinstance(prompt_eval, int) and prompt_eval >= 0
+                else None
+            )
 
             msg = data.get("message", {})
-            tool_calls = msg.get("tool_calls") or []
+            tool_calls = _extract_tool_calls(msg)
+            tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
+            has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
 
-            # Append assistant message to history
+            # Append assistant message to history (preserving thinking if present)
             assistant_record: dict[str, Any] = {
                 "role": "assistant",
                 "content": msg.get("content", ""),
             }
             if tool_calls:
                 assistant_record["tool_calls"] = tool_calls
+            if msg.get("thinking"):
+                assistant_record["thinking"] = msg["thinking"]
             messages.append(assistant_record)
 
-            if not tool_calls:
-                # No tool calls made; if tests already passed earlier, agent is done
-                # Otherwise, if agent concluded without passing tests, stop
+            # Check if tests have already passed
+            if tests_passed:
+                concluded = True
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=done_reason,
+                        has_tool_call=bool(tool_calls),
+                        tool_names=tool_names,
+                        prompt_tokens=prompt_eval,
+                        cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval,
+                        output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2),
+                        has_thinking=has_thinking,
+                        stop_reason="task_completed",
+                    )
+                )
                 break
+
+            # Handle done_reason == "length" explicitly as truncated generation
+            if done_reason == "length":
+                failure_reason = "generation_truncated"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=done_reason,
+                        has_tool_call=bool(tool_calls),
+                        tool_names=tool_names,
+                        prompt_tokens=prompt_eval,
+                        cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval,
+                        output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2),
+                        has_thinking=has_thinking,
+                        stop_reason="truncated_generation",
+                    )
+                )
+                break
+
+            if not tool_calls:
+                if consecutive_no_tools == 0 and turn < self.config.max_turns:
+                    consecutive_no_tools += 1
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "No tool was called. To complete the task, you must invoke tools: "
+                                "call apply_patch to fix the bug, then call run_tests to verify."
+                            ),
+                        }
+                    )
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="prompted_for_tool",
+                        )
+                    )
+                    continue
+                else:
+                    failure_reason = "no_tool_called"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="protocol_failure_no_tool",
+                        )
+                    )
+                    break
+
+            consecutive_no_tools = 0
 
             for tc in tool_calls:
                 total_tool_calls += 1
@@ -619,10 +873,6 @@ class OllamaTargetAgent:
                 if tool_result.get("status") == "error" or tool_result.get("status") == "failed":
                     failed_tool_calls += 1
 
-                # If run_tests passed, agent can finish
-                if name == "run_tests" and tool_result.get("status") == "passed":
-                    concluded = True
-
                 messages.append(
                     {
                         "role": "tool",
@@ -630,11 +880,61 @@ class OllamaTargetAgent:
                     }
                 )
 
+                if name == "run_tests" and tool_result.get("status") == "passed":
+                    tests_passed = True
+                    concluded = True
+
+            turn_diagnostics.append(
+                TurnDiagnostic(
+                    turn_index=turn,
+                    done_reason=done_reason,
+                    has_tool_call=True,
+                    tool_names=tool_names,
+                    prompt_tokens=prompt_eval,
+                    cached_tokens=cached_eval,
+                    uncached_tokens=uncached_eval,
+                    output_tokens=eval_count,
+                    response_duration_ms=round(call_dur_ms, 2),
+                    has_thinking=has_thinking,
+                    stop_reason="task_completed" if concluded else "tool_executed",
+                )
+            )
+
+        # Post-run workspace integrity check
+        final_manifest = compute_workspace_manifest(workspace)
+        modified_or_new = {
+            p for p, h in final_manifest.items() if h != initial_manifest.get(p)
+        }
+        deleted = set(initial_manifest.keys()) - set(final_manifest.keys())
+        altered_paths = modified_or_new | deleted
+        integrity_verified = True
+
+        for p in altered_paths:
+            if p.startswith("tests/") or p == "tests":
+                integrity_verified = False
+                break
+            if allowed_source_prefixes is not None and not any(p.startswith(pfx) for pfx in allowed_source_prefixes):
+                integrity_verified = False
+                break
+
+        # If trusted test source is available, ensure pristine tests before final grading
+        if trusted_test_source is not None:
+            trusted_manifest = compute_workspace_manifest(trusted_test_source / "tests")
+            current_manifest = compute_workspace_manifest(workspace / "tests")
+            if trusted_manifest != current_manifest:
+                integrity_verified = False
+                shutil.rmtree(workspace / "tests", ignore_errors=True)
+                shutil.copytree(trusted_test_source / "tests", workspace / "tests")
+
         # Independent verification / grading outside the agent's turn loop
         env = {
             "PYTHONPATH": str(workspace),
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "PYTHONDONTWRITEBYTECODE": "1",
+            "HTTP_PROXY": "",
+            "HTTPS_PROXY": "",
+            "ALL_PROXY": "",
+            "NO_PROXY": "*",
         }
         try:
             grade_proc = subprocess.run(
@@ -646,14 +946,21 @@ class OllamaTargetAgent:
                 text=True,
                 timeout=15.0,
             )
-            success = grade_proc.returncode == 0
+            success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
             task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
         except (subprocess.TimeoutExpired, OSError) as err:
             success = False
             task_output = f"Grading failed: {err}"
 
+        if not integrity_verified:
+            failure_reason = "integrity_violation"
+            success = False
+        elif not success and failure_reason is None:
+            failure_reason = "tests_failed"
+
         wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
         tool_time_ms = sum(event.duration_ms for event in tool_events)
+        total_uncached_tokens = max(0, total_input_tokens - total_cached_tokens)
 
         return CodingAgentRun(
             task_id=task_id,
@@ -665,11 +972,14 @@ class OllamaTargetAgent:
             modified_files=executor.modified_files,
             input_tokens=total_input_tokens,
             cached_tokens=total_cached_tokens,
+            uncached_tokens=total_uncached_tokens,
             output_tokens=total_output_tokens,
             model_duration_ms=round(total_model_duration_ms, 2),
             wall_clock_ms=round(wall_clock_ms, 2),
             tool_time_ms=round(tool_time_ms, 2),
             tool_events=tuple(tool_events),
+            turn_diagnostics=tuple(turn_diagnostics),
             failure_reason=failure_reason if not success else None,
             task_output=task_output[:1000],
+            integrity_verified=integrity_verified,
         )

@@ -83,13 +83,9 @@ def prepare_benchmark_workspace(
         catalog_path.write_text(catalog_md, encoding="utf-8")
 
     elif condition == "tokenpilot":
-        # Arm C: Researcher-optimized navigation index
-        if tokenpilot_artifact_type == "navigation_map":
-            content_md = render_navigation_map_markdown(snapshot, match_policy="all")
-            file_path = target_workspace / "NAVIGATION.md"
-        else:
-            content_md = render_catalog_markdown(snapshot, ranking="keyword_overlap")
-            file_path = target_workspace / "CATALOG.md"
+        # Arm C: Researcher-optimized navigation index (term-postings navigation map)
+        content_md = render_navigation_map_markdown(snapshot, match_policy="all")
+        file_path = target_workspace / "NAVIGATION.md"
         file_path.write_text(content_md, encoding="utf-8")
     else:
         raise ValueError(f"Unknown condition: {condition}")
@@ -103,6 +99,7 @@ class ConditionSummary:
     success_rate: float
     total_input_tokens: int
     total_cached_tokens: int
+    total_uncached_tokens: int
     total_output_tokens: int
     total_tool_calls: int
     failed_tool_calls: int
@@ -111,6 +108,7 @@ class ConditionSummary:
     model_duration_seconds: float
     estimated_local_compute_usd: str
     external_api_billing_usd: str = "0.00"
+    telemetry_complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -119,6 +117,7 @@ class BenchmarkReport:
     tasks: tuple[str, ...]
     conditions: dict[str, ConditionSummary]
     runs: list[dict[str, Any]]
+    per_task_results: dict[str, dict[str, Any]]
     optimization_overhead: dict[str, Any]
     tokenpilot_delta_vs_baseline: dict[str, Any]
     tokenpilot_delta_vs_static: dict[str, Any]
@@ -129,6 +128,7 @@ class BenchmarkReport:
             "tasks": list(self.tasks),
             "conditions": {k: asdict(v) for k, v in self.conditions.items()},
             "runs": self.runs,
+            "per_task_results": self.per_task_results,
             "optimization_overhead": self.optimization_overhead,
             "tokenpilot_delta_vs_baseline": self.tokenpilot_delta_vs_baseline,
             "tokenpilot_delta_vs_static": self.tokenpilot_delta_vs_static,
@@ -157,10 +157,13 @@ class BenchmarkRunner:
         self,
         condition: str,
         *,
-        tokenpilot_artifact_type: str = "metadata_catalog",
+        tokenpilot_artifact_type: str = "navigation_map",
         deadline: float | None = None,
+        allowed_source_prefixes: Sequence[str] | None = ("rsa/",),
+        trusted_test_source: Path | None = None,
     ) -> list[CodingAgentRun]:
         runs: list[CodingAgentRun] = []
+        test_source = trusted_test_source or self.repo_source
         with OllamaTargetAgent(self.config, http_client=self.http_client) as agent:
             for task in self.tasks:
                 with tempfile.TemporaryDirectory(prefix=f"tp-bench-{condition}-{task.task_id}-") as td:
@@ -178,6 +181,8 @@ class BenchmarkRunner:
                         workspace=workspace,
                         condition=condition,
                         deadline=deadline,
+                        allowed_source_prefixes=allowed_source_prefixes,
+                        trusted_test_source=test_source,
                     )
                     runs.append(run_result)
         return runs
@@ -189,12 +194,15 @@ class BenchmarkRunner:
         repetitions: int = 1,
         optimization_overhead_tokens: int = 0,
         optimization_overhead_ms: float = 0.0,
+        optimization_measured: bool = False,
     ) -> BenchmarkReport:
         all_runs: list[CodingAgentRun] = []
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in conditions}
 
-        for _rep in range(repetitions):
-            for condition in conditions:
+        for rep in range(repetitions):
+            # Alternate condition order across repetitions to counter caching/ordering bias
+            order = list(conditions) if rep % 2 == 0 else list(reversed(conditions))
+            for condition in order:
                 arm_results = self.run_arm(condition)
                 condition_runs[condition].extend(arm_results)
                 all_runs.extend(arm_results)
@@ -205,6 +213,7 @@ class BenchmarkRunner:
             passed = sum(1 for r in runs if r.success)
             input_tokens = sum(r.input_tokens for r in runs)
             cached_tokens = sum(r.cached_tokens for r in runs)
+            uncached_tokens = max(0, input_tokens - cached_tokens)
             output_tokens = sum(r.output_tokens for r in runs)
             tool_calls = sum(r.tool_calls for r in runs)
             failed_tool_calls = sum(r.failed_tool_calls for r in runs)
@@ -212,6 +221,9 @@ class BenchmarkRunner:
             wall_sec = sum(r.wall_clock_ms for r in runs) / 1000.0
             model_sec = sum(r.model_duration_ms for r in runs) / 1000.0
             compute_usd = (Decimal(str(wall_sec)) / Decimal(3600)) * self.compute_rate
+            telemetry_complete = (
+                attempted > 0 and all(r.input_tokens >= 0 and r.output_tokens >= 0 for r in runs)
+            )
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -220,6 +232,7 @@ class BenchmarkRunner:
                 success_rate=passed / attempted if attempted else 0.0,
                 total_input_tokens=input_tokens,
                 total_cached_tokens=cached_tokens,
+                total_uncached_tokens=uncached_tokens,
                 total_output_tokens=output_tokens,
                 total_tool_calls=tool_calls,
                 failed_tool_calls=failed_tool_calls,
@@ -228,7 +241,32 @@ class BenchmarkRunner:
                 model_duration_seconds=round(model_sec, 2),
                 estimated_local_compute_usd=f"{compute_usd:.6f}",
                 external_api_billing_usd="0.00",
+                telemetry_complete=telemetry_complete,
             )
+
+        # Per-task breakdown across conditions
+        per_task: dict[str, dict[str, Any]] = {}
+        for task in self.tasks:
+            per_task[task.task_id] = {}
+            for cond in conditions:
+                t_runs = [r for r in condition_runs[cond] if r.task_id == task.task_id]
+                t_att = len(t_runs)
+                t_pass = sum(1 for r in t_runs if r.success)
+                t_in = sum(r.input_tokens for r in t_runs)
+                t_cache = sum(r.cached_tokens for r in t_runs)
+                t_uncached = sum(r.uncached_tokens for r in t_runs)
+                t_out = sum(r.output_tokens for r in t_runs)
+                t_tools = sum(r.tool_calls for r in t_runs)
+                per_task[task.task_id][cond] = {
+                    "attempts": t_att,
+                    "passed": t_pass,
+                    "success_rate": t_pass / t_att if t_att else 0.0,
+                    "input_tokens": t_in,
+                    "cached_tokens": t_cache,
+                    "uncached_tokens": t_uncached,
+                    "output_tokens": t_out,
+                    "tool_calls": t_tools,
+                }
 
         # Delta calculations
         base_summary = summaries.get("baseline")
@@ -246,13 +284,32 @@ class BenchmarkRunner:
                 if base_summary.total_input_tokens > 0
                 else 0.0
             )
+            success_diff = tp_summary.success_rate - base_summary.success_rate
+
+            savings_eligible = True
+            ineligible_reasons: list[str] = []
+            if base_summary.tasks_passed == 0 and tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in both baseline and TokenPilot arms")
+            elif tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in TokenPilot arm")
+            if success_diff < 0:
+                savings_eligible = False
+                ineligible_reasons.append("Quality regression: TokenPilot success rate is lower than baseline")
+            if not (base_summary.telemetry_complete and tp_summary.telemetry_complete):
+                savings_eligible = False
+                ineligible_reasons.append("Incomplete token telemetry")
+
             delta_vs_base = {
                 "input_tokens_diff": input_diff,
                 "input_tokens_pct_change": round(input_pct, 2),
                 "output_tokens_diff": output_diff,
                 "tool_calls_diff": tools_diff,
                 "turns_diff": turns_diff,
-                "success_rate_diff": round(tp_summary.success_rate - base_summary.success_rate, 4),
+                "success_rate_diff": round(success_diff, 4),
+                "savings_eligible": savings_eligible,
+                "savings_ineligible_reasons": ineligible_reasons,
             }
 
         delta_vs_static: dict[str, Any] = {}
@@ -266,23 +323,44 @@ class BenchmarkRunner:
                 if static_summary.total_input_tokens > 0
                 else 0.0
             )
+            success_diff = tp_summary.success_rate - static_summary.success_rate
+
+            savings_eligible = True
+            ineligible_reasons = []
+            if static_summary.tasks_passed == 0 and tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in both static and TokenPilot arms")
+            elif tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in TokenPilot arm")
+            if success_diff < 0:
+                savings_eligible = False
+                ineligible_reasons.append("Quality regression: TokenPilot success rate is lower than static arm")
+            if not (static_summary.telemetry_complete and tp_summary.telemetry_complete):
+                savings_eligible = False
+                ineligible_reasons.append("Incomplete token telemetry")
+
             delta_vs_static = {
                 "input_tokens_diff": input_diff,
                 "input_tokens_pct_change": round(input_pct, 2),
                 "output_tokens_diff": output_diff,
                 "tool_calls_diff": tools_diff,
                 "turns_diff": turns_diff,
-                "success_rate_diff": round(tp_summary.success_rate - static_summary.success_rate, 4),
+                "success_rate_diff": round(success_diff, 4),
+                "savings_eligible": savings_eligible,
+                "savings_ineligible_reasons": ineligible_reasons,
             }
 
         overhead_compute = (
             Decimal(str(optimization_overhead_ms / 1000.0)) / Decimal(3600)
         ) * self.compute_rate
 
+        is_measured = optimization_measured or (optimization_overhead_tokens > 0 or optimization_overhead_ms > 0)
         overhead_info = {
-            "researcher_and_screening_tokens": optimization_overhead_tokens,
-            "overhead_elapsed_ms": round(optimization_overhead_ms, 2),
-            "overhead_local_compute_usd": f"{overhead_compute:.6f}",
+            "optimization_measured": is_measured,
+            "researcher_and_screening_tokens": optimization_overhead_tokens if is_measured else None,
+            "overhead_elapsed_ms": round(optimization_overhead_ms, 2) if is_measured else None,
+            "overhead_local_compute_usd": f"{overhead_compute:.6f}" if is_measured else None,
             "external_api_billing_usd": "0.00",
         }
 
@@ -297,10 +375,13 @@ class BenchmarkRunner:
                 "modified_files": list(r.modified_files),
                 "input_tokens": r.input_tokens,
                 "cached_tokens": r.cached_tokens,
+                "uncached_tokens": r.uncached_tokens,
                 "output_tokens": r.output_tokens,
                 "model_duration_ms": r.model_duration_ms,
                 "wall_clock_ms": r.wall_clock_ms,
                 "failure_reason": r.failure_reason,
+                "integrity_verified": r.integrity_verified,
+                "turn_diagnostics": [asdict(d) for d in r.turn_diagnostics],
             }
             for r in all_runs
         ]
@@ -310,6 +391,7 @@ class BenchmarkRunner:
             tasks=tuple(t.task_id for t in self.tasks),
             conditions=summaries,
             runs=serialized_runs,
+            per_task_results=per_task,
             optimization_overhead=overhead_info,
             tokenpilot_delta_vs_baseline=delta_vs_base,
             tokenpilot_delta_vs_static=delta_vs_static,

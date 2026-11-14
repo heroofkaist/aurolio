@@ -21,6 +21,9 @@ class CodingTask:
     target_file: str
     test_command: tuple[str, ...]
     failing_test_name: str
+    initial_failure_reason: str = ""
+    reference_fix_description: str = ""
+    provenance: str = ""
 
 
 TASK_ASSERT_INT = CodingTask(
@@ -36,6 +39,14 @@ TASK_ASSERT_INT = CodingTask(
     target_file="rsa/core.py",
     test_command=("python3", "-m", "unittest", "tests/test_integers.py", "-k", "test_assert_int_rejects_bool"),
     failing_test_name="test_assert_int_rejects_bool",
+    initial_failure_reason=(
+        "assert_int(True, 'var') incorrectly passes because bool is a subclass of int in Python; "
+        "tests/test_integers.py expects TypeError but None is raised."
+    ),
+    reference_fix_description=(
+        "In rsa/core.py, check `if isinstance(var, bool): raise TypeError(...)` before checking `isinstance(var, int)`."
+    ),
+    provenance="python-rsa upstream bugfix / tests/test_integers.py:test_assert_int_rejects_bool",
 )
 
 TASK_BYTE_SIZE = CodingTask(
@@ -51,6 +62,14 @@ TASK_BYTE_SIZE = CodingTask(
     target_file="rsa/common.py",
     test_command=("python3", "-m", "unittest", "tests/test_common.py", "-k", "test_byte_size_rejects_negative"),
     failing_test_name="test_byte_size_rejects_negative",
+    initial_failure_reason=(
+        "byte_size(-1) does not validate sign and calculates an erroneous byte count; "
+        "tests/test_common.py expects ValueError."
+    ),
+    reference_fix_description=(
+        "In rsa/common.py, add `if number < 0: raise ValueError('Negative numbers cannot be used with byte_size')`."
+    ),
+    provenance="python-rsa upstream validation check / tests/test_common.py:test_byte_size_rejects_negative",
 )
 
 TASK_INT2BYTES = CodingTask(
@@ -66,6 +85,14 @@ TASK_INT2BYTES = CodingTask(
     target_file="rsa/transform.py",
     test_command=("python3", "-m", "unittest", "tests/test_transform.py", "-k", "test_raises_ValueError_when_negative_fill_size"),
     failing_test_name="test_raises_ValueError_when_negative_fill_size",
+    initial_failure_reason=(
+        "int2bytes(1, fill_size=-1) silently ignores negative fill_size; "
+        "tests/test_transform.py expects ValueError."
+    ),
+    reference_fix_description=(
+        "In rsa/transform.py, add `if fill_size is not None and fill_size < 0: raise ValueError(...)`."
+    ),
+    provenance="python-rsa upstream boundary check / tests/test_transform.py:test_raises_ValueError_when_negative_fill_size",
 )
 
 BENCHMARK_TASKS: tuple[CodingTask, ...] = (
