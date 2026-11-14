@@ -370,7 +370,14 @@ class ResearcherProviderTests(unittest.TestCase):
         class CaptureProvider:
             received = None
 
-            def generate(self, context, *, max_tokens, max_response_bytes):
+            def generate(
+                self,
+                context,
+                *,
+                max_tokens,
+                max_response_bytes,
+                deadline: float | None = None,
+            ):
                 self.received = context
                 return ProposalResponse(
                     raw_content='{"proposals":[]}',
@@ -387,6 +394,30 @@ class ResearcherProviderTests(unittest.TestCase):
         self.assertIsInstance(provider.received, str)
         self.assertNotIn(self.event.event_id, provider.received)
         self.assertIn("E0001", provider.received)
+
+    def test_provider_type_error_is_never_retried_or_called_twice(self):
+        call_count = 0
+
+        class RaisingProvider:
+            def generate(
+                self,
+                context,
+                *,
+                max_tokens,
+                max_response_bytes,
+                deadline: float | None = None,
+            ):
+                nonlocal call_count
+                call_count += 1
+                raise TypeError("Simulated internal provider type error")
+
+        provider = RaisingProvider()
+        researcher = LLMResearcher(provider, self.limits, mode="mock_llm")
+
+        with self.assertRaises(TypeError):
+            researcher.propose(self.request())
+
+        self.assertEqual(call_count, 1)
 
     def test_anthropic_adapter_normalizes_provider_usage_and_prices_with_guard(self):
         proposal_payload = {"proposals": [self.proposal()]}
