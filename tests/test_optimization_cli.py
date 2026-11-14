@@ -126,6 +126,40 @@ class OptimizationCliTests(unittest.TestCase):
         ):
             main(["researcher-smoke", "--confirm-paid"])
 
+    def test_researcher_smoke_ollama_dry_run(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            main(["researcher-smoke", "--provider", "ollama", "--model", "qwen3:4b", "--dry-run"])
+        dry_run = json.loads(stdout.getvalue())
+        self.assertEqual(dry_run["experiment"], "researcher-smoke")
+        self.assertEqual(dry_run["provider"], "ollama")
+        self.assertEqual(dry_run["model"], "qwen3:4b")
+        self.assertFalse(dry_run["paid_api_requests_executed"])
+
+    def test_researcher_smoke_ollama_requires_allow_local_inference(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as cm:
+            main(["researcher-smoke", "--provider", "ollama", "--model", "qwen3:4b"])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("local inference requires --allow-local-inference", stderr.getvalue())
+
+    def test_optimize_ollama_dry_run(self):
+        ollama_config = ROOT / "config" / "optimization" / "ollama-qwen3-4b.json"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            main(["optimize", "--config", str(ollama_config), "--dry-run"])
+        dry_run = json.loads(stdout.getvalue())
+        self.assertEqual(dry_run["researcher_mode"], "ollama")
+        self.assertFalse(dry_run["paid_api_requests_executed"])
+
+    def test_optimize_ollama_requires_allow_local_inference(self):
+        ollama_config = ROOT / "config" / "optimization" / "ollama-qwen3-4b.json"
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as cm:
+            main(["optimize", "--config", str(ollama_config)])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("local inference requires --allow-local-inference", stderr.getvalue())
+
 
 
 if __name__ == "__main__":

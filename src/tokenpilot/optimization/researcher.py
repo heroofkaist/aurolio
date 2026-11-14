@@ -295,8 +295,8 @@ class LLMResearcher:
         *,
         mode: str,
     ):
-        if mode not in {"mock_llm", "anthropic"}:
-            raise ValueError("LLMResearcher mode must be mock_llm or anthropic")
+        if mode not in {"mock_llm", "anthropic", "ollama"}:
+            raise ValueError("LLMResearcher mode must be mock_llm, anthropic, or ollama")
         self.provider = provider
         self.limits = limits
         self.mode = mode

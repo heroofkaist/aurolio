@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
 
     researcher_smoke_parser = commands.add_parser(
         "researcher-smoke",
-        help="Run one explicitly authorized Anthropic researcher proposal-generation smoke task",
+        help="Run one explicitly authorized researcher proposal-generation smoke task",
     )
     researcher_smoke_parser.add_argument(
         "--config",
@@ -75,8 +75,14 @@ def main(argv: list[str] | None = None) -> None:
         / "experiments"
         / "researcher-smoke.json",
     )
+    researcher_smoke_parser.add_argument("--provider", type=str, default=None)
+    researcher_smoke_parser.add_argument("--model", type=str, default=None)
+    researcher_smoke_parser.add_argument(
+        "--endpoint", type=str, default="http://127.0.0.1:11434"
+    )
     researcher_smoke_parser.add_argument("--dry-run", action="store_true")
     researcher_smoke_parser.add_argument("--confirm-paid", action="store_true")
+    researcher_smoke_parser.add_argument("--allow-local-inference", action="store_true")
     researcher_smoke_parser.add_argument(
         "--output",
         type=Path,
@@ -95,6 +101,7 @@ def main(argv: list[str] | None = None) -> None:
         / "offline.json",
     )
     optimize_parser.add_argument("--dry-run", action="store_true")
+    optimize_parser.add_argument("--allow-local-inference", action="store_true")
     optimize_parser.add_argument(
         "--output", type=Path, default=Path(".tokenpilot") / "runs" / "optimization.json"
     )
@@ -163,7 +170,17 @@ def main(argv: list[str] | None = None) -> None:
                 )
             )
             return
-        report = run_optimization(optimization_config)
+        if (
+            optimization_config.researcher_mode == "ollama"
+            and not args.allow_local_inference
+        ):
+            parser.error(
+                "local inference requires --allow-local-inference; use --dry-run for an offline preview"
+            )
+        report = run_optimization(
+            optimization_config,
+            allow_local_inference=args.allow_local_inference,
+        )
         output = args.output.resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -172,8 +189,40 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.command == "researcher-smoke":
-        smoke_config = load_researcher_smoke_config(config_path, project_root=project_root)
+        smoke_config = load_researcher_smoke_config(
+            config_path,
+            project_root=project_root,
+            provider=args.provider,
+            model=args.model,
+            endpoint=args.endpoint,
+        )
         if args.dry_run:
+            pricing_data = (
+                {
+                    "provider": smoke_config.price_card.provider,
+                    "model": smoke_config.price_card.model,
+                    "service_variant": smoke_config.price_card.service_variant,
+                    "effective_date": smoke_config.price_card.effective_date,
+                    "source_url": smoke_config.price_card.source_url,
+                    "rates_usd_per_million": {
+                        "uncached_input": str(
+                            smoke_config.price_card.uncached_input_usd_per_million
+                        ),
+                        "cache_write_5m": str(
+                            smoke_config.price_card.cache_write_5m_usd_per_million
+                        ),
+                        "cache_write_1h": str(
+                            smoke_config.price_card.cache_write_1h_usd_per_million
+                        ),
+                        "cache_read": str(
+                            smoke_config.price_card.cache_read_usd_per_million
+                        ),
+                        "output": str(smoke_config.price_card.output_usd_per_million),
+                    },
+                }
+                if smoke_config.price_card is not None
+                else None
+            )
             print(
                 json.dumps(
                     {
@@ -183,28 +232,7 @@ def main(argv: list[str] | None = None) -> None:
                         "provider": smoke_config.provider,
                         "model": smoke_config.model,
                         "training_task_ids": list(smoke_config.training_task_ids),
-                        "pricing": {
-                            "provider": smoke_config.price_card.provider,
-                            "model": smoke_config.price_card.model,
-                            "service_variant": smoke_config.price_card.service_variant,
-                            "effective_date": smoke_config.price_card.effective_date,
-                            "source_url": smoke_config.price_card.source_url,
-                            "rates_usd_per_million": {
-                                "uncached_input": str(
-                                    smoke_config.price_card.uncached_input_usd_per_million
-                                ),
-                                "cache_write_5m": str(
-                                    smoke_config.price_card.cache_write_5m_usd_per_million
-                                ),
-                                "cache_write_1h": str(
-                                    smoke_config.price_card.cache_write_1h_usd_per_million
-                                ),
-                                "cache_read": str(
-                                    smoke_config.price_card.cache_read_usd_per_million
-                                ),
-                                "output": str(smoke_config.price_card.output_usd_per_million),
-                            },
-                        },
+                        "pricing": pricing_data,
                         "researcher_limits": {
                             "max_proposals_per_response": (
                                 smoke_config.max_proposals_per_response
@@ -234,11 +262,19 @@ def main(argv: list[str] | None = None) -> None:
                 )
             )
             return
-        if not args.confirm_paid:
+        if smoke_config.provider == "anthropic" and not args.confirm_paid:
             parser.error(
                 "live experiments require --confirm-paid; use --dry-run for an offline preview"
             )
-        report = run_researcher_smoke(smoke_config, confirm_paid=True)
+        elif smoke_config.provider == "ollama" and not args.allow_local_inference:
+            parser.error(
+                "local inference requires --allow-local-inference; use --dry-run for an offline preview"
+            )
+        report = run_researcher_smoke(
+            smoke_config,
+            confirm_paid=args.confirm_paid,
+            allow_local_inference=args.allow_local_inference,
+        )
         output = args.output.resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
