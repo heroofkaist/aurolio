@@ -142,6 +142,11 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Task ID for holdout split (default: rsa-int2bytes-fill-size)",
     )
+    benchmark_parser.add_argument(
+        "--require-sealed-holdout",
+        action="store_true",
+        help="Enforce strict holdout isolation; fail if splits overlap or holdout is not sealed",
+    )
     benchmark_parser.add_argument("--max-turns", type=int, default=8)
     benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
@@ -215,6 +220,7 @@ def main(argv: list[str] | None = None) -> None:
         report = runner.run_comparison(
             conditions=conditions_to_run,
             repetitions=args.repetitions,
+            require_sealed_holdout=args.require_sealed_holdout,
         )
         output = args.output.resolve()
         output.parent.mkdir(parents=True, exist_ok=True)

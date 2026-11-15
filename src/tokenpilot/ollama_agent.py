@@ -516,8 +516,8 @@ class CodingAgentRun:
     failed_tool_calls: int
     modified_files: tuple[str, ...]
     input_tokens: int
-    cached_tokens: int
-    uncached_tokens: int
+    cached_tokens: int | None
+    uncached_tokens: int | None
     output_tokens: int
     model_duration_ms: float
     wall_clock_ms: float
@@ -528,6 +528,7 @@ class CodingAgentRun:
     task_output: str | None = None
     integrity_verified: bool = True
     telemetry_complete: bool = True
+    cache_telemetry_complete: bool = True
     accessed_navigation_artifact: bool = False
     navigation_artifact_access_count: int = 0
     navigation_artifact_paths: tuple[str, ...] = ()
@@ -740,6 +741,7 @@ class OllamaTargetAgent:
         failure_reason: str | None = None
         last_read_path: str | None = None
         telemetry_complete = True
+        cache_telemetry_complete = True
         accessed_navigation_artifact = False
         navigation_artifact_access_count = 0
         navigation_artifact_paths: set[str] = set()
@@ -827,6 +829,8 @@ class OllamaTargetAgent:
 
             if isinstance(cached_eval, int) and cached_eval >= 0:
                 total_cached_tokens += cached_eval
+            else:
+                cache_telemetry_complete = False
 
             if isinstance(total_dur, (int, float)) and total_dur >= 0:
                 total_model_duration_ms += float(total_dur) / 1_000_000.0
@@ -834,8 +838,13 @@ class OllamaTargetAgent:
                 total_model_duration_ms += call_dur_ms
 
             uncached_eval = (
-                max(0, prompt_eval - (cached_eval or 0))
-                if isinstance(prompt_eval, int) and prompt_eval >= 0
+                max(0, prompt_eval - cached_eval)
+                if (
+                    isinstance(prompt_eval, int)
+                    and prompt_eval >= 0
+                    and isinstance(cached_eval, int)
+                    and cached_eval >= 0
+                )
                 else None
             )
 
@@ -1058,7 +1067,18 @@ class OllamaTargetAgent:
 
         wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
         tool_time_ms = sum(event.duration_ms for event in tool_events)
-        total_uncached_tokens = max(0, total_input_tokens - total_cached_tokens)
+
+        if turn == 0:
+            telemetry_complete = False
+            cache_telemetry_complete = False
+            final_cached_tokens: int | None = None
+            final_uncached_tokens: int | None = None
+        elif cache_telemetry_complete and telemetry_complete:
+            final_cached_tokens = total_cached_tokens
+            final_uncached_tokens = max(0, total_input_tokens - total_cached_tokens)
+        else:
+            final_cached_tokens = None
+            final_uncached_tokens = None
 
         return CodingAgentRun(
             task_id=task_id,
@@ -1069,8 +1089,8 @@ class OllamaTargetAgent:
             failed_tool_calls=failed_tool_calls,
             modified_files=executor.modified_files,
             input_tokens=total_input_tokens,
-            cached_tokens=total_cached_tokens,
-            uncached_tokens=total_uncached_tokens,
+            cached_tokens=final_cached_tokens,
+            uncached_tokens=final_uncached_tokens,
             output_tokens=total_output_tokens,
             model_duration_ms=round(total_model_duration_ms, 2),
             wall_clock_ms=round(wall_clock_ms, 2),
@@ -1081,6 +1101,7 @@ class OllamaTargetAgent:
             task_output=task_output[:1000],
             integrity_verified=integrity_verified,
             telemetry_complete=telemetry_complete,
+            cache_telemetry_complete=cache_telemetry_complete,
             accessed_navigation_artifact=accessed_navigation_artifact,
             navigation_artifact_access_count=navigation_artifact_access_count,
             navigation_artifact_paths=tuple(sorted(navigation_artifact_paths)),

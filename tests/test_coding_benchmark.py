@@ -27,7 +27,7 @@ from tokenpilot.benchmark.tasks import (
     CodingTask,
     get_task_by_id,
 )
-from tokenpilot.ollama_agent import CodingAgentRun, OllamaAgentConfig
+from tokenpilot.ollama_agent import CodingAgentRun, OllamaAgentConfig, OllamaTargetAgent
 from tokenpilot.optimization.candidates import Candidate, candidate_identity, make_candidate
 from tokenpilot.optimization.workspace import WorkspaceSnapshot
 
@@ -423,9 +423,10 @@ class BenchmarkRunnerTests(unittest.TestCase):
             validation_tasks=[TASK_BYTE_SIZE],
             holdout_tasks=[TASK_INT2BYTES],
         )
-        is_sealed, reason = runner_clean._verify_holdout_isolation()
+        is_sealed, reason, mode = runner_clean._verify_holdout_isolation()
         self.assertTrue(is_sealed)
         self.assertIsNone(reason)
+        self.assertEqual(mode, "independent_benchmark")
 
         # 2. Contaminated splits: unsealed
         runner_contaminated = BenchmarkRunner(
@@ -434,10 +435,11 @@ class BenchmarkRunnerTests(unittest.TestCase):
             validation_tasks=[TASK_BYTE_SIZE],
             holdout_tasks=[TASK_ASSERT_INT],
         )
-        is_sealed, reason = runner_contaminated._verify_holdout_isolation()
+        is_sealed, reason, mode = runner_contaminated._verify_holdout_isolation()
         self.assertFalse(is_sealed)
         self.assertIsNotNone(reason)
         self.assertIn("split_contamination", reason)
+        self.assertEqual(mode, "smoke_only")
 
     def test_runner_selects_static_when_static_outperforms(self) -> None:
         dummy_task = CodingTask(
@@ -563,7 +565,8 @@ class BenchmarkRunnerTests(unittest.TestCase):
         # optimizer selects static baseline
         self.assertEqual(report.selected_decision, "static")
         self.assertIn("chose static baseline", report.selection_rationale)
-        self.assertIn("static_navigation_map", report.conditions)
+        self.assertIn("static_catalog", report.conditions)
+        self.assertNotIn("static_navigation_map", report.conditions)
         self.assertNotIn("tokenpilot", report.conditions)
         self.assertIsNone(report.selected_candidate)
         client.close()
@@ -653,6 +656,232 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertTrue(run.accessed_navigation_artifact)
         self.assertEqual(run.navigation_artifact_access_count, 1)
         self.assertEqual(run.navigation_artifact_paths, ("CATALOG.md",))
+        client.close()
+
+
+    def test_sealed_holdout_refuses_overlapping_splits_and_single_task(self) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 10,
+                        "eval_count": 5,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+
+        # 1. Overlapping splits with require_sealed_holdout=True must raise ValueError
+        runner_overlap = BenchmarkRunner(
+            config,
+            http_client=client,
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_BYTE_SIZE],
+            holdout_tasks=[TASK_ASSERT_INT],
+        )
+        with self.assertRaises(ValueError) as ctx:
+            runner_overlap.run_comparison(require_sealed_holdout=True)
+        self.assertIn("Cannot execute sealed holdout", str(ctx.exception))
+        self.assertIn("split_contamination", str(ctx.exception))
+
+        # 2. Single-task run with require_sealed_holdout=True must raise ValueError
+        runner_single = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=[TASK_ASSERT_INT],
+        )
+        with self.assertRaises(ValueError) as ctx2:
+            runner_single.run_comparison(require_sealed_holdout=True)
+        self.assertIn("Cannot execute sealed holdout", str(ctx2.exception))
+        self.assertIn("single_task_run", str(ctx2.exception))
+        client.close()
+
+    def test_smoke_only_mode_and_ineligibility_on_overlapping_splits(self) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 10,
+                        "prompt_eval_cached_count": 0,
+                        "eval_count": 5,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=[TASK_ASSERT_INT],
+        )
+
+        report = runner.run_comparison(
+            conditions=("baseline", "no_change"),
+            repetitions=1,
+            optimization_measured=True,
+            optimization_overhead_tokens=10,
+        )
+
+        self.assertEqual(report.benchmark_mode, "smoke_only")
+        self.assertFalse(report.splits["holdout_sealed"])
+        self.assertEqual(report.splits["benchmark_mode"], "smoke_only")
+        self.assertFalse(report.comparison_eligible)
+        self.assertFalse(report.tokenpilot_delta_vs_baseline["savings_eligible"])
+        self.assertIn(
+            "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings",
+            report.tokenpilot_delta_vs_baseline["savings_ineligible_reasons"],
+        )
+        client.close()
+
+    def test_static_selection_materializes_catalog_md(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            meta = prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, ws, "static_catalog")
+            self.assertIsNotNone(meta)
+            self.assertEqual(meta["file_name"], "CATALOG.md")
+            self.assertEqual(meta["artifact_type"], "metadata_catalog")
+            self.assertEqual(meta["source"], "selected_static_catalog")
+            self.assertTrue((ws / "CATALOG.md").is_file())
+            self.assertFalse((ws / "NAVIGATION.md").is_file())
+
+    def test_cache_telemetry_missing_vs_known_zero(self) -> None:
+        # 1. Missing cache counter: cache_telemetry_complete is False, cached_tokens is None, total tokens preserved
+        client_missing = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 50,
+                        # prompt_eval_cached_count missing / None
+                        "eval_count": 15,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        with (
+            OllamaTargetAgent(config, http_client=client_missing) as agent,
+            tempfile.TemporaryDirectory() as td,
+        ):
+            ws = Path(td)
+            prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, ws, "baseline")
+            run = agent.run_task(
+                task_id=TASK_ASSERT_INT.task_id,
+                issue_description=TASK_ASSERT_INT.description,
+                test_command=TASK_ASSERT_INT.test_command,
+                workspace=ws,
+                condition="baseline",
+            )
+            self.assertTrue(run.telemetry_complete)
+            self.assertFalse(run.cache_telemetry_complete)
+            self.assertEqual(run.input_tokens, 50)
+            self.assertEqual(run.output_tokens, 15)
+            self.assertIsNone(run.cached_tokens)
+            self.assertIsNone(run.uncached_tokens)
+        client_missing.close()
+
+        # 2. Known zero cache counter: cache_telemetry_complete is True, cached_tokens is 0
+        client_zero = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 50,
+                        "prompt_eval_cached_count": 0,
+                        "eval_count": 15,
+                    },
+                )
+            )
+        )
+        with (
+            OllamaTargetAgent(config, http_client=client_zero) as agent,
+            tempfile.TemporaryDirectory() as td,
+        ):
+            ws = Path(td)
+            prepare_benchmark_workspace(DEFAULT_REPO_SOURCE, ws, "baseline")
+            run_zero = agent.run_task(
+                task_id=TASK_ASSERT_INT.task_id,
+                issue_description=TASK_ASSERT_INT.description,
+                test_command=TASK_ASSERT_INT.test_command,
+                workspace=ws,
+                condition="baseline",
+            )
+            self.assertTrue(run_zero.telemetry_complete)
+            self.assertTrue(run_zero.cache_telemetry_complete)
+            self.assertEqual(run_zero.input_tokens, 50)
+            self.assertEqual(run_zero.output_tokens, 15)
+            self.assertEqual(run_zero.cached_tokens, 0)
+            self.assertEqual(run_zero.uncached_tokens, 50)
+        client_zero.close()
+
+    def test_economic_accounting_and_proxy_separation(self) -> None:
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 80,
+                        "prompt_eval_cached_count": 20,
+                        "eval_count": 10,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_BYTE_SIZE],
+            holdout_tasks=[TASK_INT2BYTES],
+        )
+
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+            optimization_overhead_tokens=100,
+            optimization_overhead_ms=5000.0,
+            optimization_measured=True,
+        )
+
+        delta = report.tokenpilot_delta_vs_baseline
+        # Check separated token categories
+        self.assertIn("gross_input_token_savings", delta)
+        self.assertIn("gross_output_token_savings", delta)
+        self.assertIn("gross_total_token_savings", delta)
+        self.assertIn("net_input_token_savings", delta)
+        self.assertIn("net_total_token_savings", delta)
+        self.assertIn("tasks_attempted_diff", delta)
+        self.assertIn("tasks_passed_diff", delta)
+
+        # Check separated economic compute and overhead costs (USD)
+        self.assertIn("base_compute_usd", delta)
+        self.assertIn("treatment_compute_usd", delta)
+        self.assertIn("overhead_compute_usd", delta)
+        self.assertIn("gross_economic_savings_usd", delta)
+        self.assertIn("net_economic_savings_usd", delta)
+        self.assertIn("cache_telemetry_complete", delta)
+        self.assertIn("cache_dependent_cost_complete", delta)
+        self.assertTrue(delta["cache_telemetry_complete"])
+        self.assertIn("Token reduction is a physical proxy", delta["economic_cost_accounting"])
         client.close()
 
 
