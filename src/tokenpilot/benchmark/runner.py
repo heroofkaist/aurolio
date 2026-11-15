@@ -14,6 +14,7 @@ import httpx2
 
 from ..ollama_agent import CodingAgentRun, OllamaAgentConfig, OllamaTargetAgent
 from ..optimization.candidates import Candidate, candidate_identity
+from ..optimization.gate import OptimizationBudgetPolicy, OptimizationGate
 from ..optimization.navigation import build_metadata_catalog, build_navigation_map
 from ..optimization.ollama_provider import OllamaProposalProvider
 from ..optimization.researcher import (
@@ -277,6 +278,7 @@ class BenchmarkReport:
     benchmark_mode: str = "independent_benchmark"
     materialized_artifacts: dict[str, Any] = field(default_factory=dict)
     runtime_configuration: dict[str, Any] = field(default_factory=dict)
+    gate_decision: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -298,6 +300,7 @@ class BenchmarkReport:
             "comparison_eligible": self.comparison_eligible,
             "materialized_artifacts": self.materialized_artifacts,
             "runtime_configuration": self.runtime_configuration,
+            "gate_decision": self.gate_decision,
         }
 
     @classmethod
@@ -325,6 +328,7 @@ class BenchmarkReport:
             benchmark_mode=data.get("benchmark_mode", "independent_benchmark"),
             materialized_artifacts=data.get("materialized_artifacts", {}),
             runtime_configuration=data.get("runtime_configuration", {}),
+            gate_decision=data.get("gate_decision"),
         )
 
 
@@ -342,11 +346,21 @@ class BenchmarkRunner:
         validation_tasks: Sequence[CodingTask] | None = None,
         holdout_tasks: Sequence[CodingTask] | None = None,
         local_compute_rate_usd_per_hour: Decimal = LOCAL_COMPUTE_USD_PER_HOUR,
+        optimization_gate: OptimizationGate | None = None,
+        gate_policy: OptimizationBudgetPolicy | None = None,
+        target_reuse_n: int = 100,
+        use_adaptive_gate: bool = False,
     ):
         self.config = config
         self.repo_source = repo_source
         self.http_client = http_client
         self.compute_rate = local_compute_rate_usd_per_hour
+        self.target_reuse_n = target_reuse_n
+        self.use_adaptive_gate = use_adaptive_gate
+        self.gate_policy = gate_policy or OptimizationBudgetPolicy(
+            local_compute_usd_per_hour=self.compute_rate
+        )
+        self.gate = optimization_gate or OptimizationGate(policy=self.gate_policy)
 
         # Resolve explicit splits
         if train_tasks is not None or validation_tasks is not None or holdout_tasks is not None:
@@ -498,6 +512,7 @@ class BenchmarkRunner:
         *,
         trace_events: Sequence[ToolEvent] | None = None,
         deadline: float | None = None,
+        budget_policy: OptimizationBudgetPolicy | None = None,
     ) -> tuple[Candidate | None, str, str, dict[str, Any], dict[str, Any]]:
         """Collect training traces, generate researcher proposals, and evaluate competing strategies.
 
@@ -505,6 +520,8 @@ class BenchmarkRunner:
         Returns:
             (selected_candidate, decision, selection_rationale, validation_evaluations, overhead_info)
         """
+        policy = budget_policy or self.gate_policy
+
         # Step 1: Collect research baseline training traces if not provided
         train_trace_tokens = 0
         train_trace_ms = 0.0
@@ -546,13 +563,13 @@ class BenchmarkRunner:
 
         limits = ResearcherLimits(
             max_proposals_per_response=2,
-            max_calls_per_optimization=2,
+            max_calls_per_optimization=policy.max_researcher_calls,
             max_context_bytes=64000,
             max_response_bytes=64000,
             max_input_tokens=8192,
             max_output_tokens=2048,
             max_reserved_exposure_usd=Decimal("0.50"),
-            max_duration_seconds=120.0,
+            max_duration_seconds=policy.max_compute_time_seconds,
         )
 
         if self.http_client is not None:
@@ -571,8 +588,8 @@ class BenchmarkRunner:
             events=tuple(events),
             diagnoses=diagnoses,
             previous_outcomes=(),
-            remaining_candidates=2,
-            remaining_evaluations=4,
+            remaining_candidates=policy.max_candidate_evaluations,
+            remaining_evaluations=policy.max_candidate_evaluations,
             expected_reuse_runs=len(self.holdout_tasks or self.tasks),
             deadline=deadline,
         )
@@ -642,7 +659,23 @@ class BenchmarkRunner:
 
         # Competing Strategies 3..N: Proposed LLM Candidates
         evaluated_candidates: list[tuple[Candidate, dict[str, Any]]] = []
-        for cand in proposed_candidates:
+        rejected_candidates: list[dict[str, str]] = []
+        max_evals = policy.max_candidate_evaluations
+
+        for eval_idx, cand in enumerate(proposed_candidates):
+            if eval_idx >= max_evals:
+                rejected_candidates.append({
+                    "candidate_id": cand.candidate_id,
+                    "reason": f"candidate evaluation budget cap reached ({max_evals} evaluations max)",
+                })
+                continue
+            if (train_trace_tokens + researcher_tokens + val_eval_tokens) >= policy.max_research_tokens:
+                rejected_candidates.append({
+                    "candidate_id": cand.candidate_id,
+                    "reason": f"research token budget cap reached ({policy.max_research_tokens} tokens max)",
+                })
+                continue
+
             cand_runs = self.run_arm("tokenpilot", tasks=val_tasks, selected_candidate=cand, deadline=deadline)
             c_passed = sum(1 for r in cand_runs if r.success)
             c_rate = c_passed / len(cand_runs) if cand_runs else 0.0
@@ -673,11 +706,36 @@ class BenchmarkRunner:
         selected_candidate: Candidate | None = None
         decision: str = "no_change"
         rationale: str = ""
-        rejected_candidates: list[dict[str, str]] = []
 
         # Find eligible candidates that meet quality criteria
         beneficial_candidates: list[tuple[Candidate, dict[str, Any]]] = []
         for cand, c_sum in evaluated_candidates:
+            # Quality condition: success rate >= baseline and > 0
+            quality_met = c_sum["success_rate"] >= base_rate and c_sum["tasks_passed"] > 0
+            # Benefit condition: strictly fewer total tokens and input tokens than baseline, and at least as good as static
+            token_benefit = (
+                c_sum["input_tokens"] < base_input_tokens
+                and c_sum["total_tokens"] < base_total_tokens
+                and c_sum["total_tokens"] <= static_total_tokens
+            )
+            if quality_met and token_benefit:
+                beneficial_candidates.append((cand, c_sum))
+            else:
+                reasons: list[str] = []
+                if not quality_met:
+                    reasons.append(f"quality regression or failure ({c_sum['success_rate']} vs baseline {base_rate})")
+                if c_sum["input_tokens"] >= base_input_tokens or c_sum["total_tokens"] >= base_total_tokens:
+                    reasons.append(
+                        f"no token reduction over baseline (total: {c_sum['total_tokens']} vs {base_total_tokens}, input: {c_sum['input_tokens']} vs {base_input_tokens})"
+                    )
+                if c_sum["total_tokens"] > static_total_tokens:
+                    reasons.append(
+                        f"outperformed by static index (total: {c_sum['total_tokens']} vs static {static_total_tokens})"
+                    )
+                rejected_candidates.append({
+                    "candidate_id": cand.candidate_id,
+                    "reason": "; ".join(reasons) or "insufficient benefit",
+                })
             # Quality condition: success rate >= baseline and > 0
             quality_met = c_sum["success_rate"] >= base_rate and c_sum["tasks_passed"] > 0
             # Benefit condition: strictly fewer total tokens and input tokens than baseline, and at least as good as static
@@ -804,6 +862,8 @@ class BenchmarkRunner:
         optimization_overhead_ms: float = 0.0,
         optimization_measured: bool = False,
         require_sealed_holdout: bool = False,
+        use_adaptive_gate: bool | None = None,
+        target_reuse_n: int | None = None,
     ) -> BenchmarkReport:
         effective_conditions = list(conditions)
         active_candidate = selected_candidate
@@ -811,6 +871,7 @@ class BenchmarkRunner:
         validation_records: dict[str, Any] = {}
         selected_decision: str = "candidate" if active_candidate is not None else "no_change"
         selection_rationale: str = ""
+        gate_decision_record: dict[str, Any] | None = None
 
         # Holdout isolation check
         is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
@@ -829,22 +890,115 @@ class BenchmarkRunner:
         }
 
         wants_tokenpilot = "tokenpilot" in effective_conditions
+        effective_use_gate = self.use_adaptive_gate if use_adaptive_gate is None else use_adaptive_gate
+
         if wants_tokenpilot and active_candidate is None:
-            active_candidate, selected_decision, selection_rationale, validation_records, overhead_info = (
-                self.run_researcher()
-            )
-            if selected_decision == "candidate" and active_candidate is not None:
-                effective_conditions = [c for c in effective_conditions]
-            elif selected_decision == "static":
-                effective_conditions = [
-                    "static_catalog" if c == "tokenpilot" else c
-                    for c in effective_conditions
-                ]
-            else:
-                effective_conditions = [
-                    "no_change" if c == "tokenpilot" else c
-                    for c in effective_conditions
-                ]
+            if effective_use_gate:
+                gate_task = self.train_tasks[0] if self.train_tasks else (self.tasks[0] if self.tasks else None)
+                if gate_task is not None:
+                    reuse_n = target_reuse_n or self.target_reuse_n
+                    gate_dec = self.gate.decide(
+                        task=gate_task,
+                        repo_root=getattr(gate_task, "repo_source", None) or self.repo_source,
+                        training_runs=None,
+                        is_holdout=False,
+                        target_reuse_n=reuse_n,
+                    )
+                    gate_decision_record = gate_dec.to_dict()
+
+                    if gate_dec.decision == "no_change":
+                        active_candidate = None
+                        selected_decision = "no_change"
+                        selection_rationale = (
+                            f"{gate_dec.rationale} (optimizer chose NO CHANGE)."
+                            if "optimizer chose NO CHANGE" not in gate_dec.rationale
+                            else gate_dec.rationale
+                        )
+                        effective_conditions = [
+                            "no_change" if c == "tokenpilot" else c
+                            for c in effective_conditions
+                        ]
+                        overhead_info = {
+                            "optimization_measured": True,
+                            "researcher_and_screening_tokens": 0,
+                            "overhead_elapsed_ms": gate_dec.evaluation_overhead_ms,
+                            "overhead_local_compute_usd": "0.000000",
+                            "gate": gate_decision_record,
+                            "research_trace_collection": {"tokens": 0, "elapsed_ms": 0.0, "compute_usd": "0.000000"},
+                            "researcher_inference": {
+                                "calls": 0,
+                                "tokens": 0,
+                                "elapsed_ms": 0.0,
+                                "compute_usd": "0.000000",
+                                "external_api_billing_usd": "0.00",
+                            },
+                            "validation_evaluations": {
+                                "evaluations_count": 0,
+                                "tokens": 0,
+                                "compute_usd": "0.000000",
+                                "rejected_candidates": [],
+                            },
+                            "total_overhead_tokens": 0,
+                            "total_overhead_elapsed_ms": gate_dec.evaluation_overhead_ms,
+                            "total_overhead_compute_usd": "0.000000",
+                            "candidate_selected": None,
+                        }
+                    elif gate_dec.decision == "static":
+                        active_candidate = None
+                        selected_decision = "static"
+                        selection_rationale = (
+                            f"{gate_dec.rationale} (chose static baseline)."
+                            if "chose static baseline" not in gate_dec.rationale
+                            else gate_dec.rationale
+                        )
+                        effective_conditions = [
+                            "static_catalog" if c == "tokenpilot" else c
+                            for c in effective_conditions
+                        ]
+                        overhead_info = {
+                            "optimization_measured": True,
+                            "researcher_and_screening_tokens": 0,
+                            "overhead_elapsed_ms": gate_dec.evaluation_overhead_ms,
+                            "overhead_local_compute_usd": "0.000000",
+                            "gate": gate_decision_record,
+                            "research_trace_collection": {"tokens": 0, "elapsed_ms": 0.0, "compute_usd": "0.000000"},
+                            "researcher_inference": {
+                                "calls": 0,
+                                "tokens": 0,
+                                "elapsed_ms": 0.0,
+                                "compute_usd": "0.000000",
+                                "external_api_billing_usd": "0.00",
+                            },
+                            "validation_evaluations": {
+                                "evaluations_count": 0,
+                                "tokens": 0,
+                                "compute_usd": "0.000000",
+                                "rejected_candidates": [],
+                            },
+                            "total_overhead_tokens": 0,
+                            "total_overhead_elapsed_ms": gate_dec.evaluation_overhead_ms,
+                            "total_overhead_compute_usd": "0.000000",
+                            "candidate_selected": None,
+                        }
+
+            if not overhead_info:
+                active_candidate, selected_decision, selection_rationale, validation_records, overhead_info = (
+                    self.run_researcher()
+                )
+                if gate_decision_record is not None:
+                    overhead_info["gate"] = gate_decision_record
+                if selected_decision == "candidate" and active_candidate is not None:
+                    effective_conditions = [c for c in effective_conditions]
+                elif selected_decision == "static":
+                    effective_conditions = [
+                        "static_catalog" if c == "tokenpilot" else c
+                        for c in effective_conditions
+                    ]
+                else:
+                    effective_conditions = [
+                        "no_change" if c == "tokenpilot" else c
+                        for c in effective_conditions
+                    ]
 
         if not overhead_info:
             is_measured = optimization_measured or (
@@ -1215,6 +1369,10 @@ class BenchmarkRunner:
                 "gross_input_token_savings": gross_input_token_savings,
                 "gross_output_token_savings": gross_output_token_savings,
                 "gross_total_token_savings": gross_total_token_savings,
+                "gross_token_savings": gross_input_token_savings,
+                "net_input_token_savings": gross_input_token_savings - total_overhead,
+                "net_total_token_savings": gross_total_token_savings - total_overhead,
+                "net_token_savings": gross_input_token_savings - total_overhead,
                 "base_compute_usd": f"{static_compute_usd:.6f}",
                 "treatment_compute_usd": f"{tp_compute_usd:.6f}",
                 "overhead_compute_usd": f"{overhead_compute_usd:.6f}",
@@ -1288,4 +1446,5 @@ class BenchmarkRunner:
             benchmark_mode=benchmark_mode,
             materialized_artifacts=dict(self.materialized_artifacts),
             runtime_configuration=runtime_config,
+            gate_decision=gate_decision_record or overhead_info.get("gate"),
         )

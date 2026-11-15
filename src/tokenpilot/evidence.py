@@ -785,6 +785,7 @@ def export_evidence_bundle(
         "bundle_id": b_id,
         "candidate_provenance": {
             "decision": report.selected_decision,
+            "gate_decision": getattr(report, "gate_decision", None),
             "materialized_artifacts": getattr(report, "materialized_artifacts", {}),
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
@@ -1798,6 +1799,33 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             else:
                 claims_ok = False
                 errors.append("Candidate provenance missing required identity fields (parent_hash, transform, parameters, artifact_hash)")
+
+    # Gate D: Adaptive gate provenance audit (when present)
+    gate_decision = manifest.get("candidate_provenance", {}).get("gate_decision")
+    if gate_decision is not None:
+        g_dec = gate_decision.get("decision")
+        if g_dec not in ("no_change", "static", "researcher"):
+            claims_ok = False
+            errors.append(f"Invalid gate decision value in candidate provenance: {g_dec!r}")
+        p_ver = gate_decision.get("policy_version")
+        p_hash = gate_decision.get("policy_hash")
+        if not p_ver or not p_hash or not SHA256_HEX_PATTERN.match(str(p_hash)):
+            claims_ok = False
+            errors.append("Invalid or missing gate policy_version or policy_hash (64 hex characters required)")
+        be_analysis = gate_decision.get("break_even_analysis")
+        if not be_analysis or not isinstance(be_analysis.get("scenarios"), list):
+            claims_ok = False
+            errors.append("Missing or invalid break_even_analysis in gate_decision")
+        else:
+            scenario_ns = {s.get("scenario_n") for s in be_analysis.get("scenarios", [])}
+            if not {1, 10, 100, 1000}.issubset(scenario_ns):
+                claims_ok = False
+                errors.append(f"Gate break_even_analysis must include scenarios N in {{1, 10, 100, 1000}}, got {scenario_ns}")
+        # Verify holdout split isolation:
+        feat = gate_decision.get("features", {})
+        if feat.get("is_holdout") is True and feat.get("trace") is not None:
+            claims_ok = False
+            errors.append("Split isolation violation: gate features extracted trace telemetry from a holdout task")
 
     checks["check_claim_validity"] = claims_ok
 
