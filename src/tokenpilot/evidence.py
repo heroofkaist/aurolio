@@ -131,6 +131,7 @@ RUN_ALLOWED_KEYS = frozenset({
     "cache_telemetry_complete",
     "cached_tokens",
     "condition",
+    "effective_treatment",
     "failed_tool_calls",
     "failure_reason",
     "input_tokens",
@@ -576,6 +577,7 @@ def export_evidence_bundle(
                 "cache_telemetry_complete": r.get("cache_telemetry_complete", True),
                 "cached_tokens": r.get("cached_tokens"),
                 "condition": c,
+                "effective_treatment": r.get("effective_treatment") or c,
                 "failed_tool_calls": r.get("failed_tool_calls", 0),
                 "failure_reason": r.get("failure_reason"),
                 "input_tokens": in_tok,
@@ -763,13 +765,18 @@ def export_evidence_bundle(
     )
     config_hash = compute_benchmark_config_sha256(agent_cfg, compute_rate)
 
+    gate_decision_obj = getattr(report, "gate_decision", None)
+    task_treatments = gate_decision_obj.get("task_treatments", {}) if isinstance(gate_decision_obj, dict) else {}
+
     expected_attempts = []
     for c in conditions_list:
         for t in holdout_tasks:
             for rep in range(1, max_reps + 1):
+                exp_treatment = task_treatments.get(t, c) if c == "tokenpilot" else c
                 expected_attempts.append({
                     "attempt_id": f"run-{c}-{t}-{rep}",
                     "condition": c,
+                    "effective_treatment": exp_treatment,
                     "repetition": rep,
                     "split": "holdout",
                     "task_id": t,
@@ -785,6 +792,7 @@ def export_evidence_bundle(
         "bundle_id": b_id,
         "candidate_provenance": {
             "decision": report.selected_decision,
+            "gate_decision": getattr(report, "gate_decision", None),
             "materialized_artifacts": getattr(report, "materialized_artifacts", {}),
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
@@ -1318,11 +1326,12 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             if split != "holdout":
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid split {split!r} (expected 'holdout')")
+            exp_treatment = a.get("effective_treatment")
             if aid in expected_attempt_map:
                 runs_complete = False
                 errors.append(f"Duplicate attempt_id in manifest.attempt_matrix: {aid}")
             else:
-                expected_attempt_map[aid] = (tid, cond, rep, split)
+                expected_attempt_map[aid] = (tid, cond, rep, split, exp_treatment)
 
     condition_runs: dict[str, list[dict[str, Any]]] = {}
     seen_attempt_ids: set[str] = set()
@@ -1334,6 +1343,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         cond = r.get("condition")
         rep = r.get("repetition")
         split = r.get("split")
+        act_treatment = r.get("effective_treatment")
 
         if not aid or not isinstance(aid, str):
             runs_complete = False
@@ -1344,13 +1354,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             seen_attempt_ids.add(aid)
 
         if aid and aid in expected_attempt_map:
-            exp_tid, exp_cond, exp_rep, exp_split = expected_attempt_map[aid]
+            exp_tid, exp_cond, exp_rep, exp_split, exp_treatment = expected_attempt_map[aid]
             if (tid, cond, rep, split) != (exp_tid, exp_cond, exp_rep, exp_split):
                 runs_complete = False
                 errors.append(
                     f"Attempt tuple mismatch for '{aid}': expected "
                     f"(task={exp_tid}, condition={exp_cond}, repetition={exp_rep}, split={exp_split}), "
                     f"recorded (task={tid}, condition={cond}, repetition={rep}, split={split})"
+                )
+            if exp_treatment is not None and act_treatment is not None and act_treatment != exp_treatment:
+                runs_complete = False
+                errors.append(
+                    f"Attempt treatment mismatch for '{aid}': expected effective_treatment={exp_treatment!r}, "
+                    f"recorded effective_treatment={act_treatment!r}"
                 )
         elif aid:
             runs_complete = False
@@ -1549,9 +1565,9 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "no_change"):
+    elif decision not in ("candidate", "static", "no_change", "adaptive_gate"):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', or 'no_change'")
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'no_change', or 'adaptive_gate'")
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
@@ -1568,13 +1584,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     treatment_cond: str | None = None
     tp_stats: dict[str, Any] | None = None
 
-    if decision == "candidate":
+    if decision in ("candidate", "adaptive_gate"):
         treatment_cond = "tokenpilot"
         if "tokenpilot" in cond_recomputed_stats:
             tp_stats = cond_recomputed_stats["tokenpilot"]
         else:
             recalc_ok = False
-            errors.append("Selected decision is 'candidate' but treatment arm 'tokenpilot' is missing from holdout execution records")
+            errors.append(f"Selected decision is {decision!r} but treatment arm 'tokenpilot' is missing from holdout execution records")
     elif decision == "static":
         treatment_cond = "static_catalog"
         if "static_catalog" in cond_recomputed_stats:
@@ -1775,6 +1791,15 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     decision = manifest.get("selected_decision") or summary.get("selected_decision")
     if decision == "candidate":
         cand = manifest.get("selected_candidate") or summary.get("selected_candidate")
+        ov_info = summary.get("optimization_overhead", {})
+        tot_ov_tokens = ov_info.get("total_overhead_tokens") or ov_info.get("overhead_total_tokens") or 0
+        is_measured = ov_info.get("optimization_measured", False)
+        if tot_ov_tokens == 0 and not is_measured:
+            claims_ok = False
+            errors.append(
+                "Invalid optimization claim: selected_decision is 'candidate' but researcher was never executed "
+                "(zero researcher calls and zero overhead tokens recorded)"
+            )
         if not cand:
             claims_ok = False
             errors.append("Optimizer decision was 'candidate' but selected_candidate provenance is missing")
@@ -1798,6 +1823,193 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             else:
                 claims_ok = False
                 errors.append("Candidate provenance missing required identity fields (parent_hash, transform, parameters, artifact_hash)")
+
+    # Gate D: Adaptive gate provenance audit (when present)
+    gate_decision = manifest.get("candidate_provenance", {}).get("gate_decision")
+    if gate_decision is not None:
+        g_dec = gate_decision.get("decision")
+        if g_dec not in ("no_change", "static", "researcher", "adaptive_gate"):
+            claims_ok = False
+            errors.append(f"Invalid gate decision value in candidate provenance: {g_dec!r}")
+        p_ver = gate_decision.get("policy_version")
+        p_hash = gate_decision.get("policy_hash")
+        p_cfg = gate_decision.get("policy_config")
+        if not p_ver or not p_hash or not SHA256_HEX_PATTERN.match(str(p_hash)):
+            claims_ok = False
+            errors.append("Invalid or missing gate policy_version or policy_hash (64 hex characters required)")
+        elif not p_cfg or not isinstance(p_cfg, dict):
+            claims_ok = False
+            errors.append("Missing or malformed policy_config in gate_decision; cannot verify independent policy hash")
+        else:
+            from .optimization.gate import OptimizationBudgetPolicy
+
+            try:
+                rec_policy = OptimizationBudgetPolicy(
+                    allow_researcher=bool(p_cfg.get("allow_researcher", True)),
+                    allow_static=bool(p_cfg.get("allow_static", True)),
+                    default_reuse_n=int(p_cfg.get("default_reuse_n", 100)),
+                    estimated_baseline_tokens_per_task=int(p_cfg.get("estimated_baseline_tokens_per_task", 6000)),
+                    estimated_researcher_lifecycle_tokens=int(p_cfg.get("estimated_researcher_lifecycle_tokens", 58000)),
+                    estimated_researcher_token_savings_nav=int(p_cfg.get("estimated_researcher_token_savings_nav", 3000)),
+                    estimated_static_construction_tokens=int(p_cfg.get("estimated_static_construction_tokens", 0)),
+                    estimated_static_token_savings_nav=int(p_cfg.get("estimated_static_token_savings_nav", 1500)),
+                    local_compute_usd_per_hour=Decimal(str(p_cfg.get("local_compute_usd_per_hour", "2.00"))),
+                    max_candidate_evaluations=int(p_cfg.get("max_candidate_evaluations", 4)),
+                    max_compute_time_seconds=float(p_cfg.get("max_compute_time_seconds", 300.0)),
+                    max_optimization_cost_ratio=float(p_cfg.get("max_optimization_cost_ratio", 0.50)),
+                    max_research_tokens=int(p_cfg.get("max_research_tokens", 70000)),
+                    max_researcher_calls=int(p_cfg.get("max_researcher_calls", 2)),
+                    min_confidence_threshold=float(p_cfg.get("min_confidence_threshold", 0.60)),
+                    regression_risk_token_penalty=int(p_cfg.get("regression_risk_token_penalty", 200)),
+                    version=str(p_cfg.get("version", "1.0.0")),
+                )
+                recomputed_hash = rec_policy.compute_policy_hash()
+                if recomputed_hash != p_hash:
+                    claims_ok = False
+                    errors.append(
+                        f"Gate policy_hash mismatch: recorded {p_hash!r}, independently recomputed {recomputed_hash!r} from policy_config"
+                    )
+            except (TypeError, ValueError, KeyError, AttributeError, InvalidOperation) as err:
+                claims_ok = False
+                errors.append(f"Failed to independently recalculate gate policy_hash from policy_config: {err}")
+
+        reason_code = gate_decision.get("reason_code")
+        if decision == "adaptive_gate" and g_dec != "adaptive_gate":
+            claims_ok = False
+            errors.append(
+                f"Contradiction in gate provenance: manifest.selected_decision is 'adaptive_gate' "
+                f"but gate_decision.decision is {g_dec!r}"
+            )
+        if g_dec == "adaptive_gate" and decision != "adaptive_gate":
+            claims_ok = False
+            errors.append(
+                f"Contradiction in gate provenance: gate_decision.decision is 'adaptive_gate' "
+                f"but manifest.selected_decision is {decision!r}"
+            )
+
+        if g_dec == "no_change" and decision == "candidate":
+            claims_ok = False
+            errors.append(
+                f"Contradiction between gate decision ({g_dec!r}, reason: {reason_code!r}) and selected_decision ({decision!r})"
+            )
+        if reason_code == "direct_file_negative_control" and decision == "candidate":
+            claims_ok = False
+            errors.append(
+                "Contradiction: gate identified direct_file_negative_control but selected_decision is 'candidate'"
+            )
+
+        # Audit per-task decisions, treatments, and materialized artifacts
+        task_decs = gate_decision.get("task_decisions")
+        task_treats = gate_decision.get("task_treatments", {})
+        mat_artifacts = manifest.get("candidate_provenance", {}).get("materialized_artifacts", {})
+
+        if task_decs is not None and isinstance(task_decs, dict):
+            for t_id in holdout_tasks:
+                if t_id not in task_decs:
+                    claims_ok = False
+                    errors.append(f"Missing task_decision for holdout task {t_id!r} in gate_decision.task_decisions")
+                    continue
+                t_obj = task_decs[t_id]
+                if not isinstance(t_obj, dict):
+                    claims_ok = False
+                    errors.append(f"Malformed task_decision entry for task {t_id!r}: expected dict, got {t_obj!r}")
+                    continue
+                t_choice = t_obj.get("decision")
+                t_reason = t_obj.get("reason_code")
+                if t_choice not in ("no_change", "static", "researcher"):
+                    claims_ok = False
+                    errors.append(f"Invalid task decision for task {t_id!r}: {t_choice!r}")
+                if t_reason == "direct_file_negative_control" and t_choice != "no_change":
+                    claims_ok = False
+                    errors.append(
+                        f"Task {t_id!r} has reason_code 'direct_file_negative_control' but decision is {t_choice!r}"
+                    )
+
+                # Determine expected treatment in 'tokenpilot' arm
+                if t_choice == "no_change":
+                    expected_treat = "no_change"
+                elif t_choice == "static":
+                    expected_treat = "static"
+                elif t_choice == "researcher":
+                    if decision == "candidate":
+                        expected_treat = "tokenpilot"
+                    elif decision == "static":
+                        expected_treat = "static"
+                    else:
+                        expected_treat = "no_change"
+                else:
+                    expected_treat = "no_change"
+
+                # Check task_treatments mapping
+                if task_treats:
+                    rec_treat = task_treats.get(t_id)
+                    if rec_treat != expected_treat:
+                        claims_ok = False
+                        errors.append(
+                            f"Task {t_id!r} treatment mismatch: task_decision is {t_choice!r} "
+                            f"(expected treatment {expected_treat!r}), but task_treatments records {rec_treat!r}"
+                        )
+
+                # Check runs for this task under condition 'tokenpilot'
+                tp_runs = [r for r in runs if r.get("condition") == "tokenpilot" and r.get("task_id") == t_id]
+                for r_tp in tp_runs:
+                    actual_treat = r_tp.get("effective_treatment")
+                    if actual_treat is not None and actual_treat != expected_treat:
+                        claims_ok = False
+                        errors.append(
+                            f"Run {r_tp.get('attempt_id')} executed effective_treatment {actual_treat!r}, "
+                            f"expected {expected_treat!r} from task_decision {t_choice!r}"
+                        )
+
+                    rep_num = r_tp.get("repetition", 1)
+                    mat_key = f"tokenpilot:{t_id}:{rep_num}"
+
+                    # Verify consistency with materialized artifacts
+                    if expected_treat == "no_change" and mat_key in mat_artifacts:
+                        claims_ok = False
+                        errors.append(
+                            f"Artifact materialization violation: task {t_id!r} had treatment 'no_change' "
+                            f"but materialized artifact {mat_key!r} exists"
+                        )
+                    elif expected_treat == "static":
+                        if mat_key not in mat_artifacts:
+                            claims_ok = False
+                            errors.append(
+                                f"Artifact materialization violation: task {t_id!r} had treatment 'static' "
+                                f"but no materialized artifact found at {mat_key!r}"
+                            )
+                        else:
+                            art_meta = mat_artifacts[mat_key]
+                            if (
+                                art_meta.get("file_name") != "CATALOG.md"
+                                or art_meta.get("artifact_type") != "metadata_catalog"
+                            ):
+                                claims_ok = False
+                                errors.append(
+                                    f"Artifact materialization violation: task {t_id!r} had treatment 'static' "
+                                    f"but artifact metadata at {mat_key!r} is not a valid static metadata_catalog: {art_meta}"
+                                )
+                    elif expected_treat == "tokenpilot" and mat_key not in mat_artifacts:
+                        claims_ok = False
+                        errors.append(
+                            f"Artifact materialization violation: task {t_id!r} had treatment 'tokenpilot' "
+                            f"but no materialized artifact found at {mat_key!r}"
+                        )
+
+        be_analysis = gate_decision.get("break_even_analysis")
+        if not be_analysis or not isinstance(be_analysis.get("scenarios"), list):
+            claims_ok = False
+            errors.append("Missing or invalid break_even_analysis in gate_decision")
+        else:
+            scenario_ns = {s.get("scenario_n") for s in be_analysis.get("scenarios", [])}
+            if not {1, 10, 100, 1000}.issubset(scenario_ns):
+                claims_ok = False
+                errors.append(f"Gate break_even_analysis must include scenarios N in {{1, 10, 100, 1000}}, got {scenario_ns}")
+        # Verify holdout split isolation:
+        feat = gate_decision.get("features", {})
+        if feat.get("is_holdout") is True and feat.get("trace") is not None:
+            claims_ok = False
+            errors.append("Split isolation violation: gate features extracted trace telemetry from a holdout task")
 
     checks["check_claim_validity"] = claims_ok
 
