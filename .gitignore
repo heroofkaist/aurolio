@@ -29,6 +29,7 @@ private_data/
 local_data/
 *.trace
 *.jsonl
+!examples/**/runs.jsonl
 *.sqlite
 *.sqlite3
 *.db
