@@ -1,0 +1,1108 @@
+"""Real local coding-agent adapter using Ollama multi-turn tool calling."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Self
+from urllib.parse import urlparse
+
+import httpx2
+
+from .tools import ToolEvent, _arguments_sha256
+
+logger = logging.getLogger(__name__)
+
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+CODING_TOOL_SCHEMAS = (
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List repository files and directories relative to the workspace root.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "directory": {
+                        "type": "string",
+                        "description": "Relative directory path to list (default: '.')",
+                    }
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_code",
+            "description": "Search for a keyword, substring, or regex in repository files.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Text or regex pattern to search for.",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Optional relative path or directory to limit search (default: '.').",
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read contents of a source file in the repository.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the file to read.",
+                    },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "Optional 1-based start line number to read from.",
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "Optional 1-based end line number to read to.",
+                    },
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "apply_patch",
+            "description": "Apply a validated search-and-replace edit to an existing file.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the file to modify.",
+                    },
+                    "target": {
+                        "type": "string",
+                        "description": "The exact existing text block to be replaced.",
+                    },
+                    "replacement": {
+                        "type": "string",
+                        "description": "The new replacement text to insert.",
+                    },
+                },
+                "required": ["path", "target", "replacement"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_tests",
+            "description": "Run the task's allowlisted test suite in the isolated workspace.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
+        },
+    },
+)
+
+CODING_AGENT_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Workflow:\n"
+    "1. Discover the relevant file using search_code, list_files, or repository navigation guides if present, then inspect with read_file.\n"
+    "2. Locate the bug and call apply_patch with exact unique target and replacement strings.\n"
+    "3. Call run_tests to verify the fix passes.\n"
+    "4. When tests pass, summarize the solution.\n\n"
+    "Rules:\n"
+    "- Always invoke a tool in every turn until tests pass.\n"
+    "- In apply_patch, the target must be an exact unique line or code block from the file.\n"
+    "- In Python, bool is a subclass of int. To reject bool instances in type validation, check: 'and not isinstance(var, bool)'.\n"
+    "- Keep internal reasoning concise (under 50 words). Immediately output the tool call."
+)
+
+
+@dataclass(frozen=True)
+class OllamaAgentConfig:
+    model: str = "qwen3:4b"
+    endpoint: str = "http://127.0.0.1:11434"
+    temperature: float = 0.0
+    max_tokens: int = 4096
+    max_turns: int = 8
+    timeout_seconds: float = 180.0
+    allow_local_inference: bool = False
+    think: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.model or not self.model.strip():
+            raise ValueError("model must be a non-empty string")
+        parsed = urlparse(self.endpoint)
+        if parsed.scheme != "http":
+            raise ValueError(f"Ollama endpoint must use http:// scheme, got: {self.endpoint}")
+        hostname = (parsed.hostname or "").lower()
+        if hostname not in LOCAL_HOSTS:
+            raise ValueError(
+                f"Ollama endpoint must be local loopback (127.0.0.1, localhost, ::1), got: {hostname}"
+            )
+        if type(self.max_tokens) is not int or self.max_tokens < 1:
+            raise ValueError("max_tokens must be a positive integer")
+        if type(self.max_turns) is not int or self.max_turns < 1:
+            raise ValueError("max_turns must be a positive integer")
+        if self.timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+
+
+def compute_workspace_manifest(root: Path) -> dict[str, str]:
+    """Compute sha256 hash for every regular file in directory relative to root."""
+    manifest: dict[str, str] = {}
+    if not root.is_dir():
+        return manifest
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            rel = path.relative_to(root).as_posix()
+            manifest[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return manifest
+
+
+class CodingToolExecutor:
+    """Bounded, directory-confined tool executor for coding agents."""
+
+    def __init__(
+        self,
+        workspace_root: Path,
+        allowlisted_test_command: Sequence[str],
+        *,
+        task_id: str = "task",
+        telemetry: list[ToolEvent] | None = None,
+        test_timeout_seconds: float = 20.0,
+        allowed_source_prefixes: Sequence[str] | None = None,
+        trusted_test_source: Path | None = None,
+    ):
+        self.workspace_root = workspace_root.resolve(strict=True)
+        if not self.workspace_root.is_dir():
+            raise ValueError("workspace_root must be a directory")
+        if not allowlisted_test_command:
+            raise ValueError("allowlisted_test_command must not be empty")
+        self.allowlisted_test_command = tuple(str(arg) for arg in allowlisted_test_command)
+        self.task_id = task_id
+        self.telemetry = telemetry
+        self.test_timeout_seconds = test_timeout_seconds
+        self.allowed_source_prefixes = (
+            tuple(allowed_source_prefixes) if allowed_source_prefixes is not None else None
+        )
+        self.trusted_test_source = (
+            trusted_test_source.resolve(strict=True) if trusted_test_source else None
+        )
+        self._turn_index = 0
+        self._event_sequence = 0
+        self._modified_files: set[str] = set()
+
+    def set_turn(self, turn_index: int) -> None:
+        self._turn_index = turn_index
+
+    @property
+    def modified_files(self) -> tuple[str, ...]:
+        return tuple(sorted(self._modified_files))
+
+    def _resolve_safe_path(self, rel_path: str) -> Path:
+        if not isinstance(rel_path, str) or not rel_path.strip():
+            raise ValueError("path must be a non-empty string")
+        # Strip leading slashes to prevent absolute escapes
+        clean_rel = rel_path.lstrip("/\\")
+        candidate = (self.workspace_root / clean_rel).resolve()
+        try:
+            candidate.relative_to(self.workspace_root)
+        except ValueError as err:
+            raise PermissionError(f"Access outside workspace denied: {rel_path}") from err
+        if candidate.is_symlink():
+            raise PermissionError(f"Symlinks are not permitted: {rel_path}")
+        return candidate
+
+    def execute(self, name: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+        started = time.perf_counter()
+        error_type: str | None = None
+        result: dict[str, Any]
+        try:
+            if name == "list_files":
+                result = self._list_files(arguments.get("directory", "."))
+            elif name == "search_code":
+                result = self._search_code(
+                    str(arguments.get("query", "")),
+                    str(arguments.get("path", ".")),
+                )
+            elif name == "read_file":
+                result = self._read_file(
+                    str(arguments.get("path", "")),
+                    arguments.get("start_line"),
+                    arguments.get("end_line"),
+                )
+            elif name == "apply_patch":
+                result = self._apply_patch(
+                    str(arguments.get("path", "")),
+                    str(arguments.get("target", "")),
+                    str(arguments.get("replacement", "")),
+                )
+            elif name == "run_tests":
+                result = self._run_tests()
+            else:
+                raise ValueError(f"Unknown tool: {name}")
+        except (ValueError, TypeError, FileNotFoundError, PermissionError, OSError) as err:
+            error_type = type(err).__name__
+            result = {"status": "error", "error": str(err), "error_type": error_type}
+
+        elapsed = time.perf_counter() - started
+        if self.telemetry is not None:
+            self._record_telemetry(name, arguments, result, elapsed, error_type)
+        return result
+
+    def _list_files(self, directory: str) -> dict[str, Any]:
+        target_dir = self._resolve_safe_path(directory)
+        if not target_dir.is_dir():
+            raise ValueError(f"Not a directory: {directory}")
+        entries = []
+        for root, dirs, files in os.walk(target_dir):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+            for f in files:
+                if f.startswith(".") or f.endswith((".pyc", ".pyo")):
+                    continue
+                file_path = Path(root) / f
+                if not file_path.is_symlink():
+                    rel = file_path.relative_to(self.workspace_root).as_posix()
+                    entries.append(rel)
+        return {"directory": directory, "files": sorted(entries)}
+
+    def _search_code(self, query: str, path: str) -> dict[str, Any]:
+        if not query:
+            raise ValueError("query must be a non-empty string")
+        target = self._resolve_safe_path(path)
+        pattern = re.compile(re.escape(query), re.IGNORECASE)
+        matches: list[dict[str, Any]] = []
+
+        files_to_search: list[Path] = []
+        if target.is_file():
+            files_to_search.append(target)
+        elif target.is_dir():
+            for root, dirs, files in os.walk(target):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+                for f in files:
+                    if f.endswith((".py", ".md", ".rst", ".txt", ".json", ".toml", ".yaml")):
+                        files_to_search.append(Path(root) / f)
+
+        for fpath in sorted(files_to_search):
+            try:
+                content = fpath.read_text(encoding="utf-8", errors="replace")
+            except OSError as err:
+                logger.debug("Skipping unreadable file %s: %s", fpath, err)
+                continue
+            rel = fpath.relative_to(self.workspace_root).as_posix()
+            for line_no, line in enumerate(content.splitlines(), start=1):
+                if pattern.search(line):
+                    matches.append(
+                        {
+                            "path": rel,
+                            "line_number": line_no,
+                            "line": line.strip()[:200],
+                        }
+                    )
+                if len(matches) >= 50:
+                    break
+            if len(matches) >= 50:
+                break
+        return {"query": query, "match_count": len(matches), "matches": matches}
+
+    def _read_file(
+        self,
+        path: str,
+        start_line: int | None = None,
+        end_line: int | None = None,
+    ) -> dict[str, Any]:
+        target = self._resolve_safe_path(path)
+        if not target.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+        content = target.read_text(encoding="utf-8", errors="replace")
+        lines = content.splitlines(keepends=True)
+        total_lines = len(lines)
+
+        start = 1 if start_line is None else max(1, int(start_line))
+        end = total_lines if end_line is None else min(total_lines, int(end_line))
+        if start > end:
+            sliced_content = ""
+        else:
+            sliced_content = "".join(lines[start - 1 : end])
+
+        return {
+            "path": path,
+            "total_lines": total_lines,
+            "start_line": start,
+            "end_line": end,
+            "content": sliced_content,
+        }
+
+    def _apply_patch(self, path: str, target: str, replacement: str) -> dict[str, Any]:
+        if not target:
+            raise ValueError("target string cannot be empty")
+        file_path = self._resolve_safe_path(path)
+        rel_posix = file_path.relative_to(self.workspace_root).as_posix()
+
+        # Strict integrity check: test suites and non-allowlisted project paths cannot be edited
+        if rel_posix.startswith("tests/") or rel_posix == "tests":
+            raise PermissionError("Editing test files is strictly forbidden. Tests must remain unmodified.")
+        if self.allowed_source_prefixes is not None and not any(
+            rel_posix.startswith(pfx) for pfx in self.allowed_source_prefixes
+        ):
+            raise PermissionError(
+                f"Editing '{rel_posix}' is forbidden. Edits are restricted to allowed source prefixes: {self.allowed_source_prefixes}"
+            )
+
+        if not file_path.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+
+        content = file_path.read_text(encoding="utf-8")
+        occurrences = content.count(target)
+        if occurrences == 0:
+            raise ValueError(
+                f"Target block not found in {path}. Please check surrounding whitespace/context."
+            )
+        if occurrences > 1:
+            raise ValueError(
+                f"Target block occurs {occurrences} times in {path}. "
+                "Provide more surrounding context to make replacement unambiguous."
+            )
+
+        new_content = content.replace(target, replacement, 1)
+        file_path.write_text(new_content, encoding="utf-8")
+        self._modified_files.add(rel_posix)
+
+        return {
+            "status": "success",
+            "path": rel_posix,
+            "replaced_bytes": len(target.encode("utf-8")),
+            "new_bytes": len(replacement.encode("utf-8")),
+        }
+
+    def _run_tests(self) -> dict[str, Any]:
+        # Integrity verification: verify that test suite has not been tampered with
+        if self.trusted_test_source is not None:
+            trusted_manifest = compute_workspace_manifest(self.trusted_test_source / "tests")
+            current_manifest = compute_workspace_manifest(self.workspace_root / "tests")
+            if trusted_manifest != current_manifest:
+                raise PermissionError("Integrity violation: test files were altered or missing.")
+
+        # Disallow arbitrary shell execution; only execute the allowlisted command
+        # Note: on macOS/bare metal without Linux namespaces or Docker, this provides
+        # process/workspace separation and sanitized env, not kernel container sandboxing.
+        env = {
+            "PYTHONPATH": str(self.workspace_root),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "HTTP_PROXY": "",
+            "HTTPS_PROXY": "",
+            "ALL_PROXY": "",
+            "NO_PROXY": "*",
+        }
+        try:
+            proc = subprocess.run(
+                list(self.allowlisted_test_command),
+                check=False,
+                cwd=str(self.workspace_root),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=self.test_timeout_seconds,
+            )
+            stdout = proc.stdout[:4096]
+            stderr = proc.stderr[:4096]
+            passed = proc.returncode == 0
+            return {
+                "status": "passed" if passed else "failed",
+                "exit_code": proc.returncode,
+                "passed": passed,
+                "stdout": stdout,
+                "stderr": stderr,
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "status": "failed",
+                "exit_code": -1,
+                "passed": False,
+                "error": f"Test command timed out after {self.test_timeout_seconds}s",
+            }
+        except (OSError, RuntimeError) as err:
+            return {
+                "status": "failed",
+                "exit_code": -1,
+                "passed": False,
+                "error": str(err),
+            }
+
+    def _record_telemetry(
+        self,
+        name: str,
+        arguments: Mapping[str, Any],
+        output: dict[str, Any],
+        elapsed_seconds: float,
+        error_type: str | None,
+    ) -> None:
+        self._event_sequence += 1
+        arguments_sha256 = _arguments_sha256(arguments)
+        serialized = json.dumps(output, sort_keys=True)
+        result_bytes = len(serialized.encode("utf-8"))
+        files = output.get("files")
+        result_item_count = len(files) if isinstance(files, list) else 0
+
+        self.telemetry.append(
+            ToolEvent(
+                event_id=f"coding:{self.task_id}:{self._turn_index}:{self._event_sequence}",
+                task_id=self.task_id,
+                turn_index=self._turn_index,
+                environment_id="coding_workspace",
+                tool_name=name,
+                arguments_sha256=arguments_sha256,
+                result_bytes=result_bytes,
+                result_proxy_tokens=len(serialized.split()),
+                result_item_count=result_item_count,
+                duration_ms=round(elapsed_seconds * 1000, 4),
+                success=error_type is None and output.get("status") != "error",
+                error_type=error_type or output.get("error_type"),
+            )
+        )
+
+
+@dataclass(frozen=True)
+class TurnDiagnostic:
+    turn_index: int
+    done_reason: str | None
+    has_tool_call: bool
+    tool_names: tuple[str, ...]
+    prompt_tokens: int | None
+    cached_tokens: int | None
+    uncached_tokens: int | None
+    output_tokens: int | None
+    response_duration_ms: float
+    has_thinking: bool
+    stop_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class CodingAgentRun:
+    task_id: str
+    condition: str
+    success: bool
+    turns: int
+    tool_calls: int
+    failed_tool_calls: int
+    modified_files: tuple[str, ...]
+    input_tokens: int
+    cached_tokens: int | None
+    uncached_tokens: int | None
+    output_tokens: int
+    model_duration_ms: float
+    wall_clock_ms: float
+    tool_time_ms: float
+    tool_events: tuple[ToolEvent, ...]
+    turn_diagnostics: tuple[TurnDiagnostic, ...] = ()
+    failure_reason: str | None = None
+    task_output: str | None = None
+    integrity_verified: bool = True
+    telemetry_complete: bool = True
+    cache_telemetry_complete: bool = True
+    accessed_navigation_artifact: bool = False
+    navigation_artifact_access_count: int = 0
+    navigation_artifact_paths: tuple[str, ...] = ()
+
+
+def _extract_tool_calls(
+    msg: dict[str, Any],
+    default_path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Extract tool calls from native Ollama message or embedded function blocks."""
+    raw_calls = msg.get("tool_calls")
+    if raw_calls:
+        parsed_calls: list[dict[str, Any]] = []
+        for tc in raw_calls:
+            fn = tc.get("function", {})
+            args = fn.get("arguments", {})
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    args = {}
+            if fn.get("name") == "apply_patch" and "path" not in args and default_path:
+                args["path"] = default_path
+            parsed_calls.append({
+                "id": tc.get("id", "call"),
+                "function": {
+                    "name": fn.get("name", ""),
+                    "arguments": args,
+                },
+            })
+        return parsed_calls
+
+    content = msg.get("content", "")
+    if not content:
+        return []
+
+    extracted: list[dict[str, Any]] = []
+
+    # Focus on content following thinking tags if present
+    parseable = content
+    if "</think>" in content:
+        parseable = content.split("</think>", 1)[1].strip()
+
+    # 1. Look for <tool_call> tags
+    for match in re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", content, re.DOTALL):
+        try:
+            data = json.loads(match)
+            if isinstance(data, dict) and "name" in data:
+                args = data.get("arguments", {})
+                if data["name"] == "apply_patch" and "path" not in args and default_path:
+                    args["path"] = default_path
+                extracted.append({"function": {"name": data["name"], "arguments": args}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 2. Look for ```json ... ``` or ```tool_call ... ``` blocks
+    for block in re.findall(r"```(?:json|tool_call)?\s*(.*?)\s*```", content, re.DOTALL):
+        try:
+            data = json.loads(block)
+            if isinstance(data, dict):
+                if "name" in data and "arguments" in data:
+                    args = data["arguments"]
+                    if data["name"] == "apply_patch" and "path" not in args and default_path:
+                        args["path"] = default_path
+                    extracted.append({"function": {"name": data["name"], "arguments": args}})
+                elif "target" in data or "replacement" in data:
+                    if "path" not in data and default_path:
+                        data["path"] = default_path
+                    if "path" in data:
+                        extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 3. Look for bare JSON objects with "name" and "arguments" in parseable text
+    for m in re.finditer(
+        r"\{\s*\"name\"\s*:\s*\"([a-zA-Z0-9_]+)\"\s*,\s*\"arguments\"\s*:\s*(\{.*?\})\s*\}",
+        parseable,
+        re.DOTALL,
+    ):
+        name = m.group(1)
+        try:
+            args = json.loads(m.group(2))
+            if name == "apply_patch" and "path" not in args and default_path:
+                args["path"] = default_path
+            extracted.append({"function": {"name": name, "arguments": args}})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 4. Look for bare JSON object with "target" and "replacement"
+    for m in re.finditer(
+        r"\{\s*\"target\"\s*:\s*\"(.*?)\"\s*,\s*\"replacement\"\s*:\s*\"(.*?)\"\s*\}",
+        parseable,
+        re.DOTALL,
+    ):
+        try:
+            obj = json.loads(m.group(0))
+            if default_path and "path" not in obj:
+                obj["path"] = default_path
+            extracted.append({"function": {"name": "apply_patch", "arguments": obj}})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+
+    if extracted:
+        return extracted
+
+    # 5. Look for inline JSON objects with path and target/replacement
+    for m in re.findall(r"\{[^{}]*\"path\"\s*:\s*\"[^\"]+\"[^{}]*\}", content, re.DOTALL):
+        try:
+            data = json.loads(m)
+            if isinstance(data, dict) and "path" in data and ("target" in data or "replacement" in data):
+                extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    return extracted
+
+
+class OllamaTargetAgent:
+    """Target coding agent using local Ollama model with bounded multi-turn tool calling."""
+
+    def __init__(
+        self,
+        config: OllamaAgentConfig,
+        *,
+        http_client: httpx2.Client | None = None,
+    ):
+        if not config.allow_local_inference and http_client is None:
+            raise PermissionError(
+                "Local inference requires explicit authorization via allow_local_inference=True"
+            )
+        self.config = config
+        self._owns_client = http_client is None
+        self.client = http_client or httpx2.Client(
+            base_url=config.endpoint,
+            timeout=config.timeout_seconds,
+        )
+
+    def close(self) -> None:
+        if self._owns_client:
+            self.client.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        self.close()
+
+    def run_task(
+        self,
+        *,
+        task_id: str,
+        issue_description: str,
+        test_command: Sequence[str],
+        workspace: Path,
+        condition: str = "baseline",
+        deadline: float | None = None,
+        allowed_source_prefixes: Sequence[str] | None = None,
+        trusted_test_source: Path | None = None,
+    ) -> CodingAgentRun:
+        start_wall = time.perf_counter()
+        tool_events: list[ToolEvent] = []
+        turn_diagnostics: list[TurnDiagnostic] = []
+        initial_manifest = compute_workspace_manifest(workspace)
+
+        executor = CodingToolExecutor(
+            workspace,
+            test_command,
+            task_id=task_id,
+            telemetry=tool_events,
+            allowed_source_prefixes=allowed_source_prefixes,
+            trusted_test_source=trusted_test_source,
+        )
+
+        user_prompt = (
+            f"Bug Report for Task {task_id}:\n"
+            f"{issue_description}\n\n"
+            f"Failing Test Command:\n{' '.join(test_command)}\n\n"
+            "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+        )
+
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": CODING_AGENT_SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ]
+
+        total_input_tokens = 0
+        total_cached_tokens = 0
+        total_output_tokens = 0
+        total_model_duration_ms = 0.0
+        total_tool_calls = 0
+        failed_tool_calls = 0
+        turn = 0
+        concluded = False
+        tests_passed = False
+        consecutive_no_tools = 0
+        failure_reason: str | None = None
+        last_read_path: str | None = None
+        telemetry_complete = True
+        cache_telemetry_complete = True
+        accessed_navigation_artifact = False
+        navigation_artifact_access_count = 0
+        navigation_artifact_paths: set[str] = set()
+
+        while turn < self.config.max_turns and not concluded:
+            turn += 1
+            executor.set_turn(turn)
+
+            if deadline is not None and time.perf_counter() >= deadline:
+                failure_reason = "deadline_exceeded"
+                break
+
+            payload: dict[str, Any] = {
+                "model": self.config.model,
+                "messages": messages,
+                "tools": list(CODING_TOOL_SCHEMAS),
+                "stream": False,
+                "options": {
+                    "temperature": self.config.temperature,
+                    "num_predict": self.config.max_tokens,
+                },
+            }
+            if self.config.think is not None:
+                payload["think"] = self.config.think
+
+            call_start = time.perf_counter()
+            try:
+                resp = self.client.post("/api/chat", json=payload)
+                if resp.status_code != 200:
+                    failure_reason = f"ollama_http_{resp.status_code}"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=None,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=None,
+                            cached_tokens=None,
+                            uncached_tokens=None,
+                            output_tokens=None,
+                            response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
+                            has_thinking=False,
+                            stop_reason=f"http_{resp.status_code}",
+                        )
+                    )
+                    break
+                data = resp.json()
+            except (httpx2.HTTPError, OSError, ValueError) as err:
+                failure_reason = f"ollama_request_failed:{type(err).__name__}"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=None,
+                        has_tool_call=False,
+                        tool_names=(),
+                        prompt_tokens=None,
+                        cached_tokens=None,
+                        uncached_tokens=None,
+                        output_tokens=None,
+                        response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
+                        has_thinking=False,
+                        stop_reason="network_or_io_error",
+                    )
+                )
+                break
+
+            call_dur_ms = (time.perf_counter() - call_start) * 1000.0
+
+            # Parse provider telemetry
+            prompt_eval = data.get("prompt_eval_count")
+            cached_eval = data.get("prompt_eval_cached_count")
+            eval_count = data.get("eval_count")
+            total_dur = data.get("total_duration")
+            done_reason = data.get("done_reason")
+
+            if not isinstance(prompt_eval, int) or prompt_eval < 0:
+                telemetry_complete = False
+            else:
+                total_input_tokens += prompt_eval
+
+            if not isinstance(eval_count, int) or eval_count < 0:
+                telemetry_complete = False
+            else:
+                total_output_tokens += eval_count
+
+            if isinstance(cached_eval, int) and cached_eval >= 0:
+                total_cached_tokens += cached_eval
+            else:
+                cache_telemetry_complete = False
+
+            if isinstance(total_dur, (int, float)) and total_dur >= 0:
+                total_model_duration_ms += float(total_dur) / 1_000_000.0
+            else:
+                total_model_duration_ms += call_dur_ms
+
+            uncached_eval = (
+                max(0, prompt_eval - cached_eval)
+                if (
+                    isinstance(prompt_eval, int)
+                    and prompt_eval >= 0
+                    and isinstance(cached_eval, int)
+                    and cached_eval >= 0
+                )
+                else None
+            )
+
+            msg = data.get("message", {})
+            tool_calls = _extract_tool_calls(msg, default_path=last_read_path)
+            tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
+            has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
+
+            # Append assistant message to history (preserving thinking if present)
+            assistant_record: dict[str, Any] = {
+                "role": "assistant",
+                "content": msg.get("content", ""),
+            }
+            if tool_calls:
+                assistant_record["tool_calls"] = tool_calls
+            if msg.get("thinking"):
+                assistant_record["thinking"] = msg["thinking"]
+            messages.append(assistant_record)
+
+            # Check if tests have already passed
+            if tests_passed:
+                concluded = True
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=done_reason,
+                        has_tool_call=bool(tool_calls),
+                        tool_names=tool_names,
+                        prompt_tokens=prompt_eval,
+                        cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval,
+                        output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2),
+                        has_thinking=has_thinking,
+                        stop_reason="task_completed",
+                    )
+                )
+                break
+
+            # Handle done_reason == "length" explicitly as truncated generation
+            if done_reason == "length":
+                failure_reason = "generation_truncated"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=done_reason,
+                        has_tool_call=bool(tool_calls),
+                        tool_names=tool_names,
+                        prompt_tokens=prompt_eval,
+                        cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval,
+                        output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2),
+                        has_thinking=has_thinking,
+                        stop_reason="truncated_generation",
+                    )
+                )
+                break
+
+            if not tool_calls:
+                if consecutive_no_tools == 0 and turn < self.config.max_turns:
+                    consecutive_no_tools += 1
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "No tool was called. To complete the task, you must invoke tools: "
+                                "call apply_patch to fix the bug, then call run_tests to verify."
+                            ),
+                        }
+                    )
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="prompted_for_tool",
+                        )
+                    )
+                    continue
+                else:
+                    failure_reason = "no_tool_called"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="protocol_failure_no_tool",
+                        )
+                    )
+                    break
+
+            consecutive_no_tools = 0
+
+            for tc in tool_calls:
+                total_tool_calls += 1
+                func = tc.get("function", {})
+                name = func.get("name", "")
+                args = func.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except (json.JSONDecodeError, TypeError):
+                        args = {}
+
+                if name == "read_file" and isinstance(args, dict) and "path" in args:
+                    raw_p = str(args["path"]).strip().lstrip("/")
+                    last_read_path = str(args["path"])
+                    if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
+                        accessed_navigation_artifact = True
+                        navigation_artifact_access_count += 1
+                        navigation_artifact_paths.add(raw_p)
+
+                tool_result = executor.execute(name, args)
+                if tool_result.get("status") == "error" or tool_result.get("status") == "failed":
+                    failed_tool_calls += 1
+
+                messages.append(
+                    {
+                        "role": "tool",
+                        "content": json.dumps(tool_result),
+                    }
+                )
+
+                if name == "run_tests" and tool_result.get("status") == "passed":
+                    tests_passed = True
+                    concluded = True
+
+            turn_diagnostics.append(
+                TurnDiagnostic(
+                    turn_index=turn,
+                    done_reason=done_reason,
+                    has_tool_call=True,
+                    tool_names=tool_names,
+                    prompt_tokens=prompt_eval,
+                    cached_tokens=cached_eval,
+                    uncached_tokens=uncached_eval,
+                    output_tokens=eval_count,
+                    response_duration_ms=round(call_dur_ms, 2),
+                    has_thinking=has_thinking,
+                    stop_reason="task_completed" if concluded else "tool_executed",
+                )
+            )
+
+        # Post-run workspace integrity check
+        final_manifest = compute_workspace_manifest(workspace)
+        modified_or_new = {
+            p for p, h in final_manifest.items() if h != initial_manifest.get(p)
+        }
+        deleted = set(initial_manifest.keys()) - set(final_manifest.keys())
+        altered_paths = modified_or_new | deleted
+        integrity_verified = True
+
+        for p in altered_paths:
+            if p.startswith("tests/") or p == "tests":
+                integrity_verified = False
+                break
+            if allowed_source_prefixes is not None and not any(p.startswith(pfx) for pfx in allowed_source_prefixes):
+                integrity_verified = False
+                break
+
+        # If trusted test source is available, ensure pristine tests before final grading
+        if trusted_test_source is not None:
+            trusted_manifest = compute_workspace_manifest(trusted_test_source / "tests")
+            current_manifest = compute_workspace_manifest(workspace / "tests")
+            if trusted_manifest != current_manifest:
+                integrity_verified = False
+                shutil.rmtree(workspace / "tests", ignore_errors=True)
+                shutil.copytree(trusted_test_source / "tests", workspace / "tests")
+
+        # Independent verification / grading outside the agent's turn loop
+        env = {
+            "PYTHONPATH": str(workspace),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "HTTP_PROXY": "",
+            "HTTPS_PROXY": "",
+            "ALL_PROXY": "",
+            "NO_PROXY": "*",
+        }
+        try:
+            grade_proc = subprocess.run(
+                list(test_command),
+                check=False,
+                cwd=str(workspace),
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+            )
+            task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
+            if grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
+                success = True
+                failure_reason = None
+            else:
+                success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
+        except (subprocess.TimeoutExpired, OSError) as err:
+            success = False
+            task_output = f"Grading failed: {err}"
+
+        if not integrity_verified:
+            failure_reason = "integrity_violation"
+            success = False
+        elif not success and failure_reason is None:
+            failure_reason = "tests_failed"
+
+        wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
+        tool_time_ms = sum(event.duration_ms for event in tool_events)
+
+        if turn == 0:
+            telemetry_complete = False
+            cache_telemetry_complete = False
+            final_cached_tokens: int | None = None
+            final_uncached_tokens: int | None = None
+        elif cache_telemetry_complete and telemetry_complete:
+            final_cached_tokens = total_cached_tokens
+            final_uncached_tokens = max(0, total_input_tokens - total_cached_tokens)
+        else:
+            final_cached_tokens = None
+            final_uncached_tokens = None
+
+        return CodingAgentRun(
+            task_id=task_id,
+            condition=condition,
+            success=success,
+            turns=turn,
+            tool_calls=total_tool_calls,
+            failed_tool_calls=failed_tool_calls,
+            modified_files=executor.modified_files,
+            input_tokens=total_input_tokens,
+            cached_tokens=final_cached_tokens,
+            uncached_tokens=final_uncached_tokens,
+            output_tokens=total_output_tokens,
+            model_duration_ms=round(total_model_duration_ms, 2),
+            wall_clock_ms=round(wall_clock_ms, 2),
+            tool_time_ms=round(tool_time_ms, 2),
+            tool_events=tuple(tool_events),
+            turn_diagnostics=tuple(turn_diagnostics),
+            failure_reason=failure_reason if not success else None,
+            task_output=task_output[:1000],
+            integrity_verified=integrity_verified,
+            telemetry_complete=telemetry_complete,
+            cache_telemetry_complete=cache_telemetry_complete,
+            accessed_navigation_artifact=accessed_navigation_artifact,
+            navigation_artifact_access_count=navigation_artifact_access_count,
+            navigation_artifact_paths=tuple(sorted(navigation_artifact_paths)),
+        )

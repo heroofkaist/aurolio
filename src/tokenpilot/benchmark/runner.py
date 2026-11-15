@@ -1,0 +1,1151 @@
+"""Benchmark comparison runner across Baseline, Static, and TokenPilot conditions."""
+from __future__ import annotations
+
+import hashlib
+import shutil
+import tempfile
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+from ..ollama_agent import CodingAgentRun, OllamaAgentConfig, OllamaTargetAgent
+from ..optimization.candidates import Candidate, candidate_identity
+from ..optimization.navigation import build_metadata_catalog, build_navigation_map
+from ..optimization.ollama_provider import OllamaProposalProvider
+from ..optimization.researcher import (
+    LLMResearcher,
+    MockLLMProposalProvider,
+    ResearcherLimits,
+    ResearchRequest,
+)
+from ..optimization.trace_analysis import diagnose_traces
+from ..optimization.workspace import WorkspaceSnapshot
+from ..tools import ToolEvent
+from .tasks import (
+    BENCHMARK_TASKS,
+    DEFAULT_HOLDOUT_TASKS,
+    DEFAULT_REPO_SOURCE,
+    DEFAULT_TRAIN_TASKS,
+    DEFAULT_VALIDATION_TASKS,
+    CodingTask,
+)
+
+LOCAL_COMPUTE_USD_PER_HOUR = Decimal("2.00")
+
+
+def render_catalog_markdown(snapshot: WorkspaceSnapshot, *, ranking: str | None = None) -> str:
+    """Render a human-and-model-readable navigation catalog markdown document."""
+    catalog = build_metadata_catalog(snapshot, ranking=ranking)
+    lines = [
+        "# Repository Navigation Catalog",
+        "",
+        "This catalog indexes source modules, defined symbols, and search terms to accelerate code navigation.",
+        "",
+    ]
+    for entry in catalog.payload["entries"]:
+        path = entry["path"]
+        symbols = [s["name"] for s in entry.get("symbols", [])]
+        terms = entry.get("search_terms", [])
+        lines.append(f"## `{path}`")
+        if symbols:
+            lines.append(f"- **Symbols**: {', '.join(f'`{sym}`' for sym in symbols)}")
+        if terms:
+            lines.append(f"- **Search Terms**: {', '.join(terms[:15])}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_navigation_map_markdown(snapshot: WorkspaceSnapshot, *, match_policy: str = "any") -> str:
+    """Render a term-postings navigation map markdown document."""
+    nav_map = build_navigation_map(snapshot, match_policy=match_policy)
+    lines = [
+        "# Repository Navigation Map",
+        "",
+        f"Strategy: Term Postings (match_policy: {match_policy})",
+        "",
+    ]
+    for entry in nav_map.payload["entries"]:
+        term = entry["term"]
+        paths = entry["paths"]
+        lines.append(f"- `{term}`: {', '.join(paths)}")
+    return "\n".join(lines)
+
+
+def prepare_benchmark_workspace(
+    repo_source: Path,
+    target_workspace: Path,
+    condition: str,
+    *,
+    selected_candidate: Candidate | None = None,
+) -> dict[str, Any] | None:
+    """Prepare a fresh, disposable benchmark workspace configured for the given arm.
+
+    Materializes verified candidate or static navigation artifacts with separate
+    recording of canonical artifact_hash and rendered_markdown_sha256.
+    """
+    if not repo_source.is_dir():
+        raise FileNotFoundError(f"Repository source not found: {repo_source}")
+
+    shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
+    snapshot = WorkspaceSnapshot.capture(target_workspace)
+
+    if condition in ("baseline", "no_change"):
+        # Pure repo environment; no navigation index files added
+        return None
+
+    if condition in ("static", "static_catalog"):
+        catalog_md = render_catalog_markdown(snapshot)
+        rendered_hash = hashlib.sha256(catalog_md.encode("utf-8")).hexdigest()
+        catalog_path = target_workspace / "CATALOG.md"
+        catalog_path.write_text(catalog_md, encoding="utf-8")
+        raw_catalog = build_metadata_catalog(snapshot)
+        return {
+            "artifact_type": "metadata_catalog",
+            "artifact_hash": raw_catalog.artifact_hash,
+            "rendered_markdown_sha256": rendered_hash,
+            "file_name": "CATALOG.md",
+            "source": (
+                "selected_static_catalog"
+                if condition == "static_catalog"
+                else "deterministic_static_baseline"
+            ),
+        }
+
+    if condition == "tokenpilot":
+        if selected_candidate is None:
+            raise ValueError("TokenPilot condition requires a validated, selected Candidate from researcher")
+
+        # Verify candidate identity
+        expected_id = candidate_identity(
+            selected_candidate.parent_hash,
+            selected_candidate.transform,
+            selected_candidate.parameters,
+            selected_candidate.artifact_hash,
+        )
+        if selected_candidate.candidate_id != expected_id:
+            raise ValueError(
+                f"Candidate integrity error: candidate_id {selected_candidate.candidate_id!r} "
+                f"does not match expected identity {expected_id!r}"
+            )
+
+        # Verify parent snapshot content_hash
+        if selected_candidate.parent_hash != snapshot.content_hash:
+            raise ValueError(
+                f"Candidate parent snapshot mismatch: candidate expects {selected_candidate.parent_hash!r}, "
+                f"workspace snapshot is {snapshot.content_hash!r}"
+            )
+
+        if selected_candidate.transform == "navigation_map":
+            match_policy = selected_candidate.parameters.get("match_policy", "all")
+            content_md = render_navigation_map_markdown(snapshot, match_policy=match_policy)
+            file_name = "NAVIGATION.md"
+        else:
+            ranking = selected_candidate.parameters.get("ranking", "keyword_overlap")
+            content_md = render_catalog_markdown(snapshot, ranking=ranking)
+            file_name = "CATALOG.md"
+
+        rendered_hash = hashlib.sha256(content_md.encode("utf-8")).hexdigest()
+        file_path = target_workspace / file_name
+        file_path.write_text(content_md, encoding="utf-8")
+
+        return {
+            "candidate_id": selected_candidate.candidate_id,
+            "transform": selected_candidate.transform,
+            "parameters": selected_candidate.parameters,
+            "artifact_hash": selected_candidate.artifact_hash,
+            "rendered_markdown_sha256": rendered_hash,
+            "file_name": file_name,
+            "source": "accepted_researcher_candidate",
+        }
+
+    if condition == "static_navigation_map":
+        content_md = render_navigation_map_markdown(snapshot, match_policy="all")
+        rendered_hash = hashlib.sha256(content_md.encode("utf-8")).hexdigest()
+        file_path = target_workspace / "NAVIGATION.md"
+        file_path.write_text(content_md, encoding="utf-8")
+        raw_nav = build_navigation_map(snapshot, match_policy="all")
+        return {
+            "artifact_type": "navigation_map",
+            "artifact_hash": raw_nav.artifact_hash,
+            "rendered_markdown_sha256": rendered_hash,
+            "file_name": "NAVIGATION.md",
+            "source": "fallback_static_navigation_map",
+        }
+
+    raise ValueError(f"Unknown condition: {condition}")
+
+
+@dataclass(frozen=True)
+class ConditionSummary:
+    condition: str
+    tasks_attempted: int
+    tasks_passed: int
+    success_rate: float
+    total_input_tokens: int
+    total_cached_tokens: int | None
+    total_uncached_tokens: int | None
+    total_output_tokens: int
+    total_tool_calls: int
+    failed_tool_calls: int
+    total_turns: int
+    wall_clock_seconds: float
+    model_duration_seconds: float
+    estimated_local_compute_usd: str
+    external_api_billing_usd: str = "0.00"
+    telemetry_complete: bool = True
+    cache_telemetry_complete: bool = True
+    cache_dependent_cost_complete: bool = True
+    estimated_cache_adjusted_cost_usd: str | None = None
+    navigation_artifacts_accessed: int = 0
+    total_navigation_artifact_reads: int = 0
+
+
+@dataclass(frozen=True)
+class BenchmarkReport:
+    model: str
+    tasks: tuple[str, ...]
+    splits: dict[str, Any]
+    conditions: dict[str, ConditionSummary]
+    runs: list[dict[str, Any]]
+    per_task_results: dict[str, dict[str, Any]]
+    optimization_overhead: dict[str, Any]
+    tokenpilot_delta_vs_baseline: dict[str, Any]
+    tokenpilot_delta_vs_static: dict[str, Any]
+    selected_decision: str = "no_change"
+    selection_rationale: str = ""
+    validation_evaluations: dict[str, Any] = field(default_factory=dict)
+    selected_candidate: dict[str, Any] | None = None
+    measurable_run: bool = True
+    comparison_eligible: bool = False
+    benchmark_mode: str = "independent_benchmark"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "tasks": list(self.tasks),
+            "splits": self.splits,
+            "benchmark_mode": self.benchmark_mode,
+            "conditions": {k: asdict(v) for k, v in self.conditions.items()},
+            "runs": self.runs,
+            "per_task_results": self.per_task_results,
+            "optimization_overhead": self.optimization_overhead,
+            "tokenpilot_delta_vs_baseline": self.tokenpilot_delta_vs_baseline,
+            "tokenpilot_delta_vs_static": self.tokenpilot_delta_vs_static,
+            "selected_decision": self.selected_decision,
+            "selection_rationale": self.selection_rationale,
+            "validation_evaluations": self.validation_evaluations,
+            "selected_candidate": self.selected_candidate,
+            "measurable_run": self.measurable_run,
+            "comparison_eligible": self.comparison_eligible,
+        }
+
+
+class BenchmarkRunner:
+    """Executes paired coding trials across Baseline, Static, and TokenPilot arms."""
+
+    def __init__(
+        self,
+        config: OllamaAgentConfig,
+        *,
+        repo_source: Path = DEFAULT_REPO_SOURCE,
+        http_client: httpx2.Client | None = None,
+        tasks: Sequence[CodingTask] | None = None,
+        train_tasks: Sequence[CodingTask] | None = None,
+        validation_tasks: Sequence[CodingTask] | None = None,
+        holdout_tasks: Sequence[CodingTask] | None = None,
+        local_compute_rate_usd_per_hour: Decimal = LOCAL_COMPUTE_USD_PER_HOUR,
+    ):
+        self.config = config
+        self.repo_source = repo_source
+        self.http_client = http_client
+        self.compute_rate = local_compute_rate_usd_per_hour
+
+        # Resolve explicit splits
+        if train_tasks is not None or validation_tasks is not None or holdout_tasks is not None:
+            self.train_tasks = tuple(train_tasks or ())
+            self.validation_tasks = tuple(validation_tasks or ())
+            self.holdout_tasks = tuple(holdout_tasks or ())
+        elif tasks is not None:
+            task_list = tuple(tasks)
+            if len(task_list) == 3:
+                self.train_tasks = (task_list[0],)
+                self.validation_tasks = (task_list[1],)
+                self.holdout_tasks = (task_list[2],)
+            elif len(task_list) == 2:
+                self.train_tasks = (task_list[0],)
+                self.validation_tasks = (task_list[0],)
+                self.holdout_tasks = (task_list[1],)
+            else:
+                self.train_tasks = task_list
+                self.validation_tasks = ()
+                self.holdout_tasks = task_list
+        else:
+            self.train_tasks = DEFAULT_TRAIN_TASKS
+            self.validation_tasks = DEFAULT_VALIDATION_TASKS
+            self.holdout_tasks = DEFAULT_HOLDOUT_TASKS
+
+        # By default, primary benchmark comparison evaluates holdout tasks
+        self.tasks = self.holdout_tasks or self.train_tasks
+
+    def _verify_holdout_isolation(self) -> tuple[bool, str | None, str]:
+        """Verify train/validation/holdout split isolation and determine benchmark mode.
+
+        Returns:
+            (holdout_sealed, unsealed_reason, benchmark_mode)
+            benchmark_mode is either 'independent_benchmark' or 'smoke_only'.
+        """
+        train_ids = {t.task_id for t in self.train_tasks}
+        val_ids = {t.task_id for t in self.validation_tasks}
+        holdout_ids = {t.task_id for t in self.holdout_tasks}
+
+        if not holdout_ids:
+            return False, "no_holdout_tasks_evaluated", "smoke_only"
+
+        total_unique = len(train_ids | val_ids | holdout_ids)
+        if total_unique <= 1:
+            return (
+                False,
+                "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task",
+                "smoke_only",
+            )
+
+        if not train_ids or not val_ids:
+            return (
+                False,
+                "incomplete_splits: train and validation splits must both be non-empty for independent benchmarks",
+                "smoke_only",
+            )
+
+        train_val_overlap = train_ids & val_ids
+        train_holdout_overlap = train_ids & holdout_ids
+        val_holdout_overlap = val_ids & holdout_ids
+
+        overlaps: list[str] = []
+        if train_val_overlap:
+            overlaps.append(f"train/validation overlap {sorted(train_val_overlap)}")
+        if train_holdout_overlap:
+            overlaps.append(f"train/holdout overlap {sorted(train_holdout_overlap)}")
+        if val_holdout_overlap:
+            overlaps.append(f"validation/holdout overlap {sorted(val_holdout_overlap)}")
+
+        if overlaps:
+            reason = f"split_contamination: {'; '.join(overlaps)}"
+            return False, reason, "smoke_only"
+
+        return True, None, "independent_benchmark"
+
+    def run_arm(
+        self,
+        condition: str,
+        *,
+        tasks: Sequence[CodingTask] | None = None,
+        selected_candidate: Candidate | None = None,
+        deadline: float | None = None,
+        allowed_source_prefixes: Sequence[str] | None = ("rsa/",),
+        trusted_test_source: Path | None = None,
+    ) -> list[CodingAgentRun]:
+        target_tasks = tuple(tasks) if tasks is not None else self.tasks
+        runs: list[CodingAgentRun] = []
+        test_source = trusted_test_source or self.repo_source
+        with OllamaTargetAgent(self.config, http_client=self.http_client) as agent:
+            for task in target_tasks:
+                with tempfile.TemporaryDirectory(prefix=f"tp-bench-{condition}-{task.task_id}-") as td:
+                    workspace = Path(td)
+                    prepare_benchmark_workspace(
+                        self.repo_source,
+                        workspace,
+                        condition,
+                        selected_candidate=selected_candidate,
+                    )
+                    run_result = agent.run_task(
+                        task_id=task.task_id,
+                        issue_description=task.description,
+                        test_command=task.test_command,
+                        workspace=workspace,
+                        condition=condition,
+                        deadline=deadline,
+                        allowed_source_prefixes=allowed_source_prefixes,
+                        trusted_test_source=test_source,
+                    )
+                    runs.append(run_result)
+        return runs
+
+    def run_researcher(
+        self,
+        *,
+        trace_events: Sequence[ToolEvent] | None = None,
+        deadline: float | None = None,
+    ) -> tuple[Candidate | None, str, str, dict[str, Any], dict[str, Any]]:
+        """Collect training traces, generate researcher proposals, and evaluate competing strategies.
+
+        Evaluates proposed candidates against baseline and static strategies on validation tasks.
+        Returns:
+            (selected_candidate, decision, selection_rationale, validation_evaluations, overhead_info)
+        """
+        # Step 1: Collect research baseline training traces if not provided
+        train_trace_tokens = 0
+        train_trace_ms = 0.0
+        events: list[ToolEvent] = []
+
+        if trace_events is not None and len(trace_events) > 0:
+            events.extend(trace_events)
+        else:
+            train_runs = self.run_arm("baseline", tasks=self.train_tasks, deadline=deadline)
+            for r in train_runs:
+                train_trace_tokens += r.input_tokens + r.output_tokens
+                train_trace_ms += r.wall_clock_ms
+                events.extend(r.tool_events)
+
+        if not events:
+            task_ref = self.train_tasks[0] if self.train_tasks else BENCHMARK_TASKS[0]
+            events.append(
+                ToolEvent(
+                    event_id="e-init",
+                    task_id=task_ref.task_id,
+                    turn_index=1,
+                    environment_id="baseline",
+                    tool_name="read_file",
+                    arguments_sha256="init",
+                    result_bytes=100,
+                    result_proxy_tokens=25,
+                    result_item_count=1,
+                    duration_ms=10.0,
+                    success=True,
+                    error_type=None,
+                )
+            )
+
+        train_compute_usd = (Decimal(str(train_trace_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
+
+        # Step 2: Researcher proposal generation
+        diagnoses = diagnose_traces(events)
+        snapshot = WorkspaceSnapshot.capture(self.repo_source)
+
+        limits = ResearcherLimits(
+            max_proposals_per_response=2,
+            max_calls_per_optimization=2,
+            max_context_bytes=64000,
+            max_response_bytes=64000,
+            max_input_tokens=8192,
+            max_output_tokens=2048,
+            max_reserved_exposure_usd=Decimal("0.50"),
+            max_duration_seconds=120.0,
+        )
+
+        if self.http_client is not None:
+            researcher = LLMResearcher(MockLLMProposalProvider(), limits, mode="mock_llm")
+        else:
+            provider = OllamaProposalProvider(
+                model=self.config.model,
+                endpoint=self.config.endpoint,
+                limits=limits,
+                allow_local_inference=self.config.allow_local_inference,
+            )
+            researcher = LLMResearcher(provider, limits, mode="ollama")
+
+        request = ResearchRequest(
+            snapshot=snapshot,
+            events=tuple(events),
+            diagnoses=diagnoses,
+            previous_outcomes=(),
+            remaining_candidates=2,
+            remaining_evaluations=4,
+            expected_reuse_runs=len(self.holdout_tasks or self.tasks),
+            deadline=deadline,
+        )
+
+        run = researcher.propose(request)
+        proposed_candidates = list(run.candidates)
+
+        researcher_tokens = 0
+        if run.provider_usage:
+            researcher_tokens = (
+                run.provider_usage.uncached_input_tokens
+                + run.provider_usage.cache_read_tokens
+                + run.provider_usage.output_tokens
+            )
+
+        researcher_compute = (
+            Decimal(str(run.elapsed_ms / 1000.0)) / Decimal(3600)
+        ) * self.compute_rate
+
+        # Step 3: Candidate Validation Gate
+        val_tasks = self.validation_tasks or self.train_tasks
+        validation_records: dict[str, Any] = {}
+        val_eval_tokens = 0
+        val_eval_ms = 0.0
+
+        # Competing Strategy 1: Baseline (no change)
+        val_base_runs = self.run_arm("baseline", tasks=val_tasks, deadline=deadline)
+        base_passed = sum(1 for r in val_base_runs if r.success)
+        base_rate = base_passed / len(val_base_runs) if val_base_runs else 0.0
+        base_input_tokens = sum(r.input_tokens for r in val_base_runs)
+        base_output_tokens = sum(r.output_tokens for r in val_base_runs)
+        base_total_tokens = base_input_tokens + base_output_tokens
+        base_tools = sum(r.tool_calls for r in val_base_runs)
+        val_eval_tokens += base_total_tokens
+        val_eval_ms += sum(r.wall_clock_ms for r in val_base_runs)
+
+        validation_records["competing_strategy:baseline"] = {
+            "tasks_attempted": len(val_base_runs),
+            "tasks_passed": base_passed,
+            "success_rate": base_rate,
+            "input_tokens": base_input_tokens,
+            "output_tokens": base_output_tokens,
+            "total_tokens": base_total_tokens,
+            "tool_calls": base_tools,
+        }
+
+        # Competing Strategy 2: Deterministic Static Index (CATALOG.md)
+        val_static_runs = self.run_arm("static", tasks=val_tasks, deadline=deadline)
+        static_passed = sum(1 for r in val_static_runs if r.success)
+        static_rate = static_passed / len(val_static_runs) if val_static_runs else 0.0
+        static_input_tokens = sum(r.input_tokens for r in val_static_runs)
+        static_output_tokens = sum(r.output_tokens for r in val_static_runs)
+        static_total_tokens = static_input_tokens + static_output_tokens
+        static_tools = sum(r.tool_calls for r in val_static_runs)
+        val_eval_tokens += static_total_tokens
+        val_eval_ms += sum(r.wall_clock_ms for r in val_static_runs)
+
+        validation_records["competing_strategy:static"] = {
+            "tasks_attempted": len(val_static_runs),
+            "tasks_passed": static_passed,
+            "success_rate": static_rate,
+            "input_tokens": static_input_tokens,
+            "output_tokens": static_output_tokens,
+            "total_tokens": static_total_tokens,
+            "tool_calls": static_tools,
+        }
+
+        # Competing Strategies 3..N: Proposed LLM Candidates
+        evaluated_candidates: list[tuple[Candidate, dict[str, Any]]] = []
+        for cand in proposed_candidates:
+            cand_runs = self.run_arm("tokenpilot", tasks=val_tasks, selected_candidate=cand, deadline=deadline)
+            c_passed = sum(1 for r in cand_runs if r.success)
+            c_rate = c_passed / len(cand_runs) if cand_runs else 0.0
+            c_input_tokens = sum(r.input_tokens for r in cand_runs)
+            c_output_tokens = sum(r.output_tokens for r in cand_runs)
+            c_total_tokens = c_input_tokens + c_output_tokens
+            c_tools = sum(r.tool_calls for r in cand_runs)
+            val_eval_tokens += c_total_tokens
+            val_eval_ms += sum(r.wall_clock_ms for r in cand_runs)
+
+            c_summary = {
+                "candidate_id": cand.candidate_id,
+                "transform": cand.transform,
+                "parameters": cand.parameters,
+                "artifact_hash": cand.artifact_hash,
+                "tasks_attempted": len(cand_runs),
+                "tasks_passed": c_passed,
+                "success_rate": c_rate,
+                "input_tokens": c_input_tokens,
+                "output_tokens": c_output_tokens,
+                "total_tokens": c_total_tokens,
+                "tool_calls": c_tools,
+            }
+            validation_records[f"candidate:{cand.candidate_id}"] = c_summary
+            evaluated_candidates.append((cand, c_summary))
+
+        # Step 4: Acceptance Decision Gate
+        selected_candidate: Candidate | None = None
+        decision: str = "no_change"
+        rationale: str = ""
+        rejected_candidates: list[dict[str, str]] = []
+
+        # Find eligible candidates that meet quality criteria
+        beneficial_candidates: list[tuple[Candidate, dict[str, Any]]] = []
+        for cand, c_sum in evaluated_candidates:
+            # Quality condition: success rate >= baseline and > 0
+            quality_met = c_sum["success_rate"] >= base_rate and c_sum["tasks_passed"] > 0
+            # Benefit condition: strictly fewer total tokens and input tokens than baseline, and at least as good as static
+            token_benefit = (
+                c_sum["input_tokens"] < base_input_tokens
+                and c_sum["total_tokens"] < base_total_tokens
+                and c_sum["total_tokens"] <= static_total_tokens
+            )
+            if quality_met and token_benefit:
+                beneficial_candidates.append((cand, c_sum))
+            else:
+                reasons: list[str] = []
+                if not quality_met:
+                    reasons.append(f"quality regression or failure ({c_sum['success_rate']} vs baseline {base_rate})")
+                if c_sum["input_tokens"] >= base_input_tokens or c_sum["total_tokens"] >= base_total_tokens:
+                    reasons.append(
+                        f"no token reduction over baseline (total: {c_sum['total_tokens']} vs {base_total_tokens}, input: {c_sum['input_tokens']} vs {base_input_tokens})"
+                    )
+                if c_sum["total_tokens"] > static_total_tokens:
+                    reasons.append(
+                        f"outperformed by static index (total: {c_sum['total_tokens']} vs static {static_total_tokens})"
+                    )
+                rejected_candidates.append({
+                    "candidate_id": cand.candidate_id,
+                    "reason": "; ".join(reasons) or "insufficient benefit",
+                })
+
+        if beneficial_candidates:
+            # Pick candidate with lowest total tokens (break ties with fewer tool calls)
+            beneficial_candidates.sort(
+                key=lambda item: (item[1]["total_tokens"], item[1]["input_tokens"], item[1]["tool_calls"])
+            )
+            winning_cand, winning_sum = beneficial_candidates[0]
+            selected_candidate = winning_cand
+            decision = "candidate"
+            rationale = (
+                f"Candidate {winning_cand.candidate_id[:8]} validated: quality met "
+                f"(success_rate: {winning_sum['success_rate']:.2f}, passed: {winning_sum['tasks_passed']}/{winning_sum['tasks_attempted']}); "
+                f"total tokens reduced ({winning_sum['total_tokens']} vs baseline {base_total_tokens}, static {static_total_tokens}; "
+                f"input: {winning_sum['input_tokens']} vs {base_input_tokens}; output: {winning_sum['output_tokens']} vs {base_output_tokens})."
+            )
+            for c, _ in beneficial_candidates[1:]:
+                rejected_candidates.append({
+                    "candidate_id": c.candidate_id,
+                    "reason": "outperformed by winning candidate",
+                })
+        elif (
+            static_rate >= base_rate
+            and static_passed > 0
+            and static_total_tokens < base_total_tokens
+        ):
+            decision = "static"
+            rationale = (
+                f"Deterministic static baseline (CATALOG.md) outperformed all proposals on validation "
+                f"(total tokens: {static_total_tokens} vs baseline {base_total_tokens}; "
+                f"input: {static_input_tokens} vs {base_input_tokens}; "
+                f"tasks passed: {static_passed}/{len(val_static_runs)}); chose static baseline."
+            )
+        else:
+            decision = "no_change"
+            rationale = (
+                f"No proposed candidate or static index demonstrated sufficient benefit over baseline "
+                f"(baseline total tokens: {base_total_tokens}, input: {base_input_tokens}); optimizer chose NO CHANGE."
+            )
+
+        val_compute_usd = (Decimal(str(val_eval_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
+        total_overhead_tokens = train_trace_tokens + researcher_tokens + val_eval_tokens
+        total_overhead_ms = train_trace_ms + run.elapsed_ms + val_eval_ms
+        total_overhead_compute = train_compute_usd + researcher_compute + val_compute_usd
+
+        candidate_data: dict[str, Any] | None = None
+        if selected_candidate is not None:
+            candidate_data = {
+                "candidate_id": selected_candidate.candidate_id,
+                "artifact_hash": selected_candidate.artifact_hash,
+                "transform": selected_candidate.transform,
+                "parameters": selected_candidate.parameters,
+                "evidence_event_ids": list(selected_candidate.evidence_event_ids),
+                "construction_tokens": total_overhead_tokens,
+                "construction_cost_usd": f"{total_overhead_compute:.6f}",
+                "application_status": "applied",
+            }
+
+        overhead_info = {
+            "optimization_measured": True,
+            "researcher_and_screening_tokens": total_overhead_tokens,
+            "overhead_elapsed_ms": round(total_overhead_ms, 2),
+            "overhead_local_compute_usd": f"{total_overhead_compute:.6f}",
+            "research_trace_collection": {
+                "tokens": train_trace_tokens,
+                "elapsed_ms": round(train_trace_ms, 2),
+                "compute_usd": f"{train_compute_usd:.6f}",
+            },
+            "researcher_inference": {
+                "calls": run.calls,
+                "tokens": researcher_tokens,
+                "elapsed_ms": round(run.elapsed_ms, 2),
+                "compute_usd": f"{researcher_compute:.6f}",
+                "external_api_billing_usd": "0.00",
+            },
+            "validation_evaluations": {
+                "evaluations_count": len(validation_records),
+                "tokens": val_eval_tokens,
+                "elapsed_ms": round(val_eval_ms, 2),
+                "compute_usd": f"{val_compute_usd:.6f}",
+                "rejected_candidates": rejected_candidates,
+            },
+            "total_overhead_tokens": total_overhead_tokens,
+            "total_overhead_elapsed_ms": round(total_overhead_ms, 2),
+            "total_overhead_compute_usd": f"{total_overhead_compute:.6f}",
+            "candidate_selected": candidate_data,
+        }
+
+        return selected_candidate, decision, rationale, validation_records, overhead_info
+
+    def run_comparison(
+        self,
+        *,
+        conditions: Sequence[str] = ("baseline", "static", "tokenpilot"),
+        repetitions: int = 1,
+        selected_candidate: Candidate | None = None,
+        optimization_overhead_tokens: int = 0,
+        optimization_overhead_ms: float = 0.0,
+        optimization_measured: bool = False,
+        require_sealed_holdout: bool = False,
+    ) -> BenchmarkReport:
+        effective_conditions = list(conditions)
+        active_candidate = selected_candidate
+        overhead_info: dict[str, Any] = {}
+        validation_records: dict[str, Any] = {}
+        selected_decision: str = "candidate" if active_candidate is not None else "no_change"
+        selection_rationale: str = ""
+
+        # Holdout isolation check
+        is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
+        if require_sealed_holdout and not is_sealed:
+            raise ValueError(
+                f"Cannot execute sealed holdout with non-disjoint or invalid task splits: {unsealed_reason}"
+            )
+
+        splits_meta = {
+            "train": [t.task_id for t in self.train_tasks],
+            "validation": [t.task_id for t in self.validation_tasks],
+            "holdout": [t.task_id for t in self.holdout_tasks],
+            "benchmark_mode": benchmark_mode,
+            "holdout_sealed": is_sealed,
+            "holdout_unsealed_reason": unsealed_reason,
+        }
+
+        wants_tokenpilot = "tokenpilot" in effective_conditions
+        if wants_tokenpilot and active_candidate is None:
+            active_candidate, selected_decision, selection_rationale, validation_records, overhead_info = (
+                self.run_researcher()
+            )
+            if selected_decision == "candidate" and active_candidate is not None:
+                effective_conditions = [c for c in effective_conditions]
+            elif selected_decision == "static":
+                effective_conditions = [
+                    "static_catalog" if c == "tokenpilot" else c
+                    for c in effective_conditions
+                ]
+            else:
+                effective_conditions = [
+                    "no_change" if c == "tokenpilot" else c
+                    for c in effective_conditions
+                ]
+
+        if not overhead_info:
+            is_measured = optimization_measured or (
+                optimization_overhead_tokens > 0 or optimization_overhead_ms > 0
+            )
+            overhead_compute = (
+                Decimal(str(optimization_overhead_ms / 1000.0)) / Decimal(3600)
+            ) * self.compute_rate
+            candidate_meta = None
+            if active_candidate is not None:
+                candidate_meta = {
+                    "candidate_id": active_candidate.candidate_id,
+                    "artifact_hash": active_candidate.artifact_hash,
+                    "transform": active_candidate.transform,
+                    "parameters": active_candidate.parameters,
+                    "evidence_event_ids": list(active_candidate.evidence_event_ids),
+                    "construction_tokens": optimization_overhead_tokens,
+                    "construction_cost_usd": f"{overhead_compute:.6f}",
+                    "application_status": "applied",
+                }
+            overhead_info = {
+                "optimization_measured": is_measured,
+                "researcher_and_screening_tokens": (
+                    optimization_overhead_tokens if is_measured else None
+                ),
+                "overhead_elapsed_ms": (
+                    round(optimization_overhead_ms, 2) if is_measured else None
+                ),
+                "overhead_local_compute_usd": (
+                    f"{overhead_compute:.6f}" if is_measured else None
+                ),
+                "research_trace_collection": {"tokens": 0, "elapsed_ms": 0.0, "compute_usd": "0.000000"},
+                "researcher_inference": {
+                    "calls": 1 if is_measured else 0,
+                    "tokens": optimization_overhead_tokens if is_measured else None,
+                    "elapsed_ms": round(optimization_overhead_ms, 2) if is_measured else None,
+                    "compute_usd": f"{overhead_compute:.6f}" if is_measured else None,
+                    "external_api_billing_usd": "0.00",
+                },
+                "validation_evaluations": {"evaluations_count": 0, "tokens": 0, "compute_usd": "0.000000", "rejected_candidates": []},
+                "total_overhead_tokens": optimization_overhead_tokens if is_measured else 0,
+                "total_overhead_elapsed_ms": round(optimization_overhead_ms, 2) if is_measured else 0.0,
+                "total_overhead_compute_usd": f"{overhead_compute:.6f}" if is_measured else "0.000000",
+                "candidate_selected": candidate_meta,
+            }
+
+        # Independent holdout evaluation: evaluate strictly on holdout_tasks (never reuse training runs)
+        all_runs: list[CodingAgentRun] = []
+        condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in effective_conditions}
+
+        for rep in range(repetitions):
+            order = list(effective_conditions) if rep % 2 == 0 else list(reversed(effective_conditions))
+            for condition in order:
+                arm_results = self.run_arm(
+                    condition,
+                    tasks=self.holdout_tasks,
+                    selected_candidate=active_candidate,
+                )
+                condition_runs[condition].extend(arm_results)
+                all_runs.extend(arm_results)
+
+        # Compute summaries across conditions
+        summaries: dict[str, ConditionSummary] = {}
+        for cond, runs in condition_runs.items():
+            attempted = len(runs)
+            passed = sum(1 for r in runs if r.success)
+            input_tokens = sum(r.input_tokens for r in runs)
+            output_tokens = sum(r.output_tokens for r in runs)
+            cache_telemetry_complete = (
+                attempted > 0
+                and all(r.cache_telemetry_complete and r.cached_tokens is not None for r in runs)
+            )
+            if cache_telemetry_complete:
+                cached_tokens: int | None = sum(r.cached_tokens for r in runs if r.cached_tokens is not None)
+                uncached_tokens: int | None = max(0, input_tokens - cached_tokens)
+            else:
+                cached_tokens = None
+                uncached_tokens = None
+
+            tool_calls = sum(r.tool_calls for r in runs)
+            failed_tool_calls = sum(r.failed_tool_calls for r in runs)
+            turns = sum(r.turns for r in runs)
+            wall_sec = sum(r.wall_clock_ms for r in runs) / 1000.0
+            model_sec = sum(r.model_duration_ms for r in runs) / 1000.0
+            compute_usd = (Decimal(str(wall_sec)) / Decimal(3600)) * self.compute_rate
+            telemetry_complete = (
+                attempted > 0 and all(r.telemetry_complete and r.input_tokens >= 0 and r.output_tokens >= 0 for r in runs)
+            )
+            nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
+            nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+
+            summaries[cond] = ConditionSummary(
+                condition=cond,
+                tasks_attempted=attempted,
+                tasks_passed=passed,
+                success_rate=passed / attempted if attempted else 0.0,
+                total_input_tokens=input_tokens,
+                total_cached_tokens=cached_tokens,
+                total_uncached_tokens=uncached_tokens,
+                total_output_tokens=output_tokens,
+                total_tool_calls=tool_calls,
+                failed_tool_calls=failed_tool_calls,
+                total_turns=turns,
+                wall_clock_seconds=round(wall_sec, 2),
+                model_duration_seconds=round(model_sec, 2),
+                estimated_local_compute_usd=f"{compute_usd:.6f}",
+                external_api_billing_usd="0.00",
+                telemetry_complete=telemetry_complete,
+                cache_telemetry_complete=cache_telemetry_complete,
+                cache_dependent_cost_complete=cache_telemetry_complete,
+                estimated_cache_adjusted_cost_usd=None,
+                navigation_artifacts_accessed=nav_accessed,
+                total_navigation_artifact_reads=nav_reads,
+            )
+
+        # Per-task results
+        per_task: dict[str, dict[str, Any]] = {}
+        for task in self.holdout_tasks:
+            per_task[task.task_id] = {}
+            for cond in effective_conditions:
+                matching = [r for r in condition_runs[cond] if r.task_id == task.task_id]
+                t_att = len(matching)
+                t_pass = sum(1 for r in matching if r.success)
+                t_in = sum(r.input_tokens for r in matching)
+                t_out = sum(r.output_tokens for r in matching)
+                t_tools = sum(r.tool_calls for r in matching)
+                t_cache_complete = t_att > 0 and all(
+                    r.cache_telemetry_complete and r.cached_tokens is not None for r in matching
+                )
+                if t_cache_complete:
+                    t_cache: int | None = sum(r.cached_tokens for r in matching if r.cached_tokens is not None)
+                    t_uncached: int | None = max(0, t_in - t_cache)
+                else:
+                    t_cache = None
+                    t_uncached = None
+                per_task[task.task_id][cond] = {
+                    "attempts": t_att,
+                    "passed": t_pass,
+                    "success_rate": t_pass / t_att if t_att else 0.0,
+                    "input_tokens": t_in,
+                    "cached_tokens": t_cache,
+                    "uncached_tokens": t_uncached,
+                    "output_tokens": t_out,
+                    "tool_calls": t_tools,
+                    "cache_telemetry_complete": t_cache_complete,
+                }
+
+        # Measurable run check
+        measurable_run = (
+            len(all_runs) > 0
+            and all(r.telemetry_complete for r in all_runs)
+        )
+
+        # Delta calculations vs Baseline
+        base_summary = summaries.get("baseline")
+        tp_summary = (
+            summaries.get("tokenpilot")
+            or summaries.get("static_catalog")
+            or summaries.get("no_change")
+            or summaries.get("static_navigation_map")
+        )
+        static_summary = summaries.get("static")
+
+        delta_vs_base: dict[str, Any] = {}
+        comparison_eligible = False
+
+        if base_summary and tp_summary:
+            input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
+            output_diff = tp_summary.total_output_tokens - base_summary.total_output_tokens
+            total_tokens_diff = (tp_summary.total_input_tokens + tp_summary.total_output_tokens) - (
+                base_summary.total_input_tokens + base_summary.total_output_tokens
+            )
+            tasks_passed_diff = tp_summary.tasks_passed - base_summary.tasks_passed
+            tasks_attempted_diff = tp_summary.tasks_attempted - base_summary.tasks_attempted
+            tools_diff = tp_summary.total_tool_calls - base_summary.total_tool_calls
+            turns_diff = tp_summary.total_turns - base_summary.total_turns
+            input_pct = (
+                (input_diff / base_summary.total_input_tokens) * 100.0
+                if base_summary.total_input_tokens > 0
+                else 0.0
+            )
+            total_tokens_pct = (
+                (total_tokens_diff / (base_summary.total_input_tokens + base_summary.total_output_tokens)) * 100.0
+                if (base_summary.total_input_tokens + base_summary.total_output_tokens) > 0
+                else 0.0
+            )
+            success_diff = tp_summary.success_rate - base_summary.success_rate
+
+            # Gross token savings breakdowns
+            gross_input_token_savings = max(0, -input_diff)
+            gross_output_token_savings = max(0, -output_diff)
+            gross_total_token_savings = max(0, -total_tokens_diff)
+
+            total_overhead = overhead_info.get("total_overhead_tokens", 0) or 0
+            net_input_token_savings = gross_input_token_savings - total_overhead
+            net_total_token_savings = gross_total_token_savings - total_overhead
+
+            # Economic accounting (compute & overhead in USD)
+            base_compute_usd = Decimal(base_summary.estimated_local_compute_usd)
+            tp_compute_usd = Decimal(tp_summary.estimated_local_compute_usd)
+            overhead_compute_usd = Decimal(
+                str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000")
+            )
+            gross_economic_savings_usd = max(Decimal("0.000000"), base_compute_usd - tp_compute_usd)
+            net_economic_savings_usd = (base_compute_usd - tp_compute_usd) - overhead_compute_usd
+
+            cache_complete_both = base_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
+
+            savings_eligible = True
+            ineligible_reasons: list[str] = []
+
+            if benchmark_mode == "smoke_only":
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings"
+                )
+            if not measurable_run:
+                savings_eligible = False
+                ineligible_reasons.append("Incomplete provider token telemetry")
+            if base_summary.tasks_passed == 0 and tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in both baseline and treatment arms")
+            elif tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in treatment arm")
+            if success_diff < 0:
+                savings_eligible = False
+                ineligible_reasons.append("Quality regression: treatment success rate is lower than baseline")
+            if not overhead_info.get("optimization_measured", False):
+                savings_eligible = False
+                ineligible_reasons.append("Optimization overhead was not measured")
+            if active_candidate is None and "tokenpilot" in conditions:
+                savings_eligible = False
+                ineligible_reasons.append(f"Researcher candidate not selected (decision: {selected_decision})")
+
+            # A run with zero token reduction and positive optimization overhead must never be reported as positive savings
+            if total_tokens_diff >= 0 and input_diff >= 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero or negative token reduction over baseline")
+
+            comparison_eligible = (
+                benchmark_mode == "independent_benchmark"
+                and measurable_run
+                and base_summary.tasks_attempted > 0
+                and tp_summary.tasks_attempted > 0
+                and success_diff >= 0
+                and tp_summary.tasks_passed > 0
+            )
+            positive_net_savings = comparison_eligible and savings_eligible and (net_total_token_savings > 0)
+
+            delta_vs_base = {
+                "input_tokens_diff": input_diff,
+                "input_tokens_pct_change": round(input_pct, 2),
+                "output_tokens_diff": output_diff,
+                "total_tokens_diff": total_tokens_diff,
+                "total_tokens_pct_change": round(total_tokens_pct, 2),
+                "tasks_attempted_diff": tasks_attempted_diff,
+                "tasks_passed_diff": tasks_passed_diff,
+                "tool_calls_diff": tools_diff,
+                "turns_diff": turns_diff,
+                "success_rate_diff": round(success_diff, 4),
+                "gross_input_token_savings": gross_input_token_savings,
+                "gross_output_token_savings": gross_output_token_savings,
+                "gross_total_token_savings": gross_total_token_savings,
+                "gross_token_savings": gross_input_token_savings,
+                "net_input_token_savings": net_input_token_savings,
+                "net_total_token_savings": net_total_token_savings,
+                "net_token_savings": net_input_token_savings,
+                "positive_net_savings": positive_net_savings,
+                "base_compute_usd": f"{base_compute_usd:.6f}",
+                "treatment_compute_usd": f"{tp_compute_usd:.6f}",
+                "overhead_compute_usd": f"{overhead_compute_usd:.6f}",
+                "gross_economic_savings_usd": f"{gross_economic_savings_usd:.6f}",
+                "net_economic_savings_usd": f"{net_economic_savings_usd:.6f}",
+                "cache_telemetry_complete": cache_complete_both,
+                "cache_dependent_cost_complete": cache_complete_both,
+                "economic_cost_accounting": (
+                    "Token reduction is a physical proxy; economic savings reflects local compute duration "
+                    "minus total researcher, screening, and validation overhead in USD."
+                ),
+                "savings_eligible": savings_eligible,
+                "savings_ineligible_reasons": ineligible_reasons,
+                "statistically_significant": False,
+                "significance_note": "insufficient sample size (N < 30) for statistical hypothesis testing",
+            }
+
+        delta_vs_static: dict[str, Any] = {}
+        if static_summary and tp_summary:
+            input_diff = tp_summary.total_input_tokens - static_summary.total_input_tokens
+            output_diff = tp_summary.total_output_tokens - static_summary.total_output_tokens
+            total_tokens_diff = (tp_summary.total_input_tokens + tp_summary.total_output_tokens) - (
+                static_summary.total_input_tokens + static_summary.total_output_tokens
+            )
+            tasks_passed_diff = tp_summary.tasks_passed - static_summary.tasks_passed
+            tasks_attempted_diff = tp_summary.tasks_attempted - static_summary.tasks_attempted
+            tools_diff = tp_summary.total_tool_calls - static_summary.total_tool_calls
+            turns_diff = tp_summary.total_turns - static_summary.total_turns
+            input_pct = (
+                (input_diff / static_summary.total_input_tokens) * 100.0
+                if static_summary.total_input_tokens > 0
+                else 0.0
+            )
+            total_tokens_pct = (
+                (total_tokens_diff / (static_summary.total_input_tokens + static_summary.total_output_tokens)) * 100.0
+                if (static_summary.total_input_tokens + static_summary.total_output_tokens) > 0
+                else 0.0
+            )
+            success_diff = tp_summary.success_rate - static_summary.success_rate
+
+            gross_input_token_savings = max(0, -input_diff)
+            gross_output_token_savings = max(0, -output_diff)
+            gross_total_token_savings = max(0, -total_tokens_diff)
+
+            static_compute_usd = Decimal(static_summary.estimated_local_compute_usd)
+            tp_compute_usd = Decimal(tp_summary.estimated_local_compute_usd)
+            overhead_compute_usd = Decimal(
+                str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000")
+            )
+            gross_economic_savings_usd = max(Decimal("0.000000"), static_compute_usd - tp_compute_usd)
+            net_economic_savings_usd = (static_compute_usd - tp_compute_usd) - overhead_compute_usd
+
+            cache_complete_both = static_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
+
+            savings_eligible = True
+            ineligible_reasons = []
+            if benchmark_mode == "smoke_only":
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings"
+                )
+            if not measurable_run:
+                savings_eligible = False
+                ineligible_reasons.append("Incomplete provider token telemetry")
+            if static_summary.tasks_passed == 0 and tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in both static and treatment arms")
+            elif tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in treatment arm")
+            if success_diff < 0:
+                savings_eligible = False
+                ineligible_reasons.append("Quality regression: treatment success rate is lower than static arm")
+            if not overhead_info.get("optimization_measured", False):
+                savings_eligible = False
+                ineligible_reasons.append("Optimization overhead was not measured")
+            if active_candidate is None and "tokenpilot" in conditions:
+                savings_eligible = False
+                ineligible_reasons.append(f"Researcher candidate not selected (decision: {selected_decision})")
+            if total_tokens_diff >= 0 and input_diff >= 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero or negative token reduction over static baseline")
+
+            delta_vs_static = {
+                "input_tokens_diff": input_diff,
+                "input_tokens_pct_change": round(input_pct, 2),
+                "output_tokens_diff": output_diff,
+                "total_tokens_diff": total_tokens_diff,
+                "total_tokens_pct_change": round(total_tokens_pct, 2),
+                "tasks_attempted_diff": tasks_attempted_diff,
+                "tasks_passed_diff": tasks_passed_diff,
+                "tool_calls_diff": tools_diff,
+                "turns_diff": turns_diff,
+                "success_rate_diff": round(success_diff, 4),
+                "gross_input_token_savings": gross_input_token_savings,
+                "gross_output_token_savings": gross_output_token_savings,
+                "gross_total_token_savings": gross_total_token_savings,
+                "base_compute_usd": f"{static_compute_usd:.6f}",
+                "treatment_compute_usd": f"{tp_compute_usd:.6f}",
+                "overhead_compute_usd": f"{overhead_compute_usd:.6f}",
+                "gross_economic_savings_usd": f"{gross_economic_savings_usd:.6f}",
+                "net_economic_savings_usd": f"{net_economic_savings_usd:.6f}",
+                "cache_telemetry_complete": cache_complete_both,
+                "cache_dependent_cost_complete": cache_complete_both,
+                "savings_eligible": savings_eligible,
+                "savings_ineligible_reasons": ineligible_reasons,
+            }
+
+        serialized_runs = [
+            {
+                "task_id": r.task_id,
+                "condition": r.condition,
+                "success": r.success,
+                "turns": r.turns,
+                "tool_calls": r.tool_calls,
+                "failed_tool_calls": r.failed_tool_calls,
+                "modified_files": list(r.modified_files),
+                "input_tokens": r.input_tokens,
+                "cached_tokens": r.cached_tokens,
+                "uncached_tokens": r.uncached_tokens,
+                "output_tokens": r.output_tokens,
+                "model_duration_ms": r.model_duration_ms,
+                "wall_clock_ms": r.wall_clock_ms,
+                "failure_reason": r.failure_reason,
+                "integrity_verified": r.integrity_verified,
+                "telemetry_complete": r.telemetry_complete,
+                "cache_telemetry_complete": r.cache_telemetry_complete,
+                "accessed_navigation_artifact": r.accessed_navigation_artifact,
+                "navigation_artifact_access_count": r.navigation_artifact_access_count,
+                "navigation_artifact_paths": list(r.navigation_artifact_paths),
+                "turn_diagnostics": [asdict(d) for d in r.turn_diagnostics],
+            }
+            for r in all_runs
+        ]
+
+        candidate_record = overhead_info.get("candidate_selected")
+
+        return BenchmarkReport(
+            model=self.config.model,
+            tasks=tuple(t.task_id for t in self.holdout_tasks),
+            splits=splits_meta,
+            conditions=summaries,
+            runs=serialized_runs,
+            per_task_results=per_task,
+            optimization_overhead=overhead_info,
+            tokenpilot_delta_vs_baseline=delta_vs_base,
+            tokenpilot_delta_vs_static=delta_vs_static,
+            selected_decision=selected_decision,
+            selection_rationale=selection_rationale,
+            validation_evaluations=validation_records,
+            selected_candidate=candidate_record,
+            measurable_run=measurable_run,
+            comparison_eligible=comparison_eligible,
+            benchmark_mode=benchmark_mode,
+        )

@@ -106,11 +106,128 @@ def main(argv: list[str] | None = None) -> None:
         "--output", type=Path, default=Path(".tokenpilot") / "runs" / "optimization.json"
     )
 
+    benchmark_parser = commands.add_parser(
+        "benchmark", help="Run the local coding-agent benchmark comparison across conditions"
+    )
+    benchmark_parser.add_argument("--model", type=str, default="qwen3:4b")
+    benchmark_parser.add_argument("--endpoint", type=str, default="http://127.0.0.1:11434")
+    benchmark_parser.add_argument("--allow-local-inference", action="store_true")
+    benchmark_parser.add_argument(
+        "--condition",
+        choices=["all", "baseline", "static", "tokenpilot"],
+        default="all",
+        help="Condition(s) to evaluate (default: all)",
+    )
+    benchmark_parser.add_argument(
+        "--task",
+        type=str,
+        default="all",
+        help="Task ID to evaluate or 'all' (default: all)",
+    )
+    benchmark_parser.add_argument(
+        "--train-task",
+        type=str,
+        default=None,
+        help="Task ID for training split (default: rsa-assert-int-bool)",
+    )
+    benchmark_parser.add_argument(
+        "--validation-task",
+        type=str,
+        default=None,
+        help="Task ID for validation split (default: rsa-byte-size-negative)",
+    )
+    benchmark_parser.add_argument(
+        "--holdout-task",
+        type=str,
+        default=None,
+        help="Task ID for holdout split (default: rsa-int2bytes-fill-size)",
+    )
+    benchmark_parser.add_argument(
+        "--require-sealed-holdout",
+        action="store_true",
+        help="Enforce strict holdout isolation; fail if splits overlap or holdout is not sealed",
+    )
+    benchmark_parser.add_argument("--max-turns", type=int, default=8)
+    benchmark_parser.add_argument("--timeout", type=float, default=180.0)
+    benchmark_parser.add_argument("--repetitions", type=int, default=1)
+    benchmark_parser.add_argument("--dry-run", action="store_true")
+    benchmark_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path(".tokenpilot") / "runs" / "benchmark.json",
+    )
+
     args = parser.parse_args(argv)
     if args.command == "demo":
         result = demo(args.project.resolve(), args.output.resolve())
         print(json.dumps(result, indent=2))
         print(f"\nReports written to: {args.output.resolve()}")
+        return
+
+    if args.command == "benchmark":
+        from .benchmark.runner import BenchmarkRunner
+        from .benchmark.tasks import BENCHMARK_TASKS, get_task_by_id
+        from .ollama_agent import OllamaAgentConfig
+
+        tasks_to_run = (
+            BENCHMARK_TASKS
+            if args.task == "all"
+            else (get_task_by_id(args.task),)
+        )
+        conditions_to_run = (
+            ("baseline", "static", "tokenpilot")
+            if args.condition == "all"
+            else (args.condition,)
+        )
+
+        if args.dry_run:
+            print(
+                json.dumps(
+                    {
+                        "benchmark": "local-coding-agent",
+                        "model": args.model,
+                        "endpoint": args.endpoint,
+                        "conditions": list(conditions_to_run),
+                        "tasks": [t.task_id for t in tasks_to_run],
+                        "max_turns": args.max_turns,
+                        "timeout_seconds": args.timeout,
+                        "repetitions": args.repetitions,
+                        "allow_local_inference": args.allow_local_inference,
+                    },
+                    indent=2,
+                )
+            )
+            return
+
+        agent_config = OllamaAgentConfig(
+            model=args.model,
+            endpoint=args.endpoint,
+            max_turns=args.max_turns,
+            timeout_seconds=args.timeout,
+            allow_local_inference=args.allow_local_inference,
+        )
+        train_tasks = (get_task_by_id(args.train_task),) if args.train_task else None
+        validation_tasks = (get_task_by_id(args.validation_task),) if args.validation_task else None
+        holdout_tasks = (get_task_by_id(args.holdout_task),) if args.holdout_task else None
+
+        runner = BenchmarkRunner(
+            agent_config,
+            tasks=tasks_to_run if not (train_tasks or validation_tasks or holdout_tasks) else None,
+            train_tasks=train_tasks,
+            validation_tasks=validation_tasks,
+            holdout_tasks=holdout_tasks,
+        )
+        report = runner.run_comparison(
+            conditions=conditions_to_run,
+            repetitions=args.repetitions,
+            require_sealed_holdout=args.require_sealed_holdout,
+        )
+        output = args.output.resolve()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        report_dict = report.to_dict()
+        output.write_text(json.dumps(report_dict, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report_dict, indent=2))
+        print(f"\nBenchmark report written to: {output}")
         return
 
     project_root = Path(__file__).resolve().parents[2]
