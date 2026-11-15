@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 import httpx2
@@ -17,7 +18,11 @@ from tokenpilot.benchmark.tasks import (
     TASK_TINYDB_QUERIES_MATCHES_FLAGS,
     TASK_TINYDB_STORAGE_READONLY_WRITE,
 )
-from tokenpilot.evidence import export_evidence_bundle, verify_evidence_bundle
+from tokenpilot.evidence import (
+    compute_file_sha256,
+    export_evidence_bundle,
+    verify_evidence_bundle,
+)
 from tokenpilot.ollama_agent import CodingAgentRun, OllamaAgentConfig
 from tokenpilot.optimization.ablation import run_policy_ablation
 from tokenpilot.optimization.gate import (
@@ -639,6 +644,77 @@ class PolicyAblationTests(unittest.TestCase):
         self.assertIn("`adaptive_gate`", md)
         self.assertIn("`always_no_change`", md)
 
+    def test_ablation_includes_measured_gate_compute_costs(self) -> None:
+        """Measured gate evaluation compute costs are included in ablation economic totals and cost-per-task."""
+        tasks = (
+            TASK_ASSERT_INT,
+            TASK_BYTE_SIZE,
+        )
+
+        def make_run(tid: str, cond: str, in_tok: int, out_tok: int, wall_ms: float) -> CodingAgentRun:
+            return CodingAgentRun(
+                task_id=tid,
+                condition=cond,
+                success=True,
+                turns=2,
+                tool_calls=1,
+                failed_tool_calls=0,
+                modified_files=(),
+                input_tokens=in_tok,
+                cached_tokens=None,
+                uncached_tokens=None,
+                output_tokens=out_tok,
+                model_duration_ms=wall_ms * 0.8,
+                wall_clock_ms=wall_ms,
+                tool_time_ms=10.0,
+                tool_events=(),
+            )
+
+        base_runs = {
+            TASK_ASSERT_INT.task_id: make_run(TASK_ASSERT_INT.task_id, "baseline", 2000, 200, 1000.0),
+            TASK_BYTE_SIZE.task_id: make_run(TASK_BYTE_SIZE.task_id, "baseline", 4000, 400, 2000.0),
+        }
+        static_runs = {
+            TASK_ASSERT_INT.task_id: make_run(TASK_ASSERT_INT.task_id, "static", 2000, 200, 1000.0),
+            TASK_BYTE_SIZE.task_id: make_run(TASK_BYTE_SIZE.task_id, "static", 3000, 300, 1500.0),
+        }
+        res_runs = {
+            TASK_ASSERT_INT.task_id: make_run(TASK_ASSERT_INT.task_id, "tokenpilot", 2000, 200, 1000.0),
+            TASK_BYTE_SIZE.task_id: make_run(TASK_BYTE_SIZE.task_id, "tokenpilot", 2500, 250, 1200.0),
+        }
+
+        result = run_policy_ablation(
+            tasks=tasks,
+            gate=self.gate,
+            baseline_runs=base_runs,
+            static_runs=static_runs,
+            researcher_runs=res_runs,
+            compute_rate=Decimal("2.00"),
+            target_reuse_n=100,
+        )
+
+        self.assertEqual(result.evaluation_mode, "synthetic_simulation")
+        md = result.render_markdown()
+        self.assertIn("Synthetic Simulation / Offline Policy Ablation", md)
+
+        gate_summary = result.policies["adaptive_gate"]
+        self.assertGreater(gate_summary.gate_overhead_ms, 0.0)
+
+        # Expected gate evaluation compute cost: gate_overhead_ms in hours * $2.00/hr
+        expected_gate_eval_cost = (
+            Decimal(str(gate_summary.gate_overhead_ms / 1000.0)) / Decimal("3600.0")
+        ) * Decimal("2.00")
+
+        opt_cost = Decimal(gate_summary.optimization_compute_usd)
+        self.assertGreaterEqual(opt_cost, Decimal(f"{expected_gate_eval_cost:.6f}"))
+
+        total_cost = Decimal(gate_summary.total_cost_usd)
+        cpp = Decimal(gate_summary.cost_per_successful_task_usd)
+
+        # Confirm gate evaluation cost is incorporated into total_cost and cost_per_successful_task
+        self.assertGreater(total_cost, Decimal("0.000000"))
+        self.assertEqual(cpp, Decimal(f"{(total_cost / Decimal(gate_summary.tasks_passed)):.6f}"))
+
 
 class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
     """End-to-end integration of Adaptive Optimization Gate with BenchmarkRunner and Evidence."""
@@ -795,10 +871,16 @@ class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
 
         self.assertEqual(report.selected_decision, "adaptive_gate")
         self.assertIn("Workload-aware adaptive gate routing", report.selection_rationale)
+        self.assertEqual(report.benchmark_mode, "smoke_only")
         self.assertIsNotNone(report.gate_decision)
+        self.assertEqual(report.gate_decision.get("decision"), "adaptive_gate")
+        self.assertEqual(report.gate_decision.get("aggregate_decision"), "adaptive_gate")
         task_decs = report.gate_decision.get("task_decisions", {})
         self.assertEqual(task_decs[TASK_ASSERT_INT.task_id]["decision"], "no_change")
         self.assertEqual(task_decs[TASK_TINYDB_STORAGE_READONLY_WRITE.task_id]["decision"], "static")
+        task_treats = report.gate_decision.get("task_treatments", {})
+        self.assertEqual(task_treats[TASK_ASSERT_INT.task_id], "no_change")
+        self.assertEqual(task_treats[TASK_TINYDB_STORAGE_READONLY_WRITE.task_id], "static")
 
         # Confirm the first direct-file task DID NOT force NO_CHANGE across the entire run:
         # The TinyDB task materialized a navigation artifact under the tokenpilot arm
@@ -816,6 +898,7 @@ class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
             result = verify_evidence_bundle(bundle_dir)
             self.assertTrue(result.valid, f"Verification failed: {result.errors}")
             self.assertTrue(result.checks["check_claim_validity"])
+            self.assertEqual(result.summary["benchmark_mode"], "smoke_only")
 
         client.close()
 
@@ -953,6 +1036,80 @@ class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
             result = verify_evidence_bundle(bundle_dir)
             self.assertFalse(result.valid)
             self.assertTrue(any("researcher was never executed" in e for e in result.errors))
+
+        client.close()
+
+    def test_verifier_catches_tampered_task_decisions_with_recomputed_checksums(self) -> None:
+        """Verifier catches tampered task decisions even when bundle checksums are recalculated."""
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 90,
+                        "eval_count": 20,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        mixed_tasks = [TASK_ASSERT_INT, TASK_TINYDB_STORAGE_READONLY_WRITE]
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=mixed_tasks,
+            train_tasks=[TASK_ASSERT_INT, TASK_TINYDB_OPERATIONS_INCREMENT],
+            validation_tasks=[TASK_BYTE_SIZE, TASK_TINYDB_QUERIES_MATCHES_FLAGS],
+            holdout_tasks=mixed_tasks,
+            use_adaptive_gate=True,
+            target_reuse_n=1,
+        )
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+        )
+
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir)
+            initial_result = verify_evidence_bundle(bundle_dir)
+            self.assertTrue(initial_result.valid)
+
+            # Tamper manifest.json: change TinyDB decision from 'static' to 'no_change'
+            manifest_p = bundle_dir / "manifest.json"
+            m_data = json.loads(manifest_p.read_text(encoding="utf-8"))
+            m_data["candidate_provenance"]["gate_decision"]["task_decisions"][
+                TASK_TINYDB_STORAGE_READONLY_WRITE.task_id
+            ]["decision"] = "no_change"
+
+            manifest_p.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+            # Recompute checksums to isolate task-decision semantic audit
+            chk_p = bundle_dir / "checksums.sha256"
+            lines = chk_p.read_text(encoding="utf-8").splitlines()
+            new_lines = []
+            for l in lines:
+                if "manifest.json" in l:
+                    new_lines.append(f"{compute_file_sha256(manifest_p)}  manifest.json")
+                else:
+                    new_lines.append(l)
+            chk_p.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertFalse(result.checks["check_claim_validity"])
+            # Fails closed on mismatch between task_decision and task_treatments/runs/materialized artifacts
+            self.assertTrue(
+                any(
+                    "treatment mismatch" in e or "materialization violation" in e
+                    for e in result.errors
+                ),
+                f"Expected treatment or materialization error, got: {result.errors}",
+            )
 
         client.close()
 

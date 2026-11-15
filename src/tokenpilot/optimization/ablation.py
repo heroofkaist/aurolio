@@ -248,8 +248,9 @@ def run_policy_ablation(
     gate_regressions: list[str] = []
     false_negative_abstentions: list[str] = []
 
-    # Track unique repositories for amortized researcher invocation
+    # Track unique repositories for amortized researcher invocation and static index
     repos_with_researcher: set[str] = set()
+    repos_with_static: set[str] = set()
 
     for task in task_list:
         training_run = [base_map[task.task_id]] if task.task_id in base_map else None
@@ -293,6 +294,11 @@ def run_policy_ablation(
             if base_run and base_run.success and run and not run.success:
                 gate_regressions.append(task.task_id)
 
+            if task.repo_name not in repos_with_static:
+                repos_with_static.add(task.repo_name)
+                static_overhead_ms = 15.0
+                gate_opt_cost += (Decimal(str(static_overhead_ms / 1000.0)) / Decimal("3600.0")) * compute_rate
+
         elif decision.decision == GateDecisionType.RESEARCHER.value:
             run = res_map.get(task.task_id)
             if run:
@@ -310,8 +316,13 @@ def run_policy_ablation(
                 gate_opt_tokens += researcher_overhead_tokens
                 gate_opt_cost += (Decimal(str(researcher_overhead_ms / 1000.0)) / Decimal("3600.0")) * compute_rate
 
+    # Include measured gate evaluation compute cost in optimization compute overhead
+    gate_eval_cost = (Decimal(str(gate_total_ms / 1000.0)) / Decimal("3600.0")) * compute_rate
+    gate_opt_cost += gate_eval_cost
+
     gate_total_tokens = gate_agent_tokens + gate_opt_tokens
-    gate_total_cost = ((Decimal(str(gate_agent_ms / 1000.0)) / Decimal("3600.0")) * compute_rate) + gate_opt_cost
+    gate_agent_cost = (Decimal(str(gate_agent_ms / 1000.0)) / Decimal("3600.0")) * compute_rate
+    gate_total_cost = gate_agent_cost + gate_opt_cost
     gate_cpp = (
         f"{(gate_total_cost / Decimal(gate_passed)):.6f}" if gate_passed > 0 else None
     )
@@ -325,7 +336,13 @@ def run_policy_ablation(
         optimization_tokens=gate_opt_tokens,
         total_tokens=gate_total_tokens,
         net_savings_tokens_vs_baseline=baseline_tokens - gate_total_tokens,
-        wall_clock_ms=round(gate_agent_ms + gate_total_ms + (len(repos_with_researcher) * researcher_overhead_ms), 2),
+        wall_clock_ms=round(
+            gate_agent_ms
+            + gate_total_ms
+            + (len(repos_with_researcher) * researcher_overhead_ms)
+            + (len(repos_with_static) * 15.0),
+            2,
+        ),
         optimization_compute_usd=f"{gate_opt_cost:.6f}",
         total_cost_usd=f"{gate_total_cost:.6f}",
         cost_per_successful_task_usd=gate_cpp,

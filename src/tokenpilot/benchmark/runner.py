@@ -510,6 +510,7 @@ class BenchmarkRunner:
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,
+                        effective_treatment=effective_task_condition,
                     )
                     runs.append(run_result)
         return runs
@@ -900,13 +901,6 @@ class BenchmarkRunner:
                     total_gate_ms += t_dec.evaluation_overhead_ms
 
                 first_dec = next(iter(task_decisions.values())) if task_decisions else None
-                if first_dec is not None:
-                    gate_decision_record = first_dec.to_dict()
-                    gate_decision_record["task_decisions"] = {
-                        tid: d.to_dict() for tid, d in task_decisions.items()
-                    }
-                    gate_decision_record["evaluation_overhead_ms"] = round(total_gate_ms, 3)
-
                 gate_compute_usd = (Decimal(str(total_gate_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
                 unique_decisions = {d.decision for d in task_decisions.values()}
                 wants_researcher = "researcher" in unique_decisions
@@ -917,25 +911,29 @@ class BenchmarkRunner:
                         selected_decision = "no_change"
                         selection_rationale = (
                             f"{first_dec.rationale} (optimizer chose NO CHANGE)."
-                            if "optimizer chose NO CHANGE" not in first_dec.rationale
-                            else first_dec.rationale
+                            if first_dec and "optimizer chose NO CHANGE" not in first_dec.rationale
+                            else (first_dec.rationale if first_dec else "All tasks chose NO CHANGE.")
                         )
                         effective_conditions = [
                             "no_change" if c == "tokenpilot" else c
                             for c in effective_conditions
                         ]
+                        for tid in task_decisions:
+                            task_treatments[tid] = "no_change"
                     elif unique_decisions == {"static"}:
                         active_candidate = None
                         selected_decision = "static"
                         selection_rationale = (
                             f"{first_dec.rationale} (chose static baseline)."
-                            if "chose static baseline" not in first_dec.rationale
-                            else first_dec.rationale
+                            if first_dec and "chose static baseline" not in first_dec.rationale
+                            else (first_dec.rationale if first_dec else "All tasks chose STATIC.")
                         )
                         effective_conditions = [
                             "static_catalog" if c == "tokenpilot" else c
                             for c in effective_conditions
                         ]
+                        for tid in task_decisions:
+                            task_treatments[tid] = "static"
                     else:
                         active_candidate = None
                         selected_decision = "adaptive_gate"
@@ -948,6 +946,22 @@ class BenchmarkRunner:
                         )
                         for tid, d in task_decisions.items():
                             task_treatments[tid] = "static" if d.decision == "static" else "no_change"
+
+                    if first_dec is not None:
+                        gate_decision_record = first_dec.to_dict()
+                        gate_decision_record["aggregate_decision"] = selected_decision
+                        gate_decision_record["decision"] = selected_decision
+                        gate_decision_record["reason_code"] = (
+                            "workload_aware_routing"
+                            if selected_decision == "adaptive_gate"
+                            else (first_dec.reason_code if len(unique_decisions) == 1 else f"aggregate_{selected_decision}")
+                        )
+                        gate_decision_record["rationale"] = selection_rationale
+                        gate_decision_record["task_decisions"] = {
+                            tid: d.to_dict() for tid, d in task_decisions.items()
+                        }
+                        gate_decision_record["task_treatments"] = dict(task_treatments)
+                        gate_decision_record["evaluation_overhead_ms"] = round(total_gate_ms, 3)
 
                     overhead_info = {
                         "optimization_measured": True,
@@ -978,19 +992,6 @@ class BenchmarkRunner:
                     active_candidate, res_decision, res_rationale, validation_records, overhead_info = (
                         self.run_researcher()
                     )
-                    if gate_decision_record is not None:
-                        overhead_info["gate"] = gate_decision_record
-                        overhead_info["gate_evaluation"] = {
-                            "elapsed_ms": round(total_gate_ms, 2),
-                            "compute_usd": f"{gate_compute_usd:.6f}",
-                        }
-                        tot_ms = overhead_info.get("total_overhead_elapsed_ms", 0.0) + total_gate_ms
-                        overhead_info["total_overhead_elapsed_ms"] = round(tot_ms, 2)
-                        tot_comp = (
-                            Decimal(str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000"))
-                            + gate_compute_usd
-                        )
-                        overhead_info["total_overhead_compute_usd"] = f"{tot_comp:.6f}"
 
                     if res_decision == "candidate" and active_candidate is not None:
                         for tid, d in task_decisions.items():
@@ -1031,6 +1032,36 @@ class BenchmarkRunner:
                         else:
                             selected_decision = "adaptive_gate"
                         selection_rationale = res_rationale
+
+                    if first_dec is not None:
+                        gate_decision_record = first_dec.to_dict()
+                        gate_decision_record["aggregate_decision"] = selected_decision
+                        gate_decision_record["decision"] = selected_decision
+                        gate_decision_record["reason_code"] = (
+                            "workload_aware_routing"
+                            if selected_decision == "adaptive_gate"
+                            else (first_dec.reason_code if len(unique_decisions) == 1 else f"aggregate_{selected_decision}")
+                        )
+                        gate_decision_record["rationale"] = selection_rationale
+                        gate_decision_record["task_decisions"] = {
+                            tid: d.to_dict() for tid, d in task_decisions.items()
+                        }
+                        gate_decision_record["task_treatments"] = dict(task_treatments)
+                        gate_decision_record["evaluation_overhead_ms"] = round(total_gate_ms, 3)
+
+                    if gate_decision_record is not None:
+                        overhead_info["gate"] = gate_decision_record
+                        overhead_info["gate_evaluation"] = {
+                            "elapsed_ms": round(total_gate_ms, 2),
+                            "compute_usd": f"{gate_compute_usd:.6f}",
+                        }
+                        tot_ms = overhead_info.get("total_overhead_elapsed_ms", 0.0) + total_gate_ms
+                        overhead_info["total_overhead_elapsed_ms"] = round(tot_ms, 2)
+                        tot_comp = (
+                            Decimal(str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000"))
+                            + gate_compute_usd
+                        )
+                        overhead_info["total_overhead_compute_usd"] = f"{tot_comp:.6f}"
             else:
                 active_candidate, selected_decision, selection_rationale, validation_records, overhead_info = (
                     self.run_researcher()
@@ -1440,6 +1471,7 @@ class BenchmarkRunner:
                 "split": r.split,
                 "task_id": r.task_id,
                 "condition": r.condition,
+                "effective_treatment": r.effective_treatment or r.condition,
                 "success": r.success,
                 "turns": r.turns,
                 "tool_calls": r.tool_calls,
