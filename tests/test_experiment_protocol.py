@@ -1,0 +1,645 @@
+"""Offline regression tests for Stage 7.1 frozen experiment protocols.
+
+Tests verify:
+- Deterministic protocol hashing and tamper resistance
+- Frozen task specs, upstream commits, and ground-truth test hashes
+- Pre-flight validation of runner configuration and disk test integrity
+- Strict adherence to frozen execution order and attempt matrix
+- Cumulative turn and wall-clock budget enforcement
+- Independent test grading and artifact access verification
+- Refusal of savings claims when artifacts are not accessed, tests fail, or tokens regress
+- Export and independent offline verification of protocol evidence bundles
+- Tamper detection for bundles with altered protocols or omitted runs
+- Resolution of Issue #10 historical provenance limitations without fabricating evidence
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import httpx2
+
+from tokenpilot.benchmark.protocol import (
+    ExperimentProtocol,
+    FrozenTaskSpec,
+    build_experiment_protocol,
+    create_stage7_pilot_protocol,
+)
+from tokenpilot.benchmark.runner import BenchmarkRunner
+from tokenpilot.benchmark.tasks import (
+    TASK_INT2BYTES,
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
+)
+from tokenpilot.evidence import (
+    CHECKSUMS_FILENAME,
+    MANIFEST_FILENAME,
+    METHODOLOGY_FILENAME,
+    RUNS_FILENAME,
+    SUMMARY_FILENAME,
+    compute_file_sha256,
+    export_evidence_bundle,
+    verify_evidence_bundle,
+)
+from tokenpilot.ollama_agent import OllamaAgentConfig
+
+
+def rehash_bundle(bundle_dir: Path) -> None:
+    """Helper to recompute checksums.sha256 for a test bundle after deliberate file edits."""
+    m_hash = compute_file_sha256(bundle_dir / MANIFEST_FILENAME)
+    meth_hash = compute_file_sha256(bundle_dir / METHODOLOGY_FILENAME)
+    r_hash = compute_file_sha256(bundle_dir / RUNS_FILENAME)
+    s_hash = compute_file_sha256(bundle_dir / SUMMARY_FILENAME)
+    chk_lines = [
+        f"{m_hash}  {MANIFEST_FILENAME}",
+        f"{meth_hash}  {METHODOLOGY_FILENAME}",
+        f"{r_hash}  {RUNS_FILENAME}",
+        f"{s_hash}  {SUMMARY_FILENAME}",
+    ]
+    (bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+
+class FrozenProtocolSpecificationTests(unittest.TestCase):
+    def test_frozen_protocol_determinism_and_hashing(self) -> None:
+        """Identical inputs produce identical protocol hashes; any alteration alters the hash."""
+        p1 = create_stage7_pilot_protocol()
+        p2 = create_stage7_pilot_protocol()
+        self.assertEqual(p1.protocol_hash, p2.protocol_hash)
+        self.assertEqual(len(p1.protocol_hash), 64)
+
+        # Altering max_turns alters hash
+        p_turns = create_stage7_pilot_protocol(max_turns=7)
+        self.assertNotEqual(p1.protocol_hash, p_turns.protocol_hash)
+
+        # Altering timeout alters hash
+        p_timeout = create_stage7_pilot_protocol(timeout_seconds=90.0)
+        self.assertNotEqual(p1.protocol_hash, p_timeout.protocol_hash)
+
+        # Altering task alters hash
+        p_tinydb = create_stage7_pilot_protocol(task=TASK_TINYDB_STORAGE_READONLY_WRITE)
+        self.assertNotEqual(p1.protocol_hash, p_tinydb.protocol_hash)
+
+        # Altering repetition count alters hash
+        p_rep2 = create_stage7_pilot_protocol(repetitions=2)
+        self.assertNotEqual(p1.protocol_hash, p_rep2.protocol_hash)
+
+    def test_frozen_protocol_save_load_and_tamper_detection(self) -> None:
+        """Protocol save and load round-trips cleanly and fails closed if tampered."""
+        proto = create_stage7_pilot_protocol()
+        with tempfile.TemporaryDirectory() as td:
+            fpath = Path(td) / "protocol.json"
+            proto.save(fpath)
+
+            loaded = ExperimentProtocol.load(fpath)
+            self.assertEqual(loaded.protocol_id, proto.protocol_id)
+            self.assertEqual(loaded.protocol_hash, proto.protocol_hash)
+            self.assertEqual(loaded.execution_order, proto.execution_order)
+            self.assertEqual(len(loaded.attempt_matrix), len(proto.attempt_matrix))
+
+            # Deliberate tampering with budget
+            data = json.loads(fpath.read_text(encoding="utf-8"))
+            data["budgets"]["max_total_turns"] = 999
+            fpath.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+            with self.assertRaises(ValueError) as ctx:
+                ExperimentProtocol.load(fpath)
+            self.assertIn("Protocol hash mismatch", str(ctx.exception))
+
+    def test_validate_runtime_config(self) -> None:
+        """Pre-flight configuration validation catches any mismatch with frozen parameters."""
+        proto = create_stage7_pilot_protocol()
+        matching_cfg = OllamaAgentConfig(
+            model="qwen3:4b",
+            endpoint="http://127.0.0.1:11434",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+            temperature=0.0,
+            max_tokens=4096,
+            think=False,
+        )
+        self.assertEqual(proto.validate_runtime_config(matching_cfg), [])
+
+        # Mismatched model
+        bad_model_cfg = OllamaAgentConfig(
+            model="qwen3:8b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        errs = proto.validate_runtime_config(bad_model_cfg)
+        self.assertTrue(any("configuration.model" in e for e in errs))
+
+        # Mismatched max_turns
+        bad_turns_cfg = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=8,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        errs = proto.validate_runtime_config(bad_turns_cfg)
+        self.assertTrue(any("configuration.max_turns" in e for e in errs))
+
+        # Mismatched allow_local_inference
+        bad_inf_cfg = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=False,
+        )
+        errs = proto.validate_runtime_config(bad_inf_cfg)
+        self.assertTrue(any("configuration.allow_local_inference" in e for e in errs))
+
+    def test_validate_test_integrity_detects_hash_tampering(self) -> None:
+        """Ground-truth test hashes on disk pass validation, while tampered hashes are rejected."""
+        proto = create_stage7_pilot_protocol()
+        # Pristine disk sources must pass with zero violations
+        violations = proto.validate_test_integrity()
+        self.assertEqual(violations, [])
+
+        # Tampered task test spec hash
+        tampered_task = FrozenTaskSpec(
+            task_id="rsa-int2bytes-fill-size",
+            repo_name="python-rsa",
+            repo_commit="42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+            target_file="rsa/transform.py",
+            test_command=("python3", "-m", "unittest", "tests.test_transform"),
+            failing_test_name="test_raises_ValueError_when_negative_fill_size",
+            trusted_test_relpath="tests/test_transform.py",
+            trusted_test_sha256="0000000000000000000000000000000000000000000000000000000000000000",
+            allowed_source_prefixes=("rsa",),
+        )
+        proto_tampered = build_experiment_protocol(
+            protocol_id="proto-tampered",
+            tasks=[TASK_INT2BYTES],
+        )
+        object.__setattr__(proto_tampered, "tasks", (tampered_task,))
+        violations = proto_tampered.validate_test_integrity()
+        self.assertTrue(len(violations) > 0)
+        self.assertIn("test file hash mismatch", violations[0])
+
+
+class ProtocolRunnerAndBudgetTests(unittest.TestCase):
+    def test_runner_executes_protocol_strictly_in_order(self) -> None:
+        """Protocol execution strictly follows frozen execution_order across alternating repetitions."""
+        executed_order: list[tuple[str, str, int]] = []
+
+        def mock_agent_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "Done"},
+                    "prompt_eval_count": 50,
+                    "prompt_eval_cached_count": 10,
+                    "eval_count": 15,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_agent_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+
+        orig_run_arm = runner.run_arm
+
+        def spied_run_arm(condition: str, tasks=None, repetition=1, split="holdout", **kwargs):
+            for t in (tasks or ()):
+                executed_order.append((t.task_id, condition, repetition))
+            return orig_run_arm(condition, tasks=tasks, repetition=repetition, split=split, **kwargs)
+
+        runner.run_arm = spied_run_arm  # type: ignore[method-assign]
+
+        proto = create_stage7_pilot_protocol(repetitions=2)
+        report = runner.run_protocol(proto)
+
+        expected_order = [
+            ("rsa-int2bytes-fill-size", "baseline", 1),
+            ("rsa-int2bytes-fill-size", "static", 1),
+            ("rsa-int2bytes-fill-size", "static", 2),
+            ("rsa-int2bytes-fill-size", "baseline", 2),
+        ]
+        self.assertEqual(executed_order, expected_order)
+        self.assertEqual(len(report.runs), 4)
+        self.assertEqual(report.protocol_hash, proto.protocol_hash)
+        client.close()
+
+    def test_runner_enforces_turn_budget_ceiling(self) -> None:
+        """Runner halts closed when cumulative turns reach protocol budget ceiling."""
+
+        def multi_turn_responder(request: httpx2.Request) -> httpx2.Response:
+            # Calls list_files each turn to consume turns
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "function": {"name": "list_files", "arguments": {"directory": "."}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 20,
+                    "eval_count": 5,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(multi_turn_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+
+        proto = build_experiment_protocol(
+            protocol_id="proto-low-turn-budget",
+            tasks=[TASK_INT2BYTES],
+            conditions=("baseline", "static"),
+            repetitions=1,
+            max_turns=6,
+            timeout_seconds=120.0,
+        )
+        # Manually clamp total turn budget to 3 turns (each attempt runs up to 6)
+        budgets_clamped = dict(proto.budgets)
+        budgets_clamped["max_total_turns"] = 3
+        object.__setattr__(proto, "budgets", budgets_clamped)
+
+        with self.assertRaises(RuntimeError) as ctx:
+            runner.run_protocol(proto)
+        self.assertIn("Protocol budget exceeded: cumulative turns", str(ctx.exception))
+        client.close()
+
+    def test_savings_refused_when_artifact_is_never_accessed(self) -> None:
+        """When treatment passes tests but never reads CATALOG.md, savings claims are strictly refused."""
+
+        def non_accessing_responder(request: httpx2.Request) -> httpx2.Response:
+            # Directly applies fix without reading CATALOG.md or NAVIGATION.md
+            body = json.loads(request.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_role = msgs[-1].get("role") if msgs else ""
+            if last_role == "tool":
+                # Summarize completion
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Fix applied successfully."},
+                        "prompt_eval_count": 50,
+                        "eval_count": 10,
+                    },
+                )
+            # Turn 1: call apply_patch directly
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-patch",
+                                "function": {
+                                    "name": "apply_patch",
+                                    "arguments": {
+                                        "path": "rsa/transform.py",
+                                        "target": "    if fill_size < 0:\n        return b''",
+                                        "replacement": "    if fill_size < 0:\n        raise ValueError('Negative fill_size')",
+                                    },
+                                },
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 80,
+                    "eval_count": 20,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(non_accessing_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+        proto = create_stage7_pilot_protocol()
+        report = runner.run_protocol(proto)
+
+        delta = report.tokenpilot_delta_vs_baseline
+        static_summary = report.conditions["static"]
+
+        self.assertEqual(static_summary.navigation_artifacts_accessed, 0)
+        self.assertFalse(delta["savings_eligible"])
+        self.assertFalse(delta["positive_net_savings"])
+        self.assertTrue(
+            any("Optimization artifact was not accessed by the agent" in r for r in delta["savings_ineligible_reasons"])
+        )
+        client.close()
+
+    def test_savings_refused_when_treatment_fails_tests(self) -> None:
+        """When treatment fails tests (0 passes), savings are strictly ineligible."""
+
+        def failing_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "Unable to fix bug."},
+                    "prompt_eval_count": 30,
+                    "eval_count": 8,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(failing_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+        proto = create_stage7_pilot_protocol()
+        report = runner.run_protocol(proto)
+
+        delta = report.tokenpilot_delta_vs_baseline
+        self.assertFalse(delta.get("savings_eligible", False))
+        self.assertFalse(delta.get("positive_net_savings", False))
+        self.assertTrue(
+            any("Zero tasks passed" in r for r in delta.get("savings_ineligible_reasons", []))
+        )
+        client.close()
+
+    def test_savings_refused_when_zero_token_reduction(self) -> None:
+        """When treatment uses equal or more tokens than baseline, savings are strictly ineligible."""
+
+        def high_token_responder(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "Fix applied."},
+                    "prompt_eval_count": 200,
+                    "eval_count": 100,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(high_token_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+        proto = create_stage7_pilot_protocol()
+        report = runner.run_protocol(proto)
+
+        delta = report.tokenpilot_delta_vs_baseline
+        self.assertFalse(delta.get("savings_eligible", False))
+        self.assertFalse(delta.get("positive_net_savings", False))
+        client.close()
+
+
+class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
+    def test_protocol_evidence_bundle_export_and_offline_verification(self) -> None:
+        """Protocol-governed benchmark exports a verifier-valid evidence bundle with commitment audit."""
+        call_count = 0
+
+        def faithful_agent_responder(request: httpx2.Request) -> httpx2.Response:
+            nonlocal call_count
+            call_count += 1
+            body = json.loads(request.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_msg = msgs[-1] if msgs else {}
+
+            if last_msg.get("role") == "tool":
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done."},
+                        "prompt_eval_count": 60,
+                        "prompt_eval_cached_count": 15,
+                        "eval_count": 10,
+                    },
+                )
+
+            # Turn 1: read CATALOG.md in static arm or read_file in baseline
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-read",
+                                "function": {
+                                    "name": "read_file",
+                                    "arguments": {"path": "CATALOG.md"},
+                                },
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 70,
+                    "prompt_eval_cached_count": 10,
+                    "eval_count": 15,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(faithful_agent_responder))
+        config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        runner = BenchmarkRunner(config, http_client=client)
+        proto = create_stage7_pilot_protocol()
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "stage7_pilot_bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Check files created
+            for req_file in (MANIFEST_FILENAME, SUMMARY_FILENAME, RUNS_FILENAME, METHODOLOGY_FILENAME, CHECKSUMS_FILENAME):
+                self.assertTrue((bundle_dir / req_file).is_file())
+
+            # Verify manifest contains protocol commitments
+            manifest = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+            self.assertIn("protocol", manifest)
+            self.assertIn("preregistration_commitment_sha256", manifest)
+            self.assertEqual(manifest["protocol"]["protocol_hash"], proto.protocol_hash)
+            self.assertEqual(manifest["preregistration_commitment_sha256"], proto.protocol_hash)
+
+            # Independent offline verification
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertTrue(result.valid, f"Verification failed with errors: {result.errors}")
+            self.assertEqual(len(result.errors), 0)
+            self.assertEqual(result.summary.get("protocol_id"), proto.protocol_id)
+            self.assertEqual(result.summary.get("protocol_hash"), proto.protocol_hash)
+
+        client.close()
+
+    def test_verifier_catches_tampered_protocol_hash(self) -> None:
+        """Offline verifier fails closed when manifest protocol definition does not match hash."""
+        # Use existing valid bundle test setup
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        # Minimal mock report with protocol
+        def dummy_resp(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
+
+        client = httpx2.Client(transport=httpx2.MockTransport(dummy_resp))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Tamper with protocol in manifest (change max_total_tokens budget)
+            manifest = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+            manifest["protocol"]["budgets"]["max_total_tokens"] = 999999
+            (bundle_dir / MANIFEST_FILENAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+            rehash_bundle(bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(any("Protocol hash mismatch" in e for e in result.errors))
+        client.close()
+
+    def test_verifier_catches_omitted_attempt_from_protocol_matrix(self) -> None:
+        """Offline verifier fails closed if an attempt declared in the attempt matrix is missing."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def dummy_resp(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
+
+        client = httpx2.Client(transport=httpx2.MockTransport(dummy_resp))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Delete the second run from runs.jsonl
+            runs_path = bundle_dir / RUNS_FILENAME
+            lines = runs_path.read_text(encoding="utf-8").splitlines()
+            runs_path.write_text(lines[0] + "\n", encoding="utf-8")
+
+            rehash_bundle(bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(any("Missing expected attempts from frozen attempt matrix" in e for e in result.errors))
+        client.close()
+
+    def test_verifier_catches_unauthorized_cloud_billing_for_local_inference(self) -> None:
+        """Verifier strictly rejects non-zero external API billing claims on local inference runs."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def dummy_resp(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
+
+        client = httpx2.Client(transport=httpx2.MockTransport(dummy_resp))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Manually inject cloud billing claim into summary.json
+            summary = json.loads((bundle_dir / SUMMARY_FILENAME).read_text(encoding="utf-8"))
+            summary["conditions"]["static"]["external_api_billing_usd"] = "5.00"
+            (bundle_dir / SUMMARY_FILENAME).write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+            rehash_bundle(bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(
+                any("forbid_cloud_billing_claims failed" in e or "False billing claim" in e for e in result.errors)
+            )
+        client.close()
+
+    def test_verifier_catches_savings_claim_without_artifact_access(self) -> None:
+        """Verifier strictly rejects bundles where savings are claimed without reading the optimization artifact."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def dummy_resp(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
+
+        client = httpx2.Client(transport=httpx2.MockTransport(dummy_resp))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Manually inject savings_eligible = True when navigation_artifacts_accessed == 0
+            summary = json.loads((bundle_dir / SUMMARY_FILENAME).read_text(encoding="utf-8"))
+            summary["tokenpilot_delta_vs_baseline"]["savings_eligible"] = True
+            (bundle_dir / SUMMARY_FILENAME).write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+            rehash_bundle(bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(
+                any("require_artifact_access_for_advantage failed" in e for e in result.errors)
+            )
+        client.close()
+
+    def test_historical_tinydb_bundle_passes_with_reconstructed_provenance_warning(self) -> None:
+        """Issue #10 regression: tinydb_bounded_run passes verification and warns on reconstructed_posthoc."""
+        bundle_path = Path("benchmarks/evidence/tinydb_bounded_run")
+        self.assertTrue(bundle_path.is_dir(), f"Historical bundle directory missing at: {bundle_path}")
+
+        result = verify_evidence_bundle(bundle_path)
+        self.assertTrue(result.valid, f"Verification failed with errors: {result.errors}")
+        self.assertEqual(len(result.errors), 0)
+
+        # Check configuration provenance
+        self.assertEqual(result.summary.get("configuration_provenance"), "reconstructed_posthoc")
+
+        # Check explicit audit warning
+        self.assertTrue(
+            any("reconstructed post-hoc" in w for w in result.warnings),
+            f"Expected warning for reconstructed post-hoc provenance not found in: {result.warnings}",
+        )
+
+        # Check methodology.md references TinyDB upstream
+        methodology_text = (bundle_path / METHODOLOGY_FILENAME).read_text(encoding="utf-8")
+        self.assertIn("tinydb upstream commit `429b27a513f0`", methodology_text)
+        self.assertNotIn("Python-RSA upstream commit", methodology_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

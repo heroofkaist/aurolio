@@ -1,0 +1,454 @@
+"""Frozen, reproducible experiment protocol specification and verification for TokenPilot benchmarks.
+
+Enforces pre-registration commitments before execution begins:
+- Frozen task specs, upstream commits, and ground-truth test SHA-256 hashes
+- Frozen runtime configuration, model identifier, and prompt settings
+- Frozen attempt matrix and execution order (alternating condition sequence)
+- Explicit budget bounds (turns, wall-clock seconds, tokens, compute cost)
+- Acceptance criteria (artifact access verification, independent test pass, no false savings)
+- Deterministic canonical protocol hashing
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from ..ollama_agent import CODING_AGENT_SYSTEM_PROMPT, OllamaAgentConfig
+from .tasks import (
+    BENCHMARK_REPO_COMMIT,
+    BENCHMARK_REPO_NAME,
+    RSA_REPO_SOURCE,
+    TASK_INT2BYTES,
+    TINYDB_REPO_SOURCE,
+    CodingTask,
+)
+
+PROTOCOL_SCHEMA_VERSION = "tokenpilot-protocol-v1"
+
+
+@dataclass(frozen=True)
+class FrozenTaskSpec:
+    """Immutable specification of a benchmark task evaluated under a frozen protocol."""
+
+    task_id: str
+    repo_name: str
+    repo_commit: str
+    target_file: str
+    test_command: tuple[str, ...]
+    failing_test_name: str
+    trusted_test_relpath: str
+    trusted_test_sha256: str
+    allowed_source_prefixes: tuple[str, ...]
+    task_type: str = "navigation_sensitive"
+    split: str = "holdout"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "allowed_source_prefixes": list(self.allowed_source_prefixes),
+            "failing_test_name": self.failing_test_name,
+            "repo_commit": self.repo_commit,
+            "repo_name": self.repo_name,
+            "split": self.split,
+            "target_file": self.target_file,
+            "task_id": self.task_id,
+            "task_type": self.task_type,
+            "test_command": list(self.test_command),
+            "trusted_test_relpath": self.trusted_test_relpath,
+            "trusted_test_sha256": self.trusted_test_sha256,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FrozenTaskSpec:
+        return cls(
+            task_id=str(data["task_id"]),
+            repo_name=str(data.get("repo_name", BENCHMARK_REPO_NAME)),
+            repo_commit=str(data.get("repo_commit", BENCHMARK_REPO_COMMIT)),
+            target_file=str(data["target_file"]),
+            test_command=tuple(str(x) for x in data["test_command"]),
+            failing_test_name=str(data["failing_test_name"]),
+            trusted_test_relpath=str(data["trusted_test_relpath"]),
+            trusted_test_sha256=str(data["trusted_test_sha256"]),
+            allowed_source_prefixes=tuple(str(x) for x in data["allowed_source_prefixes"]),
+            task_type=str(data.get("task_type", "navigation_sensitive")),
+            split=str(data.get("split", "holdout")),
+        )
+
+
+@dataclass(frozen=True)
+class FrozenAttemptSpec:
+    """Pre-registered execution attempt within the protocol attempt matrix."""
+
+    attempt_id: str
+    task_id: str
+    condition: str
+    effective_treatment: str
+    repetition: int
+    split: str = "holdout"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "attempt_id": self.attempt_id,
+            "condition": self.condition,
+            "effective_treatment": self.effective_treatment,
+            "repetition": self.repetition,
+            "split": self.split,
+            "task_id": self.task_id,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FrozenAttemptSpec:
+        return cls(
+            attempt_id=str(data["attempt_id"]),
+            task_id=str(data["task_id"]),
+            condition=str(data["condition"]),
+            effective_treatment=str(data.get("effective_treatment", data["condition"])),
+            repetition=int(data.get("repetition", 1)),
+            split=str(data.get("split", "holdout")),
+        )
+
+
+def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
+    """Resolve relative test path and compute its SHA-256 hash from repository source."""
+    test_mod = task.test_command[3] if len(task.test_command) > 3 else ""
+    test_rel = test_mod.replace(".", "/") + ".py"
+    test_path = task.repo_source / test_rel
+    if not test_path.is_file():
+        raise FileNotFoundError(f"Trusted test source not found for task '{task.task_id}' at: {test_path}")
+    test_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+    return test_rel, test_hash
+
+
+def freeze_task(task: CodingTask) -> FrozenTaskSpec:
+    """Freeze a CodingTask into an immutable FrozenTaskSpec with ground-truth test hash."""
+    test_rel, test_hash = compute_task_test_sha256(task)
+    return FrozenTaskSpec(
+        task_id=task.task_id,
+        repo_name=task.repo_name,
+        repo_commit=task.repo_commit,
+        target_file=task.target_file,
+        test_command=task.test_command,
+        failing_test_name=task.failing_test_name,
+        trusted_test_relpath=test_rel,
+        trusted_test_sha256=test_hash,
+        allowed_source_prefixes=task.allowed_source_prefixes,
+        task_type=task.task_type,
+        split=task.split,
+    )
+
+
+@dataclass(frozen=True)
+class ExperimentProtocol:
+    """Immutable, verifiable pre-registration protocol for benchmark execution."""
+
+    protocol_id: str
+    created_at: str
+    target_model: str
+    ollama_endpoint: str
+    runtime_config: dict[str, Any]
+    tasks: tuple[FrozenTaskSpec, ...]
+    conditions: tuple[str, ...]
+    repetitions: int
+    execution_order: tuple[tuple[str, str, int], ...]
+    attempt_matrix: tuple[FrozenAttemptSpec, ...]
+    budgets: dict[str, Any]
+    acceptance_criteria: dict[str, Any]
+    canonical_prompts: dict[str, str] = field(default_factory=dict)
+    model_digest: str | None = None
+    protocol_version: str = PROTOCOL_SCHEMA_VERSION
+    protocol_hash: str = ""
+
+    def compute_protocol_hash(self) -> str:
+        """Calculate canonical SHA-256 hash of the complete protocol content."""
+        canonical_dict = {
+            "acceptance_criteria": self.acceptance_criteria,
+            "attempt_matrix": [a.to_dict() for a in self.attempt_matrix],
+            "budgets": self.budgets,
+            "canonical_prompts": self.canonical_prompts,
+            "conditions": list(self.conditions),
+            "created_at": self.created_at,
+            "execution_order": [list(x) for x in self.execution_order],
+            "model_digest": self.model_digest,
+            "ollama_endpoint": self.ollama_endpoint,
+            "protocol_id": self.protocol_id,
+            "protocol_version": self.protocol_version,
+            "repetitions": self.repetitions,
+            "runtime_config": self.runtime_config,
+            "target_model": self.target_model,
+            "tasks": [t.to_dict() for t in self.tasks],
+        }
+        encoded = json.dumps(canonical_dict, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def to_dict(self) -> dict[str, Any]:
+        p_hash = self.protocol_hash or self.compute_protocol_hash()
+        return {
+            "acceptance_criteria": self.acceptance_criteria,
+            "attempt_matrix": [a.to_dict() for a in self.attempt_matrix],
+            "budgets": self.budgets,
+            "canonical_prompts": self.canonical_prompts,
+            "conditions": list(self.conditions),
+            "created_at": self.created_at,
+            "execution_order": [list(x) for x in self.execution_order],
+            "model_digest": self.model_digest,
+            "ollama_endpoint": self.ollama_endpoint,
+            "protocol_hash": p_hash,
+            "protocol_id": self.protocol_id,
+            "protocol_version": self.protocol_version,
+            "repetitions": self.repetitions,
+            "runtime_config": self.runtime_config,
+            "target_model": self.target_model,
+            "tasks": [t.to_dict() for t in self.tasks],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ExperimentProtocol:
+        tasks = tuple(FrozenTaskSpec.from_dict(t) for t in data.get("tasks", []))
+        attempts = tuple(FrozenAttemptSpec.from_dict(a) for a in data.get("attempt_matrix", []))
+        raw_order = data.get("execution_order", [])
+        order = tuple((str(x[0]), str(x[1]), int(x[2])) for x in raw_order)
+
+        proto = cls(
+            protocol_id=str(data["protocol_id"]),
+            created_at=str(data.get("created_at", "")),
+            target_model=str(data.get("target_model", "qwen3:4b")),
+            model_digest=data.get("model_digest"),
+            ollama_endpoint=str(data.get("ollama_endpoint", "http://127.0.0.1:11434")),
+            runtime_config=dict(data.get("runtime_config", {})),
+            tasks=tasks,
+            conditions=tuple(str(c) for c in data.get("conditions", ("baseline", "static"))),
+            repetitions=int(data.get("repetitions", 1)),
+            execution_order=order,
+            attempt_matrix=attempts,
+            budgets=dict(data.get("budgets", {})),
+            acceptance_criteria=dict(data.get("acceptance_criteria", {})),
+            canonical_prompts=dict(data.get("canonical_prompts", {})),
+            protocol_version=str(data.get("protocol_version", PROTOCOL_SCHEMA_VERSION)),
+            protocol_hash=str(data.get("protocol_hash", "")),
+        )
+        if not proto.protocol_hash:
+            object.__setattr__(proto, "protocol_hash", proto.compute_protocol_hash())
+        return proto
+
+    def save(self, path: Path) -> Path:
+        """Persist frozen protocol to JSON file."""
+        path = path.resolve()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        return path
+
+    @classmethod
+    def load(cls, path: Path) -> ExperimentProtocol:
+        """Load and validate frozen protocol from JSON file."""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        proto = cls.from_dict(data)
+        computed = proto.compute_protocol_hash()
+        if proto.protocol_hash and proto.protocol_hash != computed:
+            raise ValueError(
+                f"Protocol hash mismatch in {path}: file declared {proto.protocol_hash!r}, "
+                f"independently computed {computed!r}"
+            )
+        return proto
+
+    def validate_runtime_config(self, config: OllamaAgentConfig) -> list[str]:
+        """Verify that an active agent configuration matches frozen protocol parameters."""
+        mismatches: list[str] = []
+        cfg_map = {
+            "model": config.model,
+            "endpoint": config.endpoint,
+            "temperature": config.temperature,
+            "max_tokens": config.max_tokens,
+            "max_turns": config.max_turns,
+            "timeout_seconds": config.timeout_seconds,
+            "allow_local_inference": config.allow_local_inference,
+            "think": config.think,
+        }
+        for k, v in self.runtime_config.items():
+            if k in cfg_map and cfg_map[k] != v:
+                mismatches.append(f"configuration.{k}: expected {v!r}, got {cfg_map[k]!r}")
+        return mismatches
+
+    def validate_test_integrity(self, repo_sources: Mapping[str, Path] | None = None) -> list[str]:
+        """Verify ground-truth test files on disk match frozen cryptographic hashes."""
+        violations: list[str] = []
+        for t_spec in self.tasks:
+            repo_dir = None
+            if repo_sources and t_spec.repo_name in repo_sources:
+                repo_dir = repo_sources[t_spec.repo_name]
+            elif t_spec.repo_name == "tinydb":
+                repo_dir = TINYDB_REPO_SOURCE
+            else:
+                repo_dir = RSA_REPO_SOURCE
+
+            test_path = repo_dir / t_spec.trusted_test_relpath
+            if not test_path.is_file():
+                violations.append(f"Task {t_spec.task_id}: test file missing at {test_path}")
+                continue
+            cur_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+            if cur_hash != t_spec.trusted_test_sha256:
+                violations.append(
+                    f"Task {t_spec.task_id}: test file hash mismatch: expected {t_spec.trusted_test_sha256!r}, "
+                    f"computed {cur_hash!r} at {test_path}"
+                )
+        return violations
+
+
+def build_experiment_protocol(
+    *,
+    protocol_id: str,
+    tasks: Sequence[CodingTask],
+    conditions: Sequence[str] = ("baseline", "static"),
+    repetitions: int = 1,
+    model: str = "qwen3:4b",
+    endpoint: str = "http://127.0.0.1:11434",
+    model_digest: str | None = None,
+    temperature: float = 0.0,
+    max_tokens: int = 4096,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    allow_local_inference: bool = True,
+    think: bool = False,
+    compute_rate: Decimal = Decimal("2.00"),
+    created_at: str = "2026-11-15T00:00:00Z",
+) -> ExperimentProtocol:
+    """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
+    frozen_tasks = tuple(freeze_task(t) for t in tasks)
+    cond_list = tuple(conditions)
+
+    # Deterministic alternating execution order across repetitions
+    execution_order: list[tuple[str, str, int]] = []
+    attempt_matrix: list[FrozenAttemptSpec] = []
+
+    for rep in range(1, repetitions + 1):
+        cond_order = list(cond_list) if rep % 2 == 1 else list(reversed(cond_list))
+        for cond in cond_order:
+            for t_spec in frozen_tasks:
+                execution_order.append((t_spec.task_id, cond, rep))
+                aid = f"run-{cond}-{t_spec.task_id}-{rep}"
+                eff_treat = "static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond)
+                attempt_matrix.append(
+                    FrozenAttemptSpec(
+                        attempt_id=aid,
+                        task_id=t_spec.task_id,
+                        condition=cond,
+                        effective_treatment=eff_treat,
+                        repetition=rep,
+                        split=t_spec.split,
+                    )
+                )
+
+    total_attempts = len(attempt_matrix)
+    max_total_turns = total_attempts * max_turns
+    max_total_wall_sec = round(total_attempts * timeout_seconds, 1)
+    # Generous token safety bound: ~20k tokens per attempt
+    max_total_tokens = total_attempts * 25_000
+    max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
+
+    budgets = {
+        "compute_rate_usd_per_hour": f"{compute_rate:.2f}",
+        "max_estimated_compute_usd": str(max_compute_usd),
+        "max_external_billing_usd": "0.00",
+        "max_timeout_per_turn_seconds": timeout_seconds,
+        "max_total_tokens": max_total_tokens,
+        "max_total_turns": max_total_turns,
+        "max_total_wall_clock_seconds": max_total_wall_sec,
+        "max_turns_per_attempt": max_turns,
+        "total_attempts": total_attempts,
+    }
+
+    acceptance_criteria = {
+        "forbid_cloud_billing_claims": True,
+        "forbid_misleading_savings_claims": True,
+        "min_success_rate_for_savings": 1.0,
+        "require_artifact_access_for_advantage": True,
+        "require_independent_test_pass": True,
+    }
+
+    runtime_config = {
+        "allow_local_inference": allow_local_inference,
+        "endpoint": endpoint,
+        "max_tokens": max_tokens,
+        "max_turns": max_turns,
+        "model": model,
+        "temperature": temperature,
+        "think": think,
+        "timeout_seconds": timeout_seconds,
+    }
+
+    canonical_prompts = {
+        "system_prompt": CODING_AGENT_SYSTEM_PROMPT,
+        "system_prompt_sha256": hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "user_prompt_template": (
+            "Bug Report for Task {task_id}:\n"
+            "{issue_description}\n\n"
+            "Failing Test Command:\n{test_command}\n\n"
+            "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+        ),
+    }
+
+    proto = ExperimentProtocol(
+        protocol_id=protocol_id,
+        created_at=created_at,
+        target_model=model,
+        model_digest=model_digest,
+        ollama_endpoint=endpoint,
+        runtime_config=runtime_config,
+        tasks=frozen_tasks,
+        conditions=cond_list,
+        repetitions=repetitions,
+        execution_order=tuple(execution_order),
+        attempt_matrix=tuple(attempt_matrix),
+        budgets=budgets,
+        acceptance_criteria=acceptance_criteria,
+        canonical_prompts=canonical_prompts,
+    )
+    p_hash = proto.compute_protocol_hash()
+    return ExperimentProtocol(
+        protocol_id=proto.protocol_id,
+        created_at=proto.created_at,
+        target_model=proto.target_model,
+        model_digest=proto.model_digest,
+        ollama_endpoint=proto.ollama_endpoint,
+        runtime_config=proto.runtime_config,
+        tasks=proto.tasks,
+        conditions=proto.conditions,
+        repetitions=proto.repetitions,
+        execution_order=proto.execution_order,
+        attempt_matrix=proto.attempt_matrix,
+        budgets=proto.budgets,
+        acceptance_criteria=proto.acceptance_criteria,
+        canonical_prompts=proto.canonical_prompts,
+        protocol_version=proto.protocol_version,
+        protocol_hash=p_hash,
+    )
+
+
+def create_stage7_pilot_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 6,
+    timeout_seconds: float = 120.0,
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.1 minimal bounded pilot protocol.
+
+    Compares Baseline vs Deterministic STATIC on one navigation-sensitive task
+    with strictly bounded turns, wall time, and zero paid API calls.
+    """
+    target_task = task or TASK_INT2BYTES
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-pilot-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-15T12:00:00Z",
+    )

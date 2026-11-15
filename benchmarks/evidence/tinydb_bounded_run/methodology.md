@@ -32,7 +32,7 @@
 
 ## 4. Benchmark Task & Test Provenance
 
-- **Upstream Baseline**: Python-RSA upstream commit `42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea`.
+- **Upstream Baseline**: tinydb upstream commit `429b27a513f0`.
 - **Evaluation Test Scope**: Benchmark evaluation tests contain targeted regression assertions and defect reproductions that may extend or differ from the raw upstream checkout to ensure automated, reproducible grading.
 
 ## 5. Economic Accounting & Denominator Integrity

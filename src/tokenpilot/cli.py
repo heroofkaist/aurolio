@@ -162,6 +162,18 @@ def main(argv: list[str] | None = None) -> None:
     benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
     benchmark_parser.add_argument(
+        "--protocol",
+        type=Path,
+        default=None,
+        help="Path to frozen experiment protocol JSON file to execute",
+    )
+    benchmark_parser.add_argument(
+        "--protocol-preset",
+        choices=["stage7-pilot"],
+        default=None,
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot)",
+    )
+    benchmark_parser.add_argument(
         "--export-evidence",
         type=Path,
         default=None,
@@ -173,6 +185,25 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         default=Path(".tokenpilot") / "runs" / "benchmark.json",
     )
+
+    protocol_parser = commands.add_parser(
+        "protocol", help="Manage and verify frozen benchmark experiment protocols"
+    )
+    protocol_sub = protocol_parser.add_subparsers(dest="protocol_action", required=True)
+
+    proto_inspect = protocol_sub.add_parser("inspect", help="Inspect a frozen protocol JSON")
+    proto_inspect.add_argument("path", type=Path, help="Path to protocol JSON file")
+
+    proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
+    proto_export.add_argument("--preset", choices=["stage7-pilot"], default="stage7-pilot")
+    proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
+    proto_export.add_argument("--task", type=str, default="rsa-int2bytes-fill-size")
+    proto_export.add_argument("--repetitions", type=int, default=1)
+    proto_export.add_argument("--max-turns", type=int, default=6)
+    proto_export.add_argument("--timeout", type=float, default=120.0)
+
+    proto_val = protocol_sub.add_parser("validate", help="Validate test file hashes against frozen protocol")
+    proto_val.add_argument("path", type=Path, help="Path to protocol JSON file")
 
     verify_parser = commands.add_parser(
         "verify-evidence",
@@ -197,6 +228,54 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1)
         return
 
+    if args.command == "protocol":
+        if args.protocol_action == "export":
+            from .benchmark.protocol import create_stage7_pilot_protocol
+            from .benchmark.tasks import get_task_by_id
+
+            target_task = get_task_by_id(args.task)
+            proto = create_stage7_pilot_protocol(
+                task=target_task,
+                repetitions=args.repetitions,
+                max_turns=args.max_turns,
+                timeout_seconds=args.timeout,
+            )
+            out_p = proto.save(args.output)
+            print(
+                json.dumps(
+                    {
+                        "path": str(out_p),
+                        "protocol_hash": proto.protocol_hash,
+                        "protocol_id": proto.protocol_id,
+                        "status": "exported",
+                    },
+                    indent=2,
+                )
+            )
+            return
+
+        if args.protocol_action == "inspect":
+            from .benchmark.protocol import ExperimentProtocol
+
+            proto = ExperimentProtocol.load(args.path)
+            print(json.dumps(proto.to_dict(), indent=2))
+            return
+
+        if args.protocol_action == "validate":
+            from .benchmark.protocol import ExperimentProtocol
+
+            proto = ExperimentProtocol.load(args.path)
+            violations = proto.validate_test_integrity()
+            if violations:
+                print(f"Validation failed with {len(violations)} errors:")
+                for v in violations:
+                    print(f"  [ERROR] {v}")
+                raise SystemExit(1)
+            print(
+                f"Protocol '{proto.protocol_id}' test integrity validated successfully (hash: {proto.protocol_hash})."
+            )
+            return
+
     if args.command == "demo":
         result = demo(args.project.resolve(), args.output.resolve())
         print(json.dumps(result, indent=2))
@@ -204,9 +283,92 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if args.command == "benchmark":
+        from .benchmark.protocol import ExperimentProtocol, create_stage7_pilot_protocol
         from .benchmark.runner import BenchmarkRunner
         from .benchmark.tasks import BENCHMARK_TASKS, get_task_by_id
         from .ollama_agent import OllamaAgentConfig
+
+        # Protocol-driven benchmark execution
+        protocol: ExperimentProtocol | None = None
+        if getattr(args, "protocol_preset", None) == "stage7-pilot":
+            target_task = get_task_by_id(args.task) if args.task != "all" else None
+            protocol = create_stage7_pilot_protocol(
+                task=target_task,
+                repetitions=args.repetitions,
+                max_turns=args.max_turns if args.max_turns != 8 else 6,
+                timeout_seconds=args.timeout if args.timeout != 180.0 else 120.0,
+            )
+        elif getattr(args, "protocol", None) is not None:
+            protocol = ExperimentProtocol.load(args.protocol)
+
+        if protocol is not None:
+            agent_config = OllamaAgentConfig(
+                model=protocol.target_model,
+                endpoint=protocol.ollama_endpoint,
+                max_turns=int(protocol.runtime_config.get("max_turns", args.max_turns)),
+                timeout_seconds=float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
+                allow_local_inference=bool(args.allow_local_inference or protocol.runtime_config.get("allow_local_inference", False)),
+                temperature=float(protocol.runtime_config.get("temperature", 0.0)),
+                max_tokens=int(protocol.runtime_config.get("max_tokens", 4096)),
+                think=bool(protocol.runtime_config.get("think", False)),
+            )
+
+            cfg_mismatches = protocol.validate_runtime_config(agent_config)
+            test_violations = protocol.validate_test_integrity()
+
+            if args.dry_run:
+                print(
+                    json.dumps(
+                        {
+                            "acceptance_criteria": protocol.acceptance_criteria,
+                            "attempt_matrix": [a.to_dict() for a in protocol.attempt_matrix],
+                            "benchmark": "frozen-protocol",
+                            "budgets": protocol.budgets,
+                            "conditions": list(protocol.conditions),
+                            "execution_order": [list(x) for x in protocol.execution_order],
+                            "preflight_validation": {
+                                "config_mismatches": cfg_mismatches,
+                                "config_valid": len(cfg_mismatches) == 0,
+                                "test_violations": test_violations,
+                                "tests_valid": len(test_violations) == 0,
+                            },
+                            "protocol_hash": protocol.protocol_hash,
+                            "protocol_id": protocol.protocol_id,
+                            "runtime_config": protocol.runtime_config,
+                            "tasks": [t.to_dict() for t in protocol.tasks],
+                        },
+                        indent=2,
+                    )
+                )
+                return
+
+            if cfg_mismatches:
+                raise ValueError(
+                    f"Runtime configuration mismatch with frozen protocol: {'; '.join(cfg_mismatches)}"
+                )
+            if test_violations:
+                raise ValueError(
+                    f"Test suite integrity mismatch with frozen protocol: {'; '.join(test_violations)}"
+                )
+
+            runner = BenchmarkRunner(agent_config)
+            report = runner.run_protocol(protocol)
+
+            if args.output:
+                out_path = args.output.resolve()
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+
+            if args.export_evidence:
+                from .evidence import export_evidence_bundle
+
+                export_evidence_bundle(report, args.export_evidence, config=agent_config)
+
+            print(
+                f"Protocol execution complete. Tasks: {len(report.tasks)}, Runs: {len(report.runs)}, "
+                f"Protocol: {protocol.protocol_id}"
+            )
+            return
 
         tasks_to_run = (
             BENCHMARK_TASKS
