@@ -1,0 +1,125 @@
+{
+  "benchmark_mode": "independent_benchmark",
+  "bundle_id": "offline-pilot-qwen3-4b-rsa-holdout",
+  "comparison_eligible": true,
+  "conditions": {
+    "baseline": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "baseline",
+      "cost_per_successful_task_usd": "0.006944",
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "0.006944",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 0,
+      "model_duration_seconds": 11.8,
+      "navigation_artifacts_accessed": 0,
+      "success_rate": 1.0,
+      "tasks_attempted": 1,
+      "tasks_passed": 1,
+      "telemetry_complete": true,
+      "total_cached_tokens": 0,
+      "total_input_tokens": 1820,
+      "total_navigation_artifact_reads": 0,
+      "total_output_tokens": 245,
+      "total_tokens": 2065,
+      "total_tool_calls": 3,
+      "total_turns": 3,
+      "total_uncached_tokens": 1820,
+      "wall_clock_seconds": 12.5
+    },
+    "static": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "static",
+      "cost_per_successful_task_usd": "0.006667",
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "0.006667",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 0,
+      "model_duration_seconds": 11.3,
+      "navigation_artifacts_accessed": 1,
+      "success_rate": 1.0,
+      "tasks_attempted": 1,
+      "tasks_passed": 1,
+      "telemetry_complete": true,
+      "total_cached_tokens": 0,
+      "total_input_tokens": 1750,
+      "total_navigation_artifact_reads": 1,
+      "total_output_tokens": 240,
+      "total_tokens": 1990,
+      "total_tool_calls": 3,
+      "total_turns": 3,
+      "total_uncached_tokens": 1750,
+      "wall_clock_seconds": 12.0
+    },
+    "tokenpilot": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "tokenpilot",
+      "cost_per_successful_task_usd": "0.006944",
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "0.006944",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 0,
+      "model_duration_seconds": 11.8,
+      "navigation_artifacts_accessed": 0,
+      "success_rate": 1.0,
+      "tasks_attempted": 1,
+      "tasks_passed": 1,
+      "telemetry_complete": true,
+      "total_cached_tokens": 0,
+      "total_input_tokens": 1820,
+      "total_navigation_artifact_reads": 0,
+      "total_output_tokens": 245,
+      "total_tokens": 2065,
+      "total_tool_calls": 3,
+      "total_turns": 3,
+      "total_uncached_tokens": 1820,
+      "wall_clock_seconds": 12.5
+    }
+  },
+  "data_origin": "synthetic_fixture",
+  "measurable_run": true,
+  "optimization_overhead": {
+    "optimization_measured": true,
+    "overhead_compute_cost_usd": "0.019444",
+    "overhead_input_tokens": 3800,
+    "overhead_output_tokens": 400,
+    "overhead_total_tokens": 4200,
+    "overhead_wall_clock_seconds": 35.0
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "selection_rationale": "Zero candidates demonstrated net reduction over baseline and static index; retained NO CHANGE baseline.",
+  "tokenpilot_delta_vs_baseline": {
+    "input_tokens_diff": 0,
+    "net_economic_savings_usd": "-0.019444",
+    "net_total_token_savings": -4200,
+    "positive_net_savings": false,
+    "savings_eligible": false,
+    "savings_ineligible_reasons": [
+      "Zero candidates demonstrated net reduction; retained NO CHANGE baseline."
+    ],
+    "total_tokens_diff": 0
+  },
+  "tokenpilot_delta_vs_static": {
+    "input_tokens_diff": 70,
+    "net_economic_savings_usd": "-0.019722",
+    "net_total_token_savings": -4275,
+    "positive_net_savings": false,
+    "savings_eligible": false,
+    "total_tokens_diff": 75
+  },
+  "validation_evaluations": {
+    "baseline": {
+      "tasks_passed": 1,
+      "total_tokens": 1800
+    },
+    "static": {
+      "tasks_passed": 1,
+      "total_tokens": 1750
+    }
+  }
+}
