@@ -370,8 +370,13 @@ class CodingToolExecutor:
         # Strict integrity check: test suites and non-allowlisted project paths cannot be edited
         if rel_posix.startswith("tests/") or rel_posix == "tests":
             raise PermissionError("Editing test files is strictly forbidden. Tests must remain unmodified.")
+
+        def _matches_prefix(path_str: str, prefix_str: str) -> bool:
+            clean_pfx = prefix_str.rstrip("/")
+            return path_str == clean_pfx or path_str.startswith(f"{clean_pfx}/")
+
         if self.allowed_source_prefixes is not None and not any(
-            rel_posix.startswith(pfx) for pfx in self.allowed_source_prefixes
+            _matches_prefix(rel_posix, pfx) for pfx in self.allowed_source_prefixes
         ):
             raise PermissionError(
                 f"Editing '{rel_posix}' is forbidden. Edits are restricted to allowed source prefixes: {self.allowed_source_prefixes}"
@@ -1022,7 +1027,10 @@ class OllamaTargetAgent:
             if p.startswith("tests/") or p == "tests":
                 integrity_verified = False
                 break
-            if allowed_source_prefixes is not None and not any(p.startswith(pfx) for pfx in allowed_source_prefixes):
+            if allowed_source_prefixes is not None and not any(
+                p == pfx.rstrip("/") or p.startswith(pfx.rstrip("/") + "/")
+                for pfx in allowed_source_prefixes
+            ):
                 integrity_verified = False
                 break
 

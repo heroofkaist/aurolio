@@ -136,6 +136,7 @@ Live requests may incur provider charges. The local limits are conservative expo
 - The experiment runner is implemented but has not been validated using paid live requests.
 - Local compute is included in net-cost calculations only when a local hourly rate is configured.
 - The offline demo is not the same as the live API experiment; its token counts remain proxies.
+- Process isolation on macOS and local developer workstations relies on application-level directory containment (`resolve()`, symlink rejection, path prefix matching) and disposable temporary working copies; it does not provide Linux cgroups, seccomp filtering, or kernel namespace virtualization. Production evaluation of untrusted agent models requires containerized sandboxes or microVMs with restricted networking.
 
 ## Development
 
