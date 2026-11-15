@@ -147,6 +147,17 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Enforce strict holdout isolation; fail if splits overlap or holdout is not sealed",
     )
+    benchmark_parser.add_argument(
+        "--adaptive-gate",
+        action="store_true",
+        help="Enable Adaptive Optimization Gate to intercept unbeneficial researcher invocation",
+    )
+    benchmark_parser.add_argument(
+        "--target-reuse-n",
+        type=int,
+        default=100,
+        help="Target workload reuse scenario N for gate break-even analysis (default: 100)",
+    )
     benchmark_parser.add_argument("--max-turns", type=int, default=8)
     benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
@@ -249,6 +260,8 @@ def main(argv: list[str] | None = None) -> None:
             conditions=conditions_to_run,
             repetitions=args.repetitions,
             require_sealed_holdout=args.require_sealed_holdout,
+            use_adaptive_gate=args.adaptive_gate,
+            target_reuse_n=args.target_reuse_n,
         )
         output = args.output.resolve()
         output.parent.mkdir(parents=True, exist_ok=True)

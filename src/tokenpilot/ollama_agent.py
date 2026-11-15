@@ -540,6 +540,7 @@ class CodingAgentRun:
     repetition: int = 1
     attempt_id: str | None = None
     split: str = "holdout"
+    effective_treatment: str | None = None
 
 
 def _extract_tool_calls(
@@ -712,6 +713,7 @@ class OllamaTargetAgent:
         repetition: int = 1,
         attempt_id: str | None = None,
         split: str = "holdout",
+        effective_treatment: str | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -1122,4 +1124,5 @@ class OllamaTargetAgent:
             repetition=repetition,
             attempt_id=attempt_id or f"run-{condition}-{task_id}-{repetition}",
             split=split,
+            effective_treatment=effective_treatment or condition,
         )

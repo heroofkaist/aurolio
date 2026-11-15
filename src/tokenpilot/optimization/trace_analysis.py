@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from ..tools import ToolEvent
+from ..tools import READ_TOOL_NAMES, SEARCH_TOOL_NAMES, ToolEvent
 
 
 @dataclass(frozen=True)
@@ -27,31 +27,47 @@ def diagnose_traces(
 
     successful = [event for event in events if event.success]
     diagnoses: list[TraceDiagnosis] = []
-    for tool_name, diagnosis_kind in (
-        ("search_files", "repeated_search"),
-        ("read_file", "repeated_file_read"),
-    ):
-        groups: dict[str, list[ToolEvent]] = defaultdict(list)
-        for event in successful:
-            if event.tool_name == tool_name:
-                groups[event.arguments_sha256].append(event)
-        repeated_events: list[ToolEvent] = []
-        for group in groups.values():
-            if len(group) > 1:
-                repeated_events.extend(group)
-        if repeated_events:
-            diagnoses.append(
-                TraceDiagnosis(
-                    diagnosis_kind,
-                    tuple(event.event_id for event in repeated_events),
-                    len(repeated_events),
-                )
+    # 1. Repeated searches across normalized search/list tool names
+    search_groups: dict[tuple[str, str], list[ToolEvent]] = defaultdict(list)
+    for event in successful:
+        if event.tool_name in SEARCH_TOOL_NAMES:
+            search_groups[(event.tool_name, event.arguments_sha256)].append(event)
+    repeated_search_events: list[ToolEvent] = []
+    for s_group in search_groups.values():
+        if len(s_group) > 1:
+            repeated_search_events.extend(s_group)
+    if repeated_search_events:
+        diagnoses.append(
+            TraceDiagnosis(
+                "repeated_search",
+                tuple(event.event_id for event in repeated_search_events),
+                len(repeated_search_events),
             )
+        )
 
+    # 2. Repeated file reads
+    read_groups: dict[str, list[ToolEvent]] = defaultdict(list)
+    for event in successful:
+        if event.tool_name in READ_TOOL_NAMES:
+            read_groups[event.arguments_sha256].append(event)
+    repeated_read_events: list[ToolEvent] = []
+    for r_group in read_groups.values():
+        if len(r_group) > 1:
+            repeated_read_events.extend(r_group)
+    if repeated_read_events:
+        diagnoses.append(
+            TraceDiagnosis(
+                "repeated_file_read",
+                tuple(event.event_id for event in repeated_read_events),
+                len(repeated_read_events),
+            )
+        )
+
+    # 3. Broad searches
     broad = [
         event
         for event in successful
-        if event.tool_name == "search_files"
+        if event.tool_name in SEARCH_TOOL_NAMES
         and event.result_item_count >= broad_search_threshold
     ]
     if broad:
@@ -63,6 +79,7 @@ def diagnose_traces(
             )
         )
 
+    # 4. Navigation loops
     by_task: dict[str, list[ToolEvent]] = defaultdict(list)
     for event in successful:
         by_task[event.task_id].append(event)
@@ -78,11 +95,9 @@ def diagnose_traces(
                 (event.tool_name, event.arguments_sha256) for event in second
             )
             tool_names = {event.tool_name for event in first}
-            if (
-                first_signature == second_signature
-                and "search_files" in tool_names
-                and "read_file" in tool_names
-            ):
+            has_search = any(name in SEARCH_TOOL_NAMES for name in tool_names)
+            has_read = any(name in READ_TOOL_NAMES for name in tool_names)
+            if first_signature == second_signature and has_search and has_read:
                 loop_events.update((event.event_id, event) for event in (*first, *second))
     if loop_events:
         diagnoses.append(
@@ -93,10 +108,11 @@ def diagnose_traces(
             )
         )
 
+    # 5. Empty searches
     empty = [
         event
         for event in successful
-        if event.tool_name == "search_files" and event.result_item_count == 0
+        if event.tool_name in SEARCH_TOOL_NAMES and event.result_item_count == 0
     ]
     if empty:
         diagnoses.append(
