@@ -81,6 +81,7 @@ def prepare_benchmark_workspace(
     condition: str,
     *,
     selected_candidate: Candidate | None = None,
+    allow_cross_repo: bool = False,
 ) -> dict[str, Any] | None:
     """Prepare a fresh, disposable benchmark workspace configured for the given arm.
 
@@ -132,11 +133,17 @@ def prepare_benchmark_workspace(
                 f"does not match expected identity {expected_id!r}"
             )
 
-        # Verify parent snapshot content_hash
-        if selected_candidate.parent_hash != snapshot.content_hash:
+        # Verify parent snapshot content_hash unless cross-repo strategy adaptation is permitted
+        if not allow_cross_repo and selected_candidate.parent_hash != snapshot.content_hash:
             raise ValueError(
                 f"Candidate parent snapshot mismatch: candidate expects {selected_candidate.parent_hash!r}, "
                 f"workspace snapshot is {snapshot.content_hash!r}"
+            )
+
+        # In multi-repository benchmarks, candidate strategies are adapted to target workspaces
+        if selected_candidate.transform not in ("navigation_map", "metadata_catalog"):
+            raise ValueError(
+                f"Unsupported candidate transform: {selected_candidate.transform!r}"
             )
 
         if selected_candidate.transform == "navigation_map":
@@ -271,10 +278,11 @@ class BenchmarkRunner:
             self.holdout_tasks = tuple(holdout_tasks or ())
         elif tasks is not None:
             task_list = tuple(tasks)
-            if len(task_list) == 3:
-                self.train_tasks = (task_list[0],)
-                self.validation_tasks = (task_list[1],)
-                self.holdout_tasks = (task_list[2],)
+            if len(task_list) >= 3 and len(task_list) % 3 == 0:
+                n = len(task_list) // 3
+                self.train_tasks = task_list[:n]
+                self.validation_tasks = task_list[n : 2 * n]
+                self.holdout_tasks = task_list[2 * n :]
             elif len(task_list) == 2:
                 self.train_tasks = (task_list[0],)
                 self.validation_tasks = (task_list[0],)
@@ -352,16 +360,23 @@ class BenchmarkRunner:
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
-        test_source = trusted_test_source or self.repo_source
         with OllamaTargetAgent(self.config, http_client=self.http_client) as agent:
             for task in target_tasks:
+                task_repo_source = getattr(task, "repo_source", None) or self.repo_source
+                task_test_source = trusted_test_source or task_repo_source
+                task_allowed_prefixes = (
+                    allowed_source_prefixes
+                    if allowed_source_prefixes is not None
+                    else (getattr(task, "allowed_source_prefixes", None) or ("rsa", "tinydb"))
+                )
                 with tempfile.TemporaryDirectory(prefix=f"tp-bench-{condition}-{task.task_id}-") as td:
                     workspace = Path(td)
                     prepare_benchmark_workspace(
-                        self.repo_source,
+                        task_repo_source,
                         workspace,
                         condition,
                         selected_candidate=selected_candidate,
+                        allow_cross_repo=True,
                     )
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
@@ -371,8 +386,8 @@ class BenchmarkRunner:
                         workspace=workspace,
                         condition=condition,
                         deadline=deadline,
-                        allowed_source_prefixes=allowed_source_prefixes,
-                        trusted_test_source=test_source,
+                        allowed_source_prefixes=task_allowed_prefixes,
+                        trusted_test_source=task_test_source,
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,

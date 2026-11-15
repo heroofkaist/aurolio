@@ -588,12 +588,95 @@ def export_evidence_bundle(
     summary_path.write_text(json.dumps(filtered_summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary_sha256 = compute_file_sha256(summary_path)
 
+    # Determine benchmark repo metadata dynamically from tasks in report
+    all_task_ids = set(report.tasks)
+    for s_tasks in report.splits.values():
+        if isinstance(s_tasks, (list, tuple)):
+            all_task_ids.update(s_tasks)
+    for r in report.runs:
+        if isinstance(r, dict) and "task_id" in r:
+            all_task_ids.add(r["task_id"])
+
+    task_repos: dict[str, dict[str, Any]] = {}
+    from .benchmark.tasks import REPOSITORIES, get_task_by_id
+
+    for tid in all_task_ids:
+        try:
+            t_obj = get_task_by_id(tid)
+            r_name = getattr(t_obj, "repo_name", "python-rsa")
+            if r_name in REPOSITORIES:
+                task_repos[r_name] = REPOSITORIES[r_name]
+        except KeyError:
+            pass
+
+    if len(task_repos) == 1:
+        r_info = next(iter(task_repos.values()))
+        b_repo_name = r_info["name"]
+        b_repo_commit = r_info["commit"]
+        b_repo_license = r_info["license"]
+        b_repo_upstream = r_info["upstream_url"]
+        b_repo_provenance = r_info["test_provenance"]
+        b_repo_dict: dict[str, Any] = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+        }
+    elif len(task_repos) > 1:
+        repo_names = sorted(task_repos.keys())
+        b_repo_name = f"multi-repo ({', '.join(repo_names)})"
+        commits = [task_repos[k]["commit"][:12] for k in repo_names]
+        b_repo_commit = "+".join(commits)
+        licenses = sorted({task_repos[k]["license"] for k in repo_names})
+        b_repo_license = ", ".join(licenses)
+        upstreams = [task_repos[k]["upstream_url"] for k in repo_names]
+        b_repo_upstream = ", ".join(upstreams)
+        b_repo_provenance = (
+            f"Multi-repository benchmark evaluating bug fixes and boundary conditions across {', '.join(repo_names)}; "
+            "test commands and assertions are frozen for automated evaluation."
+        )
+        b_repo_dict = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+            "repositories": [
+                {
+                    "name": r_data["name"],
+                    "upstream_url": r_data["upstream_url"],
+                    "commit": r_data["commit"],
+                    "license": r_data["license"],
+                    "test_provenance": r_data["test_provenance"],
+                }
+                for r_data in task_repos.values()
+            ],
+        }
+    else:
+        b_repo_name = BENCHMARK_REPO_NAME
+        b_repo_commit = BENCHMARK_REPO_COMMIT
+        b_repo_license = BENCHMARK_REPO_LICENSE
+        b_repo_upstream = BENCHMARK_REPO_UPSTREAM
+        b_repo_provenance = (
+            "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; "
+            "test commands and assertions are frozen for automated evaluation and may extend "
+            "or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea."
+        )
+        b_repo_dict = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+        }
+
     # 3. Write methodology.md
     methodology_text = render_methodology_markdown(
         bundle_id=b_id,
         model_id=agent_cfg.model,
-        benchmark_repo_name=BENCHMARK_REPO_NAME,
-        benchmark_repo_commit=BENCHMARK_REPO_COMMIT,
+        benchmark_repo_name=b_repo_name,
+        benchmark_repo_commit=b_repo_commit,
         splits_meta=report.splits,
         compute_rate=compute_rate,
         data_origin=data_origin,
@@ -629,17 +712,7 @@ def export_evidence_bundle(
             "expected_attempts": expected_attempts,
             "repetitions": max_reps,
         },
-        "benchmark_repo": {
-            "commit": BENCHMARK_REPO_COMMIT,
-            "license": BENCHMARK_REPO_LICENSE,
-            "name": BENCHMARK_REPO_NAME,
-            "test_provenance": (
-                "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; "
-                "test commands and assertions are frozen for automated evaluation and may extend "
-                "or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea."
-            ),
-            "upstream_url": BENCHMARK_REPO_UPSTREAM,
-        },
+        "benchmark_repo": b_repo_dict,
         "bundle_id": b_id,
         "candidate_provenance": {
             "decision": report.selected_decision,

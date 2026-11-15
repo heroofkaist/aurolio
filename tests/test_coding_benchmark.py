@@ -1,6 +1,7 @@
 """Tests for the coding benchmark suite, task definitions, and comparison runner."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -21,9 +22,20 @@ from tokenpilot.benchmark.tasks import (
     BENCHMARK_REPO_UPSTREAM,
     BENCHMARK_TASKS,
     DEFAULT_REPO_SOURCE,
+    RSA_REPO_SOURCE,
+    RSA_TASKS,
     TASK_ASSERT_INT,
     TASK_BYTE_SIZE,
     TASK_INT2BYTES,
+    TASK_TINYDB_OPERATIONS_INCREMENT,
+    TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
+    TINYDB_REPO_COMMIT,
+    TINYDB_REPO_LICENSE,
+    TINYDB_REPO_NAME,
+    TINYDB_REPO_SOURCE,
+    TINYDB_REPO_UPSTREAM,
+    TINYDB_TASKS,
     CodingTask,
     get_task_by_id,
 )
@@ -39,13 +51,24 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
         self.assertEqual(BENCHMARK_REPO_COMMIT, "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea")
         self.assertEqual(BENCHMARK_REPO_LICENSE, "Apache-2.0")
 
+        self.assertEqual(TINYDB_REPO_NAME, "tinydb")
+        self.assertEqual(TINYDB_REPO_UPSTREAM, "https://github.com/msiemens/tinydb")
+        self.assertEqual(TINYDB_REPO_COMMIT, "429b27a513f0ad301632379e55667dd99865fb16")
+        self.assertEqual(TINYDB_REPO_LICENSE, "MIT")
+
     def test_tasks_are_unique_and_defined(self) -> None:
-        self.assertEqual(len(BENCHMARK_TASKS), 3)
+        self.assertEqual(len(BENCHMARK_TASKS), 6)
+        self.assertEqual(len(RSA_TASKS), 3)
+        self.assertEqual(len(TINYDB_TASKS), 3)
+
         task_ids = [t.task_id for t in BENCHMARK_TASKS]
-        self.assertEqual(len(set(task_ids)), 3)
+        self.assertEqual(len(set(task_ids)), 6)
         self.assertIn("rsa-assert-int-bool", task_ids)
         self.assertIn("rsa-byte-size-negative", task_ids)
         self.assertIn("rsa-int2bytes-fill-size", task_ids)
+        self.assertIn("tinydb-operations-increment-type", task_ids)
+        self.assertIn("tinydb-queries-matches-flags", task_ids)
+        self.assertIn("tinydb-storage-readonly-write", task_ids)
 
         for task in BENCHMARK_TASKS:
             self.assertTrue(task.title.strip())
@@ -55,24 +78,31 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             self.assertTrue(task.initial_failure_reason.strip())
             self.assertTrue(task.reference_fix_description.strip())
             self.assertTrue(task.provenance.strip())
+            self.assertIn(task.task_type, ("navigation_sensitive", "direct_file_control"))
+            self.assertIn(task.defect_origin, ("upstream_historical", "synthetic_injected"))
+            self.assertTrue(task.repo_source.is_dir())
+            self.assertTrue(len(task.allowed_source_prefixes) > 0)
 
         # Lookup by ID
-        self.assertEqual(get_task_by_id("rsa-assert-int-bool"), TASK_ASSERT_INT)
+        for t in BENCHMARK_TASKS:
+            self.assertEqual(get_task_by_id(t.task_id), t)
         with self.assertRaises(KeyError):
             get_task_by_id("nonexistent-task")
 
     def test_baseline_repo_fails_all_tasks_before_fix(self) -> None:
-        self.assertTrue(DEFAULT_REPO_SOURCE.is_dir())
-        env = {
-            "PYTHONPATH": str(DEFAULT_REPO_SOURCE),
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-        }
+        self.assertTrue(RSA_REPO_SOURCE.is_dir())
+        self.assertTrue(TINYDB_REPO_SOURCE.is_dir())
+
         for task in BENCHMARK_TASKS:
+            env = {
+                "PYTHONPATH": str(task.repo_source),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
             proc = subprocess.run(
                 list(task.test_command),
                 check=False,
-                cwd=str(DEFAULT_REPO_SOURCE),
+                cwd=str(task.repo_source),
                 env=env,
                 capture_output=True,
                 text=True,
@@ -86,18 +116,16 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             )
 
     def test_reference_fix_passes_all_tasks(self) -> None:
-        env = {
-            "PYTHONPATH": str(DEFAULT_REPO_SOURCE),
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-        }
-        with tempfile.TemporaryDirectory() as td:
-            repo_copy = Path(td)
-            shutil.copytree(DEFAULT_REPO_SOURCE, repo_copy, dirs_exist_ok=True)
-            env["PYTHONPATH"] = str(repo_copy)
+        with tempfile.TemporaryDirectory() as td_rsa, tempfile.TemporaryDirectory() as td_tinydb:
+            rsa_copy = Path(td_rsa)
+            shutil.copytree(RSA_REPO_SOURCE, rsa_copy, dirs_exist_ok=True)
 
+            tinydb_copy = Path(td_tinydb)
+            shutil.copytree(TINYDB_REPO_SOURCE, tinydb_copy, dirs_exist_ok=True)
+
+            # --- RSA Fixes ---
             # Reference fix 1: rsa/core.py (reject bool in assert_int)
-            core_file = repo_copy / "rsa" / "core.py"
+            core_file = rsa_copy / "rsa" / "core.py"
             core_text = core_file.read_text(encoding="utf-8")
             core_fixed = core_text.replace(
                 "def assert_int(var: int, name: str) -> None:\n    if isinstance(var, int):",
@@ -106,7 +134,7 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             core_file.write_text(core_fixed, encoding="utf-8")
 
             # Reference fix 2: rsa/common.py (reject negative in byte_size)
-            common_file = repo_copy / "rsa" / "common.py"
+            common_file = rsa_copy / "rsa" / "common.py"
             common_text = common_file.read_text(encoding="utf-8")
             common_fixed = common_text.replace(
                 "def byte_size(number: int) -> int:\n",
@@ -115,7 +143,7 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             common_file.write_text(common_fixed, encoding="utf-8")
 
             # Reference fix 3: rsa/transform.py (reject negative fill_size)
-            tf_file = repo_copy / "rsa" / "transform.py"
+            tf_file = rsa_copy / "rsa" / "transform.py"
             tf_text = tf_file.read_text(encoding="utf-8")
             tf_fixed = tf_text.replace(
                 "def int2bytes(number: int, fill_size: int = 0) -> bytes:\n",
@@ -123,11 +151,45 @@ class BenchmarkTasksAndProvenanceTests(unittest.TestCase):
             )
             tf_file.write_text(tf_fixed, encoding="utf-8")
 
+            # --- TinyDB Fixes ---
+            # Reference fix 4: tinydb/operations.py (reject non-numeric in increment)
+            op_file = tinydb_copy / "tinydb" / "operations.py"
+            op_text = op_file.read_text(encoding="utf-8")
+            op_fixed = op_text.replace(
+                "    def transform(doc):\n        doc[field] += 1",
+                "    def transform(doc):\n        if isinstance(doc[field], bool) or not isinstance(doc[field], (int, float)):\n            raise TypeError('Cannot increment non-numeric field')\n        doc[field] += 1",
+            )
+            op_file.write_text(op_fixed, encoding="utf-8")
+
+            # Reference fix 5: tinydb/queries.py (include flags in Query.matches hash tuple)
+            q_file = tinydb_copy / "tinydb" / "queries.py"
+            q_text = q_file.read_text(encoding="utf-8")
+            q_fixed = q_text.replace(
+                "        return self._generate_test(test, ('matches', self._path, regex))",
+                "        return self._generate_test(test, ('matches', self._path, regex, flags))",
+            )
+            q_file.write_text(q_fixed, encoding="utf-8")
+
+            # Reference fix 6: tinydb/storages.py (reject write on read-only JSONStorage)
+            s_file = tinydb_copy / "tinydb" / "storages.py"
+            s_text = s_file.read_text(encoding="utf-8")
+            s_fixed = s_text.replace(
+                "    def write(self, data: Dict[str, Dict[str, Any]]):\n        # Move the cursor to the beginning of the file just in case\n        self._handle.seek(0)",
+                "    def write(self, data: Dict[str, Dict[str, Any]]):\n        if not any(c in self._mode for c in ('+', 'w', 'a')):\n            raise PermissionError('Cannot write to read-only storage')\n        # Move the cursor to the beginning of the file just in case\n        self._handle.seek(0)",
+            )
+            s_file.write_text(s_fixed, encoding="utf-8")
+
             for task in BENCHMARK_TASKS:
+                repo_target = rsa_copy if task.repo_name == "python-rsa" else tinydb_copy
+                env = {
+                    "PYTHONPATH": str(repo_target),
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                }
                 proc = subprocess.run(
                     list(task.test_command),
                     check=False,
-                    cwd=str(repo_copy),
+                    cwd=str(repo_target),
                     env=env,
                     capture_output=True,
                     text=True,
@@ -408,11 +470,11 @@ class BenchmarkRunnerTests(unittest.TestCase):
         client = httpx2.Client(transport=httpx2.MockTransport(mock_agent_responder))
         config = OllamaAgentConfig(max_turns=2, allow_local_inference=True)
 
-        h_task = BENCHMARK_TASKS[2]
+        h_task = RSA_TASKS[2]
         runner = BenchmarkRunner(
             config,
             http_client=client,
-            tasks=BENCHMARK_TASKS,
+            tasks=RSA_TASKS,
         )
 
         report = runner.run_comparison(
@@ -966,6 +1028,118 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertIn("cache_dependent_cost_complete", delta)
         self.assertTrue(delta["cache_telemetry_complete"])
         self.assertIn("Token reduction is a physical proxy", delta["economic_cost_accounting"])
+        client.close()
+
+    def test_multi_repo_splits_and_holdout_isolation(self) -> None:
+        """Default configuration uses balanced multi-repo splits that are fully isolated."""
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(config)
+
+        # Split compositions
+        self.assertEqual(len(runner.train_tasks), 2)
+        self.assertEqual(len(runner.validation_tasks), 2)
+        self.assertEqual(len(runner.holdout_tasks), 2)
+
+        # Disjoint task IDs
+        train_ids = {t.task_id for t in runner.train_tasks}
+        val_ids = {t.task_id for t in runner.validation_tasks}
+        holdout_ids = {t.task_id for t in runner.holdout_tasks}
+        self.assertEqual(len(train_ids & val_ids), 0)
+        self.assertEqual(len(train_ids & holdout_ids), 0)
+        self.assertEqual(len(val_ids & holdout_ids), 0)
+
+        # Multi-repo representation across splits
+        self.assertEqual({t.repo_name for t in runner.train_tasks}, {"python-rsa", "tinydb"})
+        self.assertEqual({t.repo_name for t in runner.validation_tasks}, {"python-rsa", "tinydb"})
+        self.assertEqual({t.repo_name for t in runner.holdout_tasks}, {"python-rsa", "tinydb"})
+
+        # Holdout isolation check
+        is_sealed, reason, mode = runner._verify_holdout_isolation()
+        self.assertTrue(is_sealed)
+        self.assertIsNone(reason)
+        self.assertEqual(mode, "independent_benchmark")
+
+        # Explicit task types and withheld file checks
+        # Negative controls explicitly name their target file
+        for t in (TASK_ASSERT_INT, TASK_TINYDB_OPERATIONS_INCREMENT):
+            self.assertEqual(t.task_type, "direct_file_control")
+            self.assertIn(t.target_file, t.description)
+
+        # Navigation-sensitive tasks withhold target file locations
+        for t in (
+            TASK_BYTE_SIZE,
+            TASK_INT2BYTES,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+            TASK_TINYDB_STORAGE_READONLY_WRITE,
+        ):
+            self.assertEqual(t.task_type, "navigation_sensitive")
+            self.assertNotIn(t.target_file, t.description)
+
+        # Provenance defect origins
+        self.assertEqual(TASK_ASSERT_INT.defect_origin, "upstream_historical")
+        self.assertEqual(TASK_BYTE_SIZE.defect_origin, "upstream_historical")
+        self.assertEqual(TASK_INT2BYTES.defect_origin, "upstream_historical")
+        self.assertEqual(TASK_TINYDB_QUERIES_MATCHES_FLAGS.defect_origin, "upstream_historical")
+        self.assertEqual(TASK_TINYDB_OPERATIONS_INCREMENT.defect_origin, "synthetic_injected")
+        self.assertEqual(TASK_TINYDB_STORAGE_READONLY_WRITE.defect_origin, "synthetic_injected")
+
+    def test_multi_repo_benchmark_run_and_evidence_export(self) -> None:
+        """Multi-repository benchmark executes across repos and exports a verifier-valid evidence bundle."""
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 60,
+                        "prompt_eval_cached_count": 10,
+                        "eval_count": 12,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(config, http_client=client)
+
+        report = runner.run_comparison(
+            conditions=("baseline", "static"),
+            repetitions=1,
+            optimization_overhead_tokens=150,
+            optimization_overhead_ms=3000.0,
+            optimization_measured=True,
+            require_sealed_holdout=True,
+        )
+
+        # 2 conditions x 2 holdout tasks (1 RSA + 1 TinyDB) x 1 rep = 4 runs
+        self.assertEqual(len(report.runs), 4)
+        run_task_ids = {r["task_id"] for r in report.runs}
+        self.assertEqual(run_task_ids, {"rsa-int2bytes-fill-size", "tinydb-storage-readonly-write"})
+
+        from tokenpilot.evidence import export_evidence_bundle, verify_evidence_bundle
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "multi_repo_bundle"
+            export_evidence_bundle(report, bundle_dir)
+
+            # Verify bundle manifest has multi-repo structure
+            manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+            repo_meta = manifest["benchmark_repo"]
+            self.assertIn("multi-repo", repo_meta["name"])
+            self.assertIn("python-rsa", repo_meta["name"])
+            self.assertIn("tinydb", repo_meta["name"])
+            self.assertIn("repositories", repo_meta)
+            self.assertEqual(len(repo_meta["repositories"]), 2)
+            self.assertEqual(repo_meta["license"], "Apache-2.0, MIT")
+
+            # Verify through independent offline evidence verifier
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertTrue(result.valid, f"Verification failed with errors: {result.errors}")
+            self.assertEqual(len(result.errors), 0)
+            for check_name, passed in result.checks.items():
+                self.assertTrue(passed, f"Check failed: {check_name}")
+
         client.close()
 
 
