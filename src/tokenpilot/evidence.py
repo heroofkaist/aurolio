@@ -1,0 +1,1651 @@
+"""Auditable Evidence Bundle format and offline cryptographic verifier for TokenPilot benchmarks.
+
+Enforces reproducibility, cryptographic integrity, split isolation, economic
+recalculation, attempt-matrix completeness, and privacy boundaries for coding-agent runs.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+from .benchmark.runner import BenchmarkReport
+from .benchmark.tasks import (
+    BENCHMARK_REPO_COMMIT,
+    BENCHMARK_REPO_LICENSE,
+    BENCHMARK_REPO_NAME,
+    BENCHMARK_REPO_UPSTREAM,
+)
+from .ollama_agent import OllamaAgentConfig
+from .optimization.candidates import candidate_identity
+
+EVIDENCE_SCHEMA_VERSION = "tokenpilot-evidence-v1"
+MANIFEST_FILENAME = "manifest.json"
+RUNS_FILENAME = "runs.jsonl"
+SUMMARY_FILENAME = "summary.json"
+METHODOLOGY_FILENAME = "methodology.md"
+CHECKSUMS_FILENAME = "checksums.sha256"
+
+REQUIRED_BUNDLE_FILES = (
+    MANIFEST_FILENAME,
+    RUNS_FILENAME,
+    SUMMARY_FILENAME,
+    METHODOLOGY_FILENAME,
+    CHECKSUMS_FILENAME,
+)
+
+EXPECTED_CHECKSUM_FILES = frozenset({
+    MANIFEST_FILENAME,
+    METHODOLOGY_FILENAME,
+    RUNS_FILENAME,
+    SUMMARY_FILENAME,
+})
+
+DATA_ORIGIN_SYNTHETIC = "synthetic_fixture"
+DATA_ORIGIN_OBSERVED = "observed_local"
+DATA_ORIGIN_ATTESTED = "externally_attested"
+VALID_DATA_ORIGINS = frozenset({
+    DATA_ORIGIN_SYNTHETIC,
+    DATA_ORIGIN_OBSERVED,
+    DATA_ORIGIN_ATTESTED,
+})
+
+SHA256_HEX_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+DIGEST_PATTERN = re.compile(r"^(sha256:[0-9a-f]{64}|[0-9a-f]{64})$")
+KNOWN_ARCHITECTURE_STRINGS = frozenset({
+    "arm64",
+    "bert",
+    "gemma",
+    "gpt",
+    "llama",
+    "mistral",
+    "qwen",
+    "qwen2",
+    "qwen3",
+    "x86_64",
+})
+
+PRIVACY_SUSPICIOUS_PATTERNS = (
+    ("<think>", "raw <think> block"),
+    ("</think>", "raw </think> block"),
+    ('"thinking":', "private thinking field"),
+    ("'thinking':", "private thinking field"),
+    ("sk-ant-", "Anthropic API credential"),
+    ("Bearer ", "HTTP Bearer authorization token"),
+    ("ghp_", "GitHub personal access token"),
+    ("gho_", "GitHub OAuth token"),
+    ("AKIA", "AWS access key"),
+    ("-----BEGIN ", "private cryptographic key"),
+)
+
+MANIFEST_ALLOWED_KEYS = frozenset({
+    "attempt_matrix",
+    "benchmark_repo",
+    "bundle_id",
+    "candidate_provenance",
+    "configuration",
+    "created_at",
+    "data_origin",
+    "environment",
+    "file_manifest",
+    "schema_version",
+    "selected_candidate",
+    "selected_decision",
+    "splits",
+    "tokenpilot_dirty_working_tree",
+    "tokenpilot_git_commit",
+    "uncertainty_and_limitations",
+})
+
+SUMMARY_ALLOWED_KEYS = frozenset({
+    "benchmark_mode",
+    "bundle_id",
+    "comparison_eligible",
+    "conditions",
+    "data_origin",
+    "measurable_run",
+    "optimization_overhead",
+    "schema_version",
+    "selected_candidate",
+    "selected_decision",
+    "selection_rationale",
+    "tokenpilot_delta_vs_baseline",
+    "tokenpilot_delta_vs_static",
+    "validation_evaluations",
+})
+
+RUN_ALLOWED_KEYS = frozenset({
+    "accessed_navigation_artifact",
+    "attempt_id",
+    "cache_telemetry_complete",
+    "cached_tokens",
+    "condition",
+    "failed_tool_calls",
+    "failure_reason",
+    "input_tokens",
+    "integrity_verified",
+    "model_duration_ms",
+    "modified_files",
+    "navigation_artifact_access_count",
+    "navigation_artifact_paths",
+    "output_tokens",
+    "repetition",
+    "split",
+    "success",
+    "task_id",
+    "telemetry_complete",
+    "tool_calls",
+    "total_tokens",
+    "turn_diagnostics",
+    "turns",
+    "uncached_tokens",
+    "wall_clock_ms",
+})
+
+
+def compute_file_sha256(path: Path) -> str:
+    """Compute standard SHA-256 hex digest for a file."""
+    hasher = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(65536):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def compute_data_sha256(data: bytes) -> str:
+    """Compute SHA-256 hex digest for byte content."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
+    """Capture TokenPilot git commit and dirty status safely without crashing."""
+    target = repo_path or Path(__file__).resolve().parents[2]
+    try:
+        commit_proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(target),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5.0,
+        )
+        status_proc = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(target),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5.0,
+        )
+        commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else "unknown"
+        is_dirty = bool(status_proc.stdout.strip()) if status_proc.returncode == 0 else False
+        return {
+            "git_commit": commit,
+            "is_dirty": is_dirty,
+        }
+    except (subprocess.SubprocessError, OSError):
+        return {
+            "git_commit": "unknown",
+            "is_dirty": False,
+        }
+
+
+def get_platform_metadata() -> dict[str, Any]:
+    """Capture OS, machine architecture, and python runtime metadata."""
+    return {
+        "architecture": platform.machine(),
+        "hardware_metadata": {
+            "cpu_count": os.cpu_count(),
+            "platform_details": platform.platform(),
+        },
+        "os": platform.system(),
+        "os_release": platform.release(),
+        "processor": platform.processor() or "unknown",
+        "python_version": platform.python_version(),
+    }
+
+
+def get_ollama_metadata(
+    endpoint: str = "http://127.0.0.1:11434",
+    model: str = "qwen3:4b",
+    http_client: httpx2.Client | None = None,
+) -> dict[str, Any]:
+    """Safely probe local Ollama instance for version and model digest if reachable."""
+    ollama_version: str | None = None
+    model_digest: str | None = None
+
+    client_to_close = None
+    client = http_client
+    if client is None:
+        try:
+            client = httpx2.Client(base_url=endpoint, timeout=2.0)
+            client_to_close = client
+        except (httpx2.HTTPError, OSError):
+            client = None
+
+    if client is not None:
+        try:
+            v_resp = client.get("/api/version")
+            if v_resp.status_code == 200:
+                data = v_resp.json()
+                if isinstance(data, dict):
+                    ollama_version = str(data.get("version", "")) or None
+        except (httpx2.HTTPError, OSError, ValueError):
+            pass
+
+        try:
+            show_resp = client.post("/api/show", json={"name": model})
+            if show_resp.status_code == 200:
+                sdata = show_resp.json()
+                if isinstance(sdata, dict):
+                    raw_digest = sdata.get("digest") or sdata.get("details", {}).get("parent_model")
+                    if raw_digest and isinstance(raw_digest, str):
+                        clean_digest = raw_digest.strip()
+                        if DIGEST_PATTERN.match(clean_digest):
+                            model_digest = clean_digest
+        except (httpx2.HTTPError, OSError, ValueError):
+            pass
+
+    if client_to_close is not None:
+        client_to_close.close()
+
+    meta = get_platform_metadata()
+    meta.update({
+        "model_digest": model_digest,
+        "model_id": model,
+        "ollama_version": ollama_version,
+    })
+    return meta
+
+
+def compute_benchmark_config_sha256(
+    config: OllamaAgentConfig | dict[str, Any],
+    compute_rate: Decimal | None = None,
+) -> str:
+    """Compute canonical SHA-256 fingerprint of the frozen benchmark configuration.
+
+    Independently computable from either an OllamaAgentConfig instance or the
+    manifest configuration dictionary.
+    """
+    if isinstance(config, dict):
+        rate = config.get("local_compute_rate_usd_per_hour", "2.00")
+        canonical = {
+            "allow_local_inference": bool(config.get("allow_local_inference", False)),
+            "endpoint": str(config.get("endpoint", "")),
+            "local_compute_rate_usd_per_hour": str(rate),
+            "max_tokens": int(config.get("max_tokens", 4096)),
+            "max_turns": int(config.get("max_turns", 8)),
+            "model": str(config.get("model", "")),
+            "temperature": float(config.get("temperature", 0.0)),
+            "think": bool(config.get("think", False)),
+            "timeout_seconds": float(config.get("timeout_seconds", 180.0)),
+        }
+    else:
+        rate = compute_rate or Decimal("2.00")
+        canonical = {
+            "allow_local_inference": config.allow_local_inference,
+            "endpoint": config.endpoint,
+            "local_compute_rate_usd_per_hour": str(rate),
+            "max_tokens": config.max_tokens,
+            "max_turns": config.max_turns,
+            "model": config.model,
+            "temperature": config.temperature,
+            "think": config.think,
+            "timeout_seconds": config.timeout_seconds,
+        }
+    encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def render_methodology_markdown(
+    bundle_id: str,
+    model_id: str,
+    benchmark_repo_name: str,
+    benchmark_repo_commit: str,
+    splits_meta: dict[str, Any],
+    compute_rate: Decimal,
+    data_origin: str = DATA_ORIGIN_OBSERVED,
+) -> str:
+    """Render human-readable methodology and epistemological boundary documentation."""
+    is_sealed = splits_meta.get("holdout_sealed", False)
+    mode = splits_meta.get("benchmark_mode", "independent_benchmark")
+
+    lines = [
+        "# TokenPilot Verifiable Benchmark Methodology & Epistemological Audit Trail",
+        "",
+        f"**Bundle Identifier:** `{bundle_id}`  ",
+        f"**Schema Version:** `{EVIDENCE_SCHEMA_VERSION}`  ",
+        f"**Data Origin Classification:** `{data_origin}`  ",
+        f"**Target Model:** `{model_id}`  ",
+        f"**Benchmark Repository:** `{benchmark_repo_name}` (`{benchmark_repo_commit[:12]}`)  ",
+        f"**Benchmark Mode:** `{mode}` (Holdout Sealed: `{is_sealed}`)  ",
+        f"**Local Compute Rate:** `${compute_rate:.2f} / hour`  ",
+        "",
+        "---",
+        "",
+        "## 1. Data Origin Classification & Evidence Tiers",
+        "",
+        "- `synthetic_fixture`: Deterministic simulated run logs or synthetic fixtures for schema testing and verifier validation. Does not represent actual model execution.",
+        "- `observed_local`: Local model inference executed on macOS/Linux workstation. Self-reported telemetry; does not provide cryptographic hardware attestation.",
+        "- `externally_attested`: Reserved for future schema versions with hardware enclave / independent cryptographic attestation. Rejected in schema v1.",
+        "",
+        "## 2. Scientific Protocol & Paired Evaluation",
+        "",
+        "- **Target Agent Configuration**: Evaluated model, prompts, tool definitions, temperature (0.0), and timeout bounds remain strictly identical across all paired condition arms.",
+        "- **Alternating Trial Ordering**: Trials alternate execution order across repetitions (e.g. `baseline -> static -> tokenpilot` followed by `tokenpilot -> static -> baseline`) to prevent systemic bias from hardware thermal throttling, OS caching, or model warm-up.",
+        "- **Independent Test Grading**: Task success is evaluated via independent subprocess test execution on clean, untampered workspace checkouts. An agent cannot declare itself successful; tests must pass and source modifications must be verified.",
+        "",
+        "## 3. Split Disjointness & Holdout Isolation",
+        "",
+        "- **Training Split**: Tasks used to generate baseline agent execution traces and tool telemetry.",
+        "- **Validation Split**: Tasks used to benchmark competing optimization candidates against baseline and static indices.",
+        "- **Holdout Split**: Tasks strictly held out for final evaluation. The optimizer must commit to its decision (or choose NO CHANGE) prior to holdout evaluation.",
+        "- **Sealed Holdout Rule**: An independent benchmark requires non-empty, pairwise disjoint splits across train, validation, and holdout. Any run with overlapping tasks or single-task scope is labeled `smoke_only` and is disqualified from claiming generalizable savings.",
+        "",
+        "## 4. Benchmark Task & Test Provenance",
+        "",
+        "- **Upstream Baseline**: Python-RSA upstream commit `42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea`.",
+        "- **Evaluation Test Scope**: Benchmark evaluation tests contain targeted regression assertions and defect reproductions that may extend or differ from the raw upstream checkout to ensure automated, reproducible grading.",
+        "",
+        "## 5. Economic Accounting & Denominator Integrity",
+        "",
+        "- **All Attempts Counted**: Failed attempts and timeouts are never discarded or dropped from token or cost totals. Dropping failed runs to compute synthetic savings is strictly rejected.",
+        "- **Cost Per Successful Task**: Formulated as `total_compute_cost / tasks_passed` when `tasks_passed > 0`. If `tasks_passed == 0`, the metric is strictly undefined (`null`).",
+        "- **Full Variant Lifecycle**: Net savings subtracts all upstream optimization overhead: research trace collection, LLM researcher inference calls, validation candidate screenings, and rejected proposal evaluations.",
+        "- **Local Compute vs External Billing**: Local Ollama runs record `$0.00` in external API billing. Costs are derived strictly from wall-clock duration at the declared local compute rate. Fictional cloud API cost savings are prohibited.",
+        "",
+        "## 6. Epistemological Scope & Cryptographic Boundaries",
+        "",
+        "> [!IMPORTANT]",
+        "> **What Cryptographic Checksums Prove**:",
+        "> SHA-256 checksums and manifest hashes establish **tamper-evidence** and **internal mathematical consistency**. They guarantee that the bundle files have not been modified post-export, that all reported summary metrics match the exact sum of individual run logs, that candidate hashes match canonical parameters, and that no scheduled attempt was omitted.",
+        "",
+        "> [!WARNING]",
+        "> **What Cryptographic Checksums DO NOT Prove**:",
+        "> Checksums do not cryptographically prove that a physical local GPU or silicon chip executed the inference calls (as would a hardware enclave attestation or zero-knowledge proof of execution).",
+        "> Furthermore, completeness relative to a frozen attempt matrix proves that no scheduled run in this declared execution was omitted, but does NOT prove that the author disclosed every separate preliminary probe, failed heuristic attempt, or exploratory iteration ever performed (publication / survivorship bias).",
+        "> A declared attempt matrix in the manifest is NOT a genuine preregistration unless the experiment plan was frozen before execution and has a verifiable external commitment.",
+        "",
+        "## 7. Privacy, Redaction & Secret Scanning Scope",
+        "",
+        "- **No Private Reasoning Leaks**: Private model chain-of-thought (internal thinking blocks or private reasoning) is never serialized into run records.",
+        "- **Best-Effort Secret Detection**: Automated audits scan bundle text files for known credential formats and private key headers. This scanning constitutes best-effort pattern detection rather than a mathematical guarantee that no proprietary or confidential information exists within natural language fields.",
+        "- **Bounded Workspace Scope**: Source modifications are strictly bounded to allowed source module prefixes; test directories are read-only and verified via manifest comparison.",
+        "",
+        "---",
+        "*Generated automatically by TokenPilot Evidence Exporter.*",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class VerificationResult:
+    """Detailed audit report produced by independent offline evidence verification."""
+
+    valid: bool
+    bundle_id: str | None
+    schema_version: str | None
+    checks: dict[str, bool]
+    errors: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    summary: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bundle_id": self.bundle_id,
+            "checks": self.checks,
+            "errors": list(self.errors),
+            "schema_version": self.schema_version,
+            "summary": self.summary,
+            "valid": self.valid,
+            "warnings": list(self.warnings),
+        }
+
+    def format_report(self) -> str:
+        lines = [
+            "=" * 64,
+            " TOKENPILOT EVIDENCE BUNDLE VERIFICATION REPORT",
+            "=" * 64,
+            f"Bundle ID:      {self.bundle_id or 'unknown'}",
+            f"Schema Version: {self.schema_version or 'unknown'}",
+            f"Data Origin:    {self.summary.get('data_origin', 'unknown')}",
+            f"Audit Status:   {'PASSED (VALID AUDIT TRAIL)' if self.valid else 'FAILED (VERIFICATION REJECTED)'}",
+            "",
+            "Automated Checks:",
+        ]
+        for check, passed in sorted(self.checks.items()):
+            symbol = "[✓]" if passed else "[✗]"
+            lines.append(f"  {symbol} {check}")
+
+        if self.errors:
+            lines.append("")
+            lines.append("Verification Failures:")
+            for err in self.errors:
+                lines.append(f"  [ERROR] {err}")
+
+        if self.warnings:
+            lines.append("")
+            lines.append("Audit Warnings / Observations:")
+            for warn in self.warnings:
+                lines.append(f"  [WARN] {warn}")
+
+        lines.extend([
+            "",
+            "Epistemological Boundary & Trust Audit Notice:",
+            "  1. MATHEMATICALLY VERIFIABLE:",
+            "     Exact sums of tokens, durations, tool counts, strict cost-per-successful-task",
+            "     denominators, optimization overhead subtraction, and net economic deltas.",
+            "  2. CRYPTOGRAPHICALLY INTEGRITY-CHECKED:",
+            "     SHA-256 hashes anchor the exact 4-file bundle post-export against tampering.",
+            "     Proves internal consistency between runs.jsonl, summary.json, and manifest.json.",
+            "  3. SELF-REPORTED (CANNOT BE INDEPENDENTLY AUTHENTICATED):",
+            "     - Physical execution on local silicon GPU (requires hardware enclave attestation).",
+            "     - Completeness relative to all prior exploratory probes (survivorship bias).",
+            "     - Declared attempt matrix completeness does NOT prove genuine prior preregistration.",
+            "     - External cryptographic attestation is rejected in v1 (reserved for future schemas).",
+            "     - Secret scanning is best-effort pattern matching, not a formal confidentiality proof.",
+            "=" * 64,
+        ])
+        return "\n".join(lines)
+
+
+def export_evidence_bundle(
+    report: BenchmarkReport,
+    output_dir: Path,
+    *,
+    config: OllamaAgentConfig | None = None,
+    repo_source: Path | None = None,
+    compute_rate: Decimal = Decimal("2.00"),
+    bundle_id: str | None = None,
+    data_origin: str = DATA_ORIGIN_OBSERVED,
+    http_client: httpx2.Client | None = None,
+) -> Path:
+    """Export a versioned, verifiable evidence bundle for an executed benchmark comparison."""
+    if data_origin == DATA_ORIGIN_ATTESTED:
+        raise ValueError(
+            f"data_origin {DATA_ORIGIN_ATTESTED!r} is not supported in schema {EVIDENCE_SCHEMA_VERSION!r} "
+            "without independent cryptographic attestation; reserved for future schema version"
+        )
+    if data_origin not in (DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED):
+        raise ValueError(f"Invalid data_origin: {data_origin!r}; expected one of {[DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED]}")
+
+    output_dir = output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    agent_cfg = config or OllamaAgentConfig(model=report.model)
+    now_iso = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    clean_model = agent_cfg.model.replace(":", "-").replace("/", "-")
+    b_id = bundle_id or f"evidence-{now_iso}-{clean_model}"
+
+    conditions_list = sorted(report.conditions.keys())
+    holdout_tasks = list(report.splits.get("holdout", []))
+    max_reps = max((r.get("repetition", 1) for r in report.runs), default=1)
+
+    # 1. Write runs.jsonl
+    runs_path = output_dir / RUNS_FILENAME
+    with runs_path.open("w", encoding="utf-8") as rf:
+        for idx, r in enumerate(report.runs):
+            in_tok = r.get("input_tokens", 0)
+            out_tok = r.get("output_tokens", 0)
+            c = r.get("condition")
+            t = r.get("task_id")
+            rep = r.get("repetition", 1)
+            attempt_id = r.get("attempt_id") or f"run-{c}-{t}-{rep}"
+            rec = {
+                "accessed_navigation_artifact": r.get("accessed_navigation_artifact", False),
+                "attempt_id": attempt_id,
+                "cache_telemetry_complete": r.get("cache_telemetry_complete", True),
+                "cached_tokens": r.get("cached_tokens"),
+                "condition": c,
+                "failed_tool_calls": r.get("failed_tool_calls", 0),
+                "failure_reason": r.get("failure_reason"),
+                "input_tokens": in_tok,
+                "integrity_verified": r.get("integrity_verified", True),
+                "model_duration_ms": r.get("model_duration_ms", 0.0),
+                "modified_files": r.get("modified_files", []),
+                "navigation_artifact_access_count": r.get("navigation_artifact_access_count", 0),
+                "navigation_artifact_paths": r.get("navigation_artifact_paths", []),
+                "output_tokens": out_tok,
+                "repetition": rep,
+                "split": r.get("split", "holdout"),
+                "success": r.get("success", False),
+                "task_id": t,
+                "telemetry_complete": r.get("telemetry_complete", True),
+                "tool_calls": r.get("tool_calls", 0),
+                "total_tokens": in_tok + out_tok,
+                "turn_diagnostics": r.get("turn_diagnostics", []),
+                "turns": r.get("turns", 0),
+                "uncached_tokens": r.get("uncached_tokens"),
+                "wall_clock_ms": r.get("wall_clock_ms", 0.0),
+            }
+            filtered_rec = {k: v for k, v in rec.items() if k in RUN_ALLOWED_KEYS}
+            rf.write(json.dumps(filtered_rec, sort_keys=True) + "\n")
+
+    runs_sha256 = compute_file_sha256(runs_path)
+
+    # 2. Write summary.json
+    conditions_dict: dict[str, Any] = {}
+    for c_name, c_sum in report.conditions.items():
+        c_dict = {
+            "cache_dependent_cost_complete": c_sum.cache_dependent_cost_complete,
+            "cache_telemetry_complete": c_sum.cache_telemetry_complete,
+            "condition": c_sum.condition,
+            "cost_per_successful_task_usd": (
+                f"{(Decimal(c_sum.estimated_local_compute_usd) / Decimal(c_sum.tasks_passed)):.6f}"
+                if c_sum.tasks_passed > 0
+                else None
+            ),
+            "estimated_cache_adjusted_cost_usd": c_sum.estimated_cache_adjusted_cost_usd,
+            "estimated_local_compute_usd": c_sum.estimated_local_compute_usd,
+            "external_api_billing_usd": c_sum.external_api_billing_usd,
+            "failed_tool_calls": c_sum.failed_tool_calls,
+            "model_duration_seconds": c_sum.model_duration_seconds,
+            "navigation_artifacts_accessed": c_sum.navigation_artifacts_accessed,
+            "success_rate": c_sum.success_rate,
+            "tasks_attempted": c_sum.tasks_attempted,
+            "tasks_passed": c_sum.tasks_passed,
+            "telemetry_complete": c_sum.telemetry_complete,
+            "total_cached_tokens": c_sum.total_cached_tokens,
+            "total_input_tokens": c_sum.total_input_tokens,
+            "total_navigation_artifact_reads": c_sum.total_navigation_artifact_reads,
+            "total_output_tokens": c_sum.total_output_tokens,
+            "total_tokens": c_sum.total_input_tokens + c_sum.total_output_tokens,
+            "total_tool_calls": c_sum.total_tool_calls,
+            "total_turns": c_sum.total_turns,
+            "total_uncached_tokens": c_sum.total_uncached_tokens,
+            "wall_clock_seconds": c_sum.wall_clock_seconds,
+        }
+        conditions_dict[c_name] = c_dict
+
+    summary_data = {
+        "benchmark_mode": report.benchmark_mode,
+        "bundle_id": b_id,
+        "comparison_eligible": report.comparison_eligible,
+        "conditions": conditions_dict,
+        "data_origin": data_origin,
+        "measurable_run": report.measurable_run,
+        "optimization_overhead": report.optimization_overhead,
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "selected_candidate": report.selected_candidate,
+        "selected_decision": report.selected_decision,
+        "selection_rationale": report.selection_rationale,
+        "tokenpilot_delta_vs_baseline": report.tokenpilot_delta_vs_baseline,
+        "tokenpilot_delta_vs_static": report.tokenpilot_delta_vs_static,
+        "validation_evaluations": report.validation_evaluations,
+    }
+    filtered_summary = {k: v for k, v in summary_data.items() if k in SUMMARY_ALLOWED_KEYS}
+    summary_path = output_dir / SUMMARY_FILENAME
+    summary_path.write_text(json.dumps(filtered_summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    summary_sha256 = compute_file_sha256(summary_path)
+
+    # 3. Write methodology.md
+    methodology_text = render_methodology_markdown(
+        bundle_id=b_id,
+        model_id=agent_cfg.model,
+        benchmark_repo_name=BENCHMARK_REPO_NAME,
+        benchmark_repo_commit=BENCHMARK_REPO_COMMIT,
+        splits_meta=report.splits,
+        compute_rate=compute_rate,
+        data_origin=data_origin,
+    )
+    methodology_path = output_dir / METHODOLOGY_FILENAME
+    methodology_path.write_text(methodology_text, encoding="utf-8")
+    methodology_sha256 = compute_file_sha256(methodology_path)
+
+    # 4. Write manifest.json
+    git_meta = get_git_metadata(repo_source)
+    env_meta = get_ollama_metadata(
+        endpoint=agent_cfg.endpoint,
+        model=agent_cfg.model,
+        http_client=http_client,
+    )
+    config_hash = compute_benchmark_config_sha256(agent_cfg, compute_rate)
+
+    expected_attempts = []
+    for c in conditions_list:
+        for t in holdout_tasks:
+            for rep in range(1, max_reps + 1):
+                expected_attempts.append({
+                    "attempt_id": f"run-{c}-{t}-{rep}",
+                    "condition": c,
+                    "repetition": rep,
+                    "split": "holdout",
+                    "task_id": t,
+                })
+
+    manifest_data = {
+        "attempt_matrix": {
+            "conditions": conditions_list,
+            "expected_attempts": expected_attempts,
+            "repetitions": max_reps,
+        },
+        "benchmark_repo": {
+            "commit": BENCHMARK_REPO_COMMIT,
+            "license": BENCHMARK_REPO_LICENSE,
+            "name": BENCHMARK_REPO_NAME,
+            "test_provenance": (
+                "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; "
+                "test commands and assertions are frozen for automated evaluation and may extend "
+                "or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea."
+            ),
+            "upstream_url": BENCHMARK_REPO_UPSTREAM,
+        },
+        "bundle_id": b_id,
+        "candidate_provenance": {
+            "decision": report.selected_decision,
+            "rationale": report.selection_rationale,
+            "validation_evaluations": report.validation_evaluations,
+        },
+        "configuration": {
+            "allow_local_inference": agent_cfg.allow_local_inference,
+            "benchmark_config_sha256": config_hash,
+            "endpoint": agent_cfg.endpoint,
+            "local_compute_rate_usd_per_hour": str(compute_rate),
+            "max_tokens": agent_cfg.max_tokens,
+            "max_turns": agent_cfg.max_turns,
+            "model": agent_cfg.model,
+            "temperature": agent_cfg.temperature,
+            "think": agent_cfg.think,
+            "timeout_seconds": agent_cfg.timeout_seconds,
+        },
+        "created_at": datetime.now(UTC).isoformat(),
+        "data_origin": data_origin,
+        "environment": env_meta,
+        "file_manifest": {
+            METHODOLOGY_FILENAME: methodology_sha256,
+            RUNS_FILENAME: runs_sha256,
+            SUMMARY_FILENAME: summary_sha256,
+        },
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "selected_candidate": report.selected_candidate,
+        "selected_decision": report.selected_decision,
+        "splits": report.splits,
+        "tokenpilot_dirty_working_tree": git_meta["is_dirty"],
+        "tokenpilot_git_commit": git_meta["git_commit"],
+        "uncertainty_and_limitations": [
+            "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+            "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+            "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
+            "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+            "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+            "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+        ],
+    }
+    filtered_manifest = {k: v for k, v in manifest_data.items() if k in MANIFEST_ALLOWED_KEYS}
+    manifest_path = output_dir / MANIFEST_FILENAME
+    manifest_path.write_text(json.dumps(filtered_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    manifest_sha256 = compute_file_sha256(manifest_path)
+
+    # 5. Write checksums.sha256
+    checksums_path = output_dir / CHECKSUMS_FILENAME
+    checksum_lines = [
+        f"{manifest_sha256}  {MANIFEST_FILENAME}",
+        f"{methodology_sha256}  {METHODOLOGY_FILENAME}",
+        f"{runs_sha256}  {RUNS_FILENAME}",
+        f"{summary_sha256}  {SUMMARY_FILENAME}",
+    ]
+    checksums_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+
+    return output_dir
+
+
+def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
+    """Independently audit and mathematically recalculate a TokenPilot evidence bundle."""
+    bundle_dir = bundle_dir.resolve()
+    checks: dict[str, bool] = {
+        "check_bundle_directory": False,
+        "check_checksums_sha256": False,
+        "check_claim_validity": False,
+        "check_denominators": False,
+        "check_economic_recalculation": False,
+        "check_privacy_audit": False,
+        "check_provenance_metadata": False,
+        "check_run_completeness": False,
+        "check_schema_version": False,
+        "check_split_isolation": False,
+    }
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    # Check 1: Directory and required files
+    if not bundle_dir.is_dir():
+        errors.append(f"Evidence bundle directory not found: {bundle_dir}")
+        return VerificationResult(
+            valid=False,
+            bundle_id=None,
+            schema_version=None,
+            checks=checks,
+            errors=tuple(errors),
+            warnings=tuple(warnings),
+        )
+
+    for fname in REQUIRED_BUNDLE_FILES:
+        target_f = bundle_dir / fname
+        if target_f.is_symlink():
+            errors.append(f"Symlinks are forbidden in evidence bundle: {fname}")
+            return VerificationResult(
+                valid=False,
+                bundle_id=None,
+                schema_version=None,
+                checks=checks,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+            )
+        if not target_f.is_file():
+            errors.append(f"Bundle directory is missing required file: {fname}")
+            return VerificationResult(
+                valid=False,
+                bundle_id=None,
+                schema_version=None,
+                checks=checks,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+            )
+        try:
+            target_f.resolve().relative_to(bundle_dir.resolve())
+        except ValueError:
+            errors.append(f"Path traversal detected for bundle file: {fname}")
+            return VerificationResult(
+                valid=False,
+                bundle_id=None,
+                schema_version=None,
+                checks=checks,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+            )
+
+    checks["check_bundle_directory"] = True
+
+    # Check 2: Checksum verification (fail-closed)
+    checksums_file = bundle_dir / CHECKSUMS_FILENAME
+    if checksums_file.is_symlink():
+        errors.append(f"Symlinks are forbidden in evidence bundle: {CHECKSUMS_FILENAME}")
+        return VerificationResult(
+            valid=False,
+            bundle_id=None,
+            schema_version=None,
+            checks=checks,
+            errors=tuple(errors),
+            warnings=tuple(warnings),
+        )
+
+    recorded_checksums: dict[str, str] = {}
+    duplicate_checksums: list[str] = []
+    malformed_checksums: list[str] = []
+    unsafe_filenames: list[str] = []
+    unknown_filenames: list[str] = []
+
+    try:
+        raw_chk_text = checksums_file.read_text(encoding="utf-8")
+        lines = raw_chk_text.splitlines()
+        for line_no, raw_line in enumerate(lines, 1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2:
+                errors.append(f"Malformed line {line_no} in {CHECKSUMS_FILENAME}: {raw_line!r}")
+                continue
+            hash_val = parts[0].strip().lower()
+            fname = parts[1].strip()
+
+            if not SHA256_HEX_PATTERN.match(hash_val):
+                malformed_checksums.append(f"line {line_no}: {hash_val!r} for {fname}")
+
+            if "/" in fname or "\\" in fname or fname.startswith(".") or ".." in fname:
+                unsafe_filenames.append(f"line {line_no}: {fname!r}")
+
+            if fname not in EXPECTED_CHECKSUM_FILES:
+                unknown_filenames.append(fname)
+
+            if fname in recorded_checksums:
+                duplicate_checksums.append(fname)
+            else:
+                recorded_checksums[fname] = hash_val
+
+    except OSError as err:
+        errors.append(f"Failed to read {CHECKSUMS_FILENAME}: {err}")
+
+    if not recorded_checksums:
+        errors.append(f"{CHECKSUMS_FILENAME} is empty or contains no valid checksum records")
+    if duplicate_checksums:
+        errors.append(f"Duplicate checksum entries in {CHECKSUMS_FILENAME}: {duplicate_checksums}")
+    if malformed_checksums:
+        errors.append(f"Malformed SHA-256 digests in {CHECKSUMS_FILENAME}: {malformed_checksums}")
+    if unsafe_filenames:
+        errors.append(f"Unsafe or path-traversing filenames in {CHECKSUMS_FILENAME}: {unsafe_filenames}")
+    if unknown_filenames:
+        errors.append(f"Unknown files in {CHECKSUMS_FILENAME}: {unknown_filenames}")
+
+    if set(recorded_checksums.keys()) != EXPECTED_CHECKSUM_FILES:
+        missing = sorted(EXPECTED_CHECKSUM_FILES - set(recorded_checksums.keys()))
+        if missing:
+            errors.append(f"{CHECKSUMS_FILENAME} missing required entries: {missing}")
+
+    verified_checksum_count = 0
+    for fname, expected_hash in recorded_checksums.items():
+        if fname not in EXPECTED_CHECKSUM_FILES:
+            continue
+        target_f = bundle_dir / fname
+        if target_f.is_symlink():
+            errors.append(f"Symlinks are forbidden in evidence bundle: {fname}")
+            continue
+        if not target_f.is_file():
+            errors.append(f"File listed in {CHECKSUMS_FILENAME} missing on disk: {fname}")
+            continue
+        try:
+            target_f.resolve().relative_to(bundle_dir.resolve())
+        except ValueError:
+            errors.append(f"Path traversal detected in checksum path: {fname}")
+            continue
+
+        actual_hash = compute_file_sha256(target_f)
+        if actual_hash != expected_hash:
+            errors.append(f"Checksum mismatch for {fname}: recorded {expected_hash}, calculated {actual_hash}")
+        else:
+            verified_checksum_count += 1
+
+    # Cross-check manifest.json
+    try:
+        manifest = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as err:
+        errors.append(f"Failed to parse manifest.json: {err}")
+        manifest = {}
+
+    try:
+        summary = json.loads((bundle_dir / SUMMARY_FILENAME).read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as err:
+        errors.append(f"Failed to parse summary.json: {err}")
+        summary = {}
+
+    file_manifest = manifest.get("file_manifest", {})
+    for m_fname in (METHODOLOGY_FILENAME, RUNS_FILENAME, SUMMARY_FILENAME):
+        if m_fname not in file_manifest:
+            errors.append(f"Manifest file_manifest is missing required entry: {m_fname}")
+        elif file_manifest[m_fname] != recorded_checksums.get(m_fname):
+            errors.append(
+                f"Manifest file_manifest mismatch for {m_fname}: manifest has {file_manifest[m_fname]}, "
+                f"checksums.sha256 has {recorded_checksums.get(m_fname)}"
+            )
+
+    checks["check_checksums_sha256"] = (
+        verified_checksum_count == len(EXPECTED_CHECKSUM_FILES)
+        and len(duplicate_checksums) == 0
+        and len(malformed_checksums) == 0
+        and len(unsafe_filenames) == 0
+        and len(unknown_filenames) == 0
+    )
+
+    bundle_id = manifest.get("bundle_id")
+    schema_version = manifest.get("schema_version")
+
+    # Check 3: Schema version
+    if schema_version == EVIDENCE_SCHEMA_VERSION:
+        checks["check_schema_version"] = True
+    else:
+        errors.append(
+            f"Unsupported or missing schema_version: expected {EVIDENCE_SCHEMA_VERSION!r}, got {schema_version!r}"
+        )
+
+    # Check 4: Provenance metadata
+    repo_meta = manifest.get("benchmark_repo", {})
+    tp_commit = manifest.get("tokenpilot_git_commit")
+    env_meta = manifest.get("environment", {})
+    cfg_meta = manifest.get("configuration", {})
+    data_origin = manifest.get("data_origin")
+
+    provenance_ok = True
+    if not repo_meta.get("name") or not repo_meta.get("commit") or not repo_meta.get("license"):
+        provenance_ok = False
+        errors.append("Benchmark repository provenance incomplete in manifest (name, commit, license required)")
+    elif not SHA256_HEX_PATTERN.match(repo_meta["commit"]) and len(repo_meta["commit"]) < 7:
+        provenance_ok = False
+        errors.append(f"Invalid benchmark_repo commit hash: {repo_meta['commit']!r}")
+
+    if not repo_meta.get("test_provenance"):
+        provenance_ok = False
+        errors.append("Missing benchmark test_provenance description in manifest")
+
+    if not tp_commit or len(tp_commit) < 7:
+        provenance_ok = False
+        errors.append(f"Invalid or missing tokenpilot_git_commit in manifest: {tp_commit!r}")
+
+    if data_origin == DATA_ORIGIN_ATTESTED:
+        provenance_ok = False
+        errors.append(
+            f"data_origin {DATA_ORIGIN_ATTESTED!r} is rejected in {EVIDENCE_SCHEMA_VERSION}: "
+            "external cryptographic attestation is not supported in v1 and is reserved for future schema versions"
+        )
+    elif data_origin not in (DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED):
+        provenance_ok = False
+        errors.append(
+            f"Invalid or missing data_origin in manifest: {data_origin!r}; expected one of "
+            f"{[DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED]}"
+        )
+    if summary.get("data_origin") != data_origin:
+        provenance_ok = False
+        errors.append(f"data_origin mismatch between manifest ({data_origin!r}) and summary ({summary.get('data_origin')!r})")
+
+    if manifest.get("preregistered") is True or manifest.get("is_preregistered") is True:
+        commitment = manifest.get("preregistration_commitment_sha256") or manifest.get("preregistration_uri")
+        if not commitment:
+            provenance_ok = False
+            errors.append(
+                "Experiment claimed preregistration without verifiable external commitment (preregistration_uri or preregistration_commitment_sha256 required)"
+            )
+
+    if not env_meta.get("model_id"):
+        provenance_ok = False
+        errors.append("Missing model_id in manifest environment metadata")
+
+    model_digest = env_meta.get("model_digest")
+    if model_digest is not None:
+        if str(model_digest).lower() in KNOWN_ARCHITECTURE_STRINGS:
+            provenance_ok = False
+            errors.append(
+                f"Model architecture name {model_digest!r} cannot be substituted for model_digest (use null if digest is unverified)"
+            )
+        elif not DIGEST_PATTERN.match(str(model_digest)):
+            provenance_ok = False
+            errors.append(f"Invalid model_digest format in manifest: {model_digest!r}")
+
+    raw_cfg_hash = cfg_meta.get("benchmark_config_sha256")
+    if not raw_cfg_hash or not SHA256_HEX_PATTERN.match(str(raw_cfg_hash)):
+        provenance_ok = False
+        errors.append("Missing or invalid benchmark_config_sha256 (64 hex characters required)")
+    else:
+        recalc_cfg_hash = compute_benchmark_config_sha256(cfg_meta)
+        if recalc_cfg_hash != raw_cfg_hash:
+            provenance_ok = False
+            errors.append(f"Configuration fingerprint mismatch: expected {recalc_cfg_hash}, manifest recorded {raw_cfg_hash}")
+
+    checks["check_provenance_metadata"] = provenance_ok
+
+    if manifest.get("tokenpilot_dirty_working_tree"):
+        warnings.append("Bundle was generated from a dirty TokenPilot working tree")
+
+    # Check 5: Split isolation
+    splits = manifest.get("splits", {})
+    train_tasks = set(splits.get("train", []))
+    val_tasks = set(splits.get("validation", []))
+    holdout_tasks = set(splits.get("holdout", []))
+    is_sealed = splits.get("holdout_sealed", False)
+    mode = splits.get("benchmark_mode", "independent_benchmark")
+
+    split_ok = True
+    total_unique = len(train_tasks | val_tasks | holdout_tasks)
+    overlaps = []
+    if train_tasks & val_tasks:
+        overlaps.append(f"train/validation overlap {sorted(train_tasks & val_tasks)}")
+    if train_tasks & holdout_tasks:
+        overlaps.append(f"train/holdout overlap {sorted(train_tasks & holdout_tasks)}")
+    if val_tasks & holdout_tasks:
+        overlaps.append(f"validation/holdout overlap {sorted(val_tasks & holdout_tasks)}")
+
+    if overlaps:
+        if is_sealed:
+            split_ok = False
+            errors.append(f"Split contamination: holdout_sealed is True but splits overlap: {'; '.join(overlaps)}")
+        if mode == "independent_benchmark":
+            split_ok = False
+            errors.append(f"Split contamination: independent_benchmark claimed with overlapping splits: {'; '.join(overlaps)}")
+
+    if total_unique <= 1:
+        if is_sealed:
+            split_ok = False
+            errors.append("Invalid sealed holdout: single-task run cannot be reported as sealed holdout")
+        if mode == "independent_benchmark":
+            split_ok = False
+            errors.append("Invalid benchmark mode: single-task run cannot be reported as independent_benchmark")
+
+    if mode == "smoke_only":
+        warnings.append("Benchmark mode is smoke_only; results indicate smoke testing rather than independent generalization")
+        if is_sealed:
+            split_ok = False
+            errors.append("Inconsistent split metadata: smoke_only mode cannot have holdout_sealed=True")
+        delta_base = summary.get("tokenpilot_delta_vs_baseline", {})
+        if delta_base.get("savings_eligible"):
+            split_ok = False
+            errors.append("Savings eligibility violation: smoke_only mode cannot claim savings_eligible=True")
+
+    # Check 6 & Check 10 (Privacy): Parse runs.jsonl and scan all text files
+    runs: list[dict[str, Any]] = []
+    privacy_ok = True
+
+    # Best-effort privacy scan across all 5 bundle files
+    for fname in REQUIRED_BUNDLE_FILES:
+        target_f = bundle_dir / fname
+        if not target_f.is_file():
+            continue
+        try:
+            file_text = target_f.read_text(encoding="utf-8")
+            for pattern, desc in PRIVACY_SUSPICIOUS_PATTERNS:
+                if pattern in file_text:
+                    privacy_ok = False
+                    errors.append(f"Privacy audit violation: found {desc} in {fname}")
+        except OSError as err:
+            errors.append(f"Failed reading {fname} for privacy audit: {err}")
+
+    # Parse and validate runs
+    try:
+        with (bundle_dir / RUNS_FILENAME).open("r", encoding="utf-8") as rf:
+            for line_idx, line in enumerate(rf, 1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    run_obj = json.loads(line)
+                except json.JSONDecodeError as err:
+                    errors.append(f"Malformed JSON in {RUNS_FILENAME} line {line_idx}: {err}")
+                    continue
+
+                if run_obj.get("thinking"):
+                    privacy_ok = False
+                    errors.append(f"Privacy audit violation: private reasoning or thinking leaked in {RUNS_FILENAME} line {line_idx}")
+
+                for diag in run_obj.get("turn_diagnostics", []):
+                    if isinstance(diag, dict) and diag.get("thinking"):
+                        privacy_ok = False
+                        errors.append(f"Privacy audit violation: turn diagnostic thinking leaked in {RUNS_FILENAME} line {line_idx}")
+
+                # Split verification on individual runs
+                r_split = run_obj.get("split")
+                r_task = run_obj.get("task_id")
+                if r_split == "holdout":
+                    if r_task not in holdout_tasks:
+                        split_ok = False
+                        errors.append(
+                            f"Holdout task/split mismatch: run {run_obj.get('attempt_id')} has task_id {r_task!r} which is not in holdout split {sorted(holdout_tasks)}"
+                        )
+                    if r_task in train_tasks or r_task in val_tasks:
+                        split_ok = False
+                        errors.append(
+                            f"Holdout split contamination: run {run_obj.get('attempt_id')} evaluates non-holdout task {r_task!r}"
+                        )
+
+                runs.append(run_obj)
+    except OSError as err:
+        errors.append(f"Failed to read {RUNS_FILENAME}: {err}")
+
+    checks["check_privacy_audit"] = privacy_ok
+    checks["check_split_isolation"] = split_ok
+
+    # Check 6: Run completeness & attempt matrix
+    runs_complete = True
+    attempt_matrix = manifest.get("attempt_matrix")
+    if attempt_matrix is None or not isinstance(attempt_matrix, dict) or not attempt_matrix:
+        runs_complete = False
+        errors.append("Missing, empty, or malformed 'attempt_matrix' in manifest.json for evidence-v1 bundle")
+        attempt_matrix = {}
+
+    matrix_conditions = attempt_matrix.get("conditions")
+    if not isinstance(matrix_conditions, list) or not matrix_conditions:
+        runs_complete = False
+        errors.append("Invalid or empty 'conditions' in manifest.attempt_matrix")
+        matrix_conditions = []
+
+    matrix_reps = attempt_matrix.get("repetitions")
+    if not isinstance(matrix_reps, int) or matrix_reps < 1:
+        runs_complete = False
+        errors.append(f"Invalid 'repetitions' in manifest.attempt_matrix: expected positive integer, got {matrix_reps!r}")
+        matrix_reps = 0
+
+    expected_attempts = attempt_matrix.get("expected_attempts")
+    if not isinstance(expected_attempts, list) or not expected_attempts:
+        runs_complete = False
+        errors.append("Invalid or empty 'expected_attempts' in manifest.attempt_matrix")
+        expected_attempts = []
+
+    holdout_tasks = manifest.get("splits", {}).get("holdout", [])
+    if not holdout_tasks:
+        runs_complete = False
+        errors.append("manifest.splits.holdout is empty; cannot establish attempt matrix expectations")
+
+    expected_attempt_map: dict[str, tuple[str, str, int, str]] = {}
+    if matrix_conditions and matrix_reps >= 1 and holdout_tasks and expected_attempts:
+        expected_total = len(matrix_conditions) * len(holdout_tasks) * matrix_reps
+        if len(expected_attempts) != expected_total:
+            runs_complete = False
+            errors.append(
+                f"Inconsistent attempt_matrix: expected {expected_total} attempts "
+                f"({len(matrix_conditions)} conditions x {len(holdout_tasks)} holdout tasks x {matrix_reps} repetitions), "
+                f"got {len(expected_attempts)}"
+            )
+
+        for a in expected_attempts:
+            if not isinstance(a, dict):
+                runs_complete = False
+                errors.append(f"Malformed attempt entry in manifest.attempt_matrix: expected dict, got {a!r}")
+                continue
+            aid = a.get("attempt_id")
+            tid = a.get("task_id")
+            cond = a.get("condition")
+            rep = a.get("repetition")
+            split = a.get("split")
+            if not aid or not isinstance(aid, str):
+                runs_complete = False
+                errors.append(f"Malformed or missing attempt_id in manifest.attempt_matrix entry: {a}")
+                continue
+            if not tid or not isinstance(tid, str) or tid not in holdout_tasks:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in holdout tasks {holdout_tasks})")
+            if not cond or not isinstance(cond, str) or cond not in matrix_conditions:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid condition {cond!r} (not in {matrix_conditions})")
+            if not isinstance(rep, int) or rep < 1 or rep > matrix_reps:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid repetition {rep!r} (expected 1..{matrix_reps})")
+            if split != "holdout":
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid split {split!r} (expected 'holdout')")
+            if aid in expected_attempt_map:
+                runs_complete = False
+                errors.append(f"Duplicate attempt_id in manifest.attempt_matrix: {aid}")
+            else:
+                expected_attempt_map[aid] = (tid, cond, rep, split)
+
+    condition_runs: dict[str, list[dict[str, Any]]] = {}
+    seen_attempt_ids: set[str] = set()
+    duplicate_attempt_ids: list[str] = []
+
+    for r in runs:
+        aid = r.get("attempt_id")
+        tid = r.get("task_id")
+        cond = r.get("condition")
+        rep = r.get("repetition")
+        split = r.get("split")
+
+        if not aid or not isinstance(aid, str):
+            runs_complete = False
+            errors.append(f"Run record missing or invalid attempt_id: {r}")
+        elif aid in seen_attempt_ids:
+            duplicate_attempt_ids.append(aid)
+        else:
+            seen_attempt_ids.add(aid)
+
+        if aid and aid in expected_attempt_map:
+            exp_tid, exp_cond, exp_rep, exp_split = expected_attempt_map[aid]
+            if (tid, cond, rep, split) != (exp_tid, exp_cond, exp_rep, exp_split):
+                runs_complete = False
+                errors.append(
+                    f"Attempt tuple mismatch for '{aid}': expected "
+                    f"(task={exp_tid}, condition={exp_cond}, repetition={exp_rep}, split={exp_split}), "
+                    f"recorded (task={tid}, condition={cond}, repetition={rep}, split={split})"
+                )
+        elif aid:
+            runs_complete = False
+            errors.append(f"Unexpected attempt ID '{aid}' in {RUNS_FILENAME} not declared in manifest.attempt_matrix")
+
+        c = r.get("condition", "unknown")
+        condition_runs.setdefault(c, []).append(r)
+
+    if duplicate_attempt_ids:
+        runs_complete = False
+        errors.append(f"Duplicate attempt IDs found in {RUNS_FILENAME}: {duplicate_attempt_ids}")
+
+    if expected_attempt_map:
+        missing_attempts = sorted(set(expected_attempt_map.keys()) - seen_attempt_ids)
+        if missing_attempts:
+            runs_complete = False
+            errors.append(f"Missing expected attempts from frozen attempt matrix: {missing_attempts}")
+
+    summary_conditions = summary.get("conditions", {})
+    if not summary_conditions:
+        runs_complete = False
+        errors.append("summary.json contains no condition summaries")
+
+    for c_name, c_sum in summary_conditions.items():
+        c_runs = condition_runs.get(c_name, [])
+        expected_att = c_sum.get("tasks_attempted", 0)
+        expected_pass = c_sum.get("tasks_passed", 0)
+
+        if len(c_runs) != expected_att:
+            runs_complete = False
+            errors.append(
+                f"Run count mismatch for condition '{c_name}': summary claims {expected_att} attempted, "
+                f"{RUNS_FILENAME} contains {len(c_runs)}"
+            )
+
+        actual_pass = sum(1 for r in c_runs if r.get("success") is True)
+        if actual_pass != expected_pass:
+            runs_complete = False
+            errors.append(
+                f"Passed tasks mismatch for condition '{c_name}': summary claims {expected_pass}, "
+                f"{RUNS_FILENAME} contains {actual_pass}"
+            )
+
+        actual_failed = sum(1 for r in c_runs if not r.get("success"))
+        if actual_pass + actual_failed != expected_att:
+            runs_complete = False
+            errors.append(
+                f"Attempt accounting error for '{c_name}': passed ({actual_pass}) + failed ({actual_failed}) != attempted ({expected_att})"
+            )
+
+    checks["check_run_completeness"] = runs_complete
+
+    # Check 7: Denominators & cost per successful task
+    denominators_ok = True
+    for c_name, c_sum in summary_conditions.items():
+        n_pass = c_sum.get("tasks_passed", 0)
+        cost_per_pass = c_sum.get("cost_per_successful_task_usd")
+        est_compute = c_sum.get("estimated_local_compute_usd")
+
+        if n_pass == 0:
+            if cost_per_pass is not None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': cost_per_successful_task_usd must be null when zero tasks passed, got {cost_per_pass!r}"
+                )
+        else:
+            if cost_per_pass is None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': cost_per_successful_task_usd is null but {n_pass} tasks passed"
+                )
+            elif est_compute is None:
+                denominators_ok = False
+                errors.append(f"Missing estimated_local_compute_usd for '{c_name}'")
+            else:
+                try:
+                    exp_cpp = Decimal(str(est_compute)) / Decimal(n_pass)
+                    act_cpp = Decimal(str(cost_per_pass))
+                    if abs(exp_cpp - act_cpp) > Decimal("0.000020"):
+                        denominators_ok = False
+                        errors.append(
+                            f"Denominator calculation mismatch for '{c_name}': expected {exp_cpp:.6f}, got {act_cpp:.6f}"
+                        )
+                except (InvalidOperation, TypeError, ValueError) as err:
+                    denominators_ok = False
+                    errors.append(f"Failed parsing cost_per_successful_task_usd for '{c_name}': {err}")
+
+    checks["check_denominators"] = denominators_ok
+
+    # Check 8: Economic recalculation from raw runs
+    recalc_ok = True
+    rate_val = cfg_meta.get("local_compute_rate_usd_per_hour")
+    if rate_val is None:
+        recalc_ok = False
+        errors.append("Missing required local_compute_rate_usd_per_hour in configuration")
+        compute_rate = Decimal("2.00")
+    else:
+        try:
+            compute_rate = Decimal(str(rate_val))
+        except (InvalidOperation, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Invalid local_compute_rate_usd_per_hour {rate_val!r}: {err}")
+            compute_rate = Decimal("2.00")
+
+    cond_recomputed_stats: dict[str, dict[str, Any]] = {}
+    for c_name, c_sum in summary_conditions.items():
+        c_runs = condition_runs.get(c_name, [])
+        calc_in = sum(r.get("input_tokens", 0) for r in c_runs)
+        calc_out = sum(r.get("output_tokens", 0) for r in c_runs)
+        calc_tot = calc_in + calc_out
+        calc_tools = sum(r.get("tool_calls", 0) for r in c_runs)
+        calc_wall_ms = sum(r.get("wall_clock_ms", 0.0) for r in c_runs)
+        calc_wall_sec = calc_wall_ms / 1000.0
+        calc_compute = (Decimal(str(calc_wall_sec)) / Decimal(3600)) * compute_rate
+
+        cond_recomputed_stats[c_name] = {
+            "compute_cost": calc_compute,
+            "input_tokens": calc_in,
+            "output_tokens": calc_out,
+            "total_tokens": calc_tot,
+            "wall_clock_seconds": calc_wall_sec,
+        }
+
+        if calc_in != c_sum.get("total_input_tokens"):
+            recalc_ok = False
+            errors.append(
+                f"Token recalculation mismatch for '{c_name}': input tokens sum {calc_in} != summary {c_sum.get('total_input_tokens')}"
+            )
+        if calc_out != c_sum.get("total_output_tokens"):
+            recalc_ok = False
+            errors.append(
+                f"Token recalculation mismatch for '{c_name}': output tokens sum {calc_out} != summary {c_sum.get('total_output_tokens')}"
+            )
+        if calc_tot != c_sum.get("total_tokens"):
+            recalc_ok = False
+            errors.append(
+                f"Total token recalculation mismatch for '{c_name}': sum {calc_tot} != summary {c_sum.get('total_tokens')}"
+            )
+        if calc_tools != c_sum.get("total_tool_calls"):
+            recalc_ok = False
+            errors.append(
+                f"Tool calls recalculation mismatch for '{c_name}': sum {calc_tools} != summary {c_sum.get('total_tool_calls')}"
+            )
+
+        # Caching telemetry
+        any_cache_none = any(r.get("cached_tokens") is None for r in c_runs)
+        if any_cache_none:
+            if c_sum.get("total_cached_tokens") is not None:
+                recalc_ok = False
+                errors.append(f"Cache accounting error for '{c_name}': total_cached_tokens must be null when cache telemetry is incomplete")
+            if c_sum.get("cache_telemetry_complete") is not False:
+                recalc_ok = False
+                errors.append(f"Cache accounting error for '{c_name}': cache_telemetry_complete must be False when cached_tokens is null")
+        else:
+            calc_cache = sum(r.get("cached_tokens", 0) for r in c_runs)
+            if calc_cache != c_sum.get("total_cached_tokens"):
+                recalc_ok = False
+                errors.append(f"Cached tokens mismatch for '{c_name}': sum {calc_cache} != summary {c_sum.get('total_cached_tokens')}")
+
+        # Compute cost check
+        raw_est_compute = c_sum.get("estimated_local_compute_usd")
+        if raw_est_compute is None:
+            recalc_ok = False
+            errors.append(f"Missing estimated_local_compute_usd for '{c_name}'")
+        else:
+            try:
+                act_compute = Decimal(str(raw_est_compute))
+                if abs(calc_compute - act_compute) > Decimal("0.000020"):
+                    recalc_ok = False
+                    errors.append(
+                        f"Compute cost recalculation mismatch for '{c_name}': calculated {calc_compute:.6f}, summary claims {act_compute:.6f}"
+                    )
+            except (InvalidOperation, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing compute cost for '{c_name}': {err}")
+
+    # Recompute deltas vs baseline from raw run records
+    overhead_info = summary.get("optimization_overhead", {})
+    ov_tokens = overhead_info.get("overhead_total_tokens", 0)
+    ov_sec = overhead_info.get("overhead_wall_clock_seconds", 0.0)
+    ov_cost = (Decimal(str(ov_sec)) / Decimal(3600)) * compute_rate
+
+    raw_ov_cost = overhead_info.get("overhead_compute_cost_usd")
+    if raw_ov_cost is not None:
+        try:
+            if abs(Decimal(str(raw_ov_cost)) - ov_cost) > Decimal("0.000020"):
+                recalc_ok = False
+                errors.append(
+                    f"Optimization overhead cost mismatch: calculated {ov_cost:.6f}, reported {raw_ov_cost}"
+                )
+        except (InvalidOperation, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Failed parsing overhead_compute_cost_usd: {err}")
+
+    decision = manifest.get("selected_decision") or summary.get("selected_decision")
+    if not decision:
+        recalc_ok = False
+        errors.append("Missing selected_decision in manifest and summary")
+    elif decision not in ("candidate", "static", "no_change"):
+        recalc_ok = False
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', or 'no_change'")
+
+    summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
+    summary_delta_static = summary.get("tokenpilot_delta_vs_static")
+
+    if "baseline" not in cond_recomputed_stats:
+        if summary_delta_base:
+            recalc_ok = False
+            errors.append("Required 'baseline' condition missing from holdout execution records; cannot verify delta_vs_baseline")
+        base_stats = None
+    else:
+        base_stats = cond_recomputed_stats["baseline"]
+
+    # Determine treatment condition based on decision and available execution records
+    treatment_cond: str | None = None
+    tp_stats: dict[str, Any] | None = None
+
+    if decision == "candidate":
+        treatment_cond = "tokenpilot"
+        if "tokenpilot" in cond_recomputed_stats:
+            tp_stats = cond_recomputed_stats["tokenpilot"]
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'candidate' but treatment arm 'tokenpilot' is missing from holdout execution records")
+    elif decision == "static":
+        treatment_cond = "static_catalog"
+        if "static_catalog" in cond_recomputed_stats:
+            tp_stats = cond_recomputed_stats["static_catalog"]
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'static' but treatment arm 'static_catalog' is missing from holdout execution records")
+    elif decision == "no_change":
+        if "no_change" in cond_recomputed_stats:
+            treatment_cond = "no_change"
+            tp_stats = cond_recomputed_stats["no_change"]
+        elif "tokenpilot" in cond_recomputed_stats:
+            treatment_cond = "tokenpilot"
+            tp_stats = cond_recomputed_stats["tokenpilot"]
+        elif base_stats is not None:
+            treatment_cond = "no_change"
+            tp_stats = base_stats
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'no_change' but no treatment arm ('no_change', 'tokenpilot', or 'baseline') exists in holdout execution records")
+
+    recomputed_deltas: dict[str, Any] = {}
+
+    # If summary contains delta_vs_baseline or delta_vs_static, require valid treatment stats
+    if summary_delta_base and tp_stats is None:
+        recalc_ok = False
+        errors.append(f"Summary reports 'tokenpilot_delta_vs_baseline' but treatment arm ({treatment_cond or 'unknown'}) is missing from holdout execution records")
+
+    if base_stats is not None and tp_stats is not None and summary_delta_base:
+        in_diff_base = tp_stats["input_tokens"] - base_stats["input_tokens"]
+        tot_diff_base = tp_stats["total_tokens"] - base_stats["total_tokens"]
+        gross_tok_sav_base = max(0, -tot_diff_base)
+        gross_comp_sav_base = max(Decimal("0.000000"), base_stats["compute_cost"] - tp_stats["compute_cost"])
+        net_tok_sav_base = -tot_diff_base - ov_tokens
+        net_comp_sav_base = (base_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+
+        recomputed_deltas[treatment_cond or "tokenpilot"] = {
+            "gross_compute_savings_usd": gross_comp_sav_base,
+            "gross_token_savings": gross_tok_sav_base,
+            "input_tokens_diff": in_diff_base,
+            "net_economic_savings_usd": net_comp_sav_base,
+            "net_total_token_savings": net_tok_sav_base,
+            "total_tokens_diff": tot_diff_base,
+        }
+
+        if summary_delta_base.get("input_tokens_diff") != in_diff_base:
+            recalc_ok = False
+            errors.append(
+                f"Input token delta mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('input_tokens_diff')}, recalculated {in_diff_base}"
+            )
+        if summary_delta_base.get("total_tokens_diff") != tot_diff_base:
+            recalc_ok = False
+            errors.append(
+                f"Total token delta mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('total_tokens_diff')}, recalculated {tot_diff_base}"
+            )
+        if summary_delta_base.get("net_total_token_savings") not in (net_tok_sav_base, gross_tok_sav_base - ov_tokens):
+            recalc_ok = False
+            errors.append(
+                f"Net token savings mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('net_total_token_savings')}, recalculated {net_tok_sav_base}"
+            )
+        raw_net_econ = summary_delta_base.get("net_economic_savings_usd")
+        if raw_net_econ is not None:
+            try:
+                act_net_econ = Decimal(str(raw_net_econ))
+                if abs(act_net_econ - net_comp_sav_base) > Decimal("0.000050"):
+                    recalc_ok = False
+                    errors.append(
+                        f"Net economic savings mismatch vs baseline for '{treatment_cond}': summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_base:.6f}"
+                    )
+            except (InvalidOperation, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing net_economic_savings_usd vs baseline: {err}")
+
+        raw_gross_econ = summary_delta_base.get("gross_economic_savings_usd")
+        if raw_gross_econ is not None:
+            try:
+                act_gross_econ = Decimal(str(raw_gross_econ))
+                if abs(act_gross_econ - gross_comp_sav_base) > Decimal("0.000050"):
+                    recalc_ok = False
+                    errors.append(
+                        f"Gross economic savings mismatch vs baseline for '{treatment_cond}': summary claims {act_gross_econ:.6f}, recalculated {gross_comp_sav_base:.6f}"
+                    )
+            except (InvalidOperation, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing gross_economic_savings_usd vs baseline: {err}")
+
+    # Recompute deltas vs static
+    if summary_delta_static:
+        if "static" not in cond_recomputed_stats:
+            recalc_ok = False
+            errors.append("Summary reports 'tokenpilot_delta_vs_static' but 'static' arm is missing from holdout execution records")
+        elif tp_stats is None:
+            recalc_ok = False
+            errors.append(f"Summary reports 'tokenpilot_delta_vs_static' but treatment arm ({treatment_cond or 'unknown'}) is missing from holdout execution records")
+        else:
+            st_stats = cond_recomputed_stats["static"]
+            in_diff_static = tp_stats["input_tokens"] - st_stats["input_tokens"]
+            tot_diff_static = tp_stats["total_tokens"] - st_stats["total_tokens"]
+            gross_tok_sav_static = max(0, -tot_diff_static)
+            gross_comp_sav_static = max(Decimal("0.000000"), st_stats["compute_cost"] - tp_stats["compute_cost"])
+            net_tok_sav_static = -tot_diff_static - ov_tokens
+            net_comp_sav_static = (st_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+
+            if summary_delta_static.get("input_tokens_diff") != in_diff_static:
+                recalc_ok = False
+                errors.append(
+                    f"Input token delta mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('input_tokens_diff')}, recalculated {in_diff_static}"
+                )
+            if summary_delta_static.get("total_tokens_diff") != tot_diff_static:
+                recalc_ok = False
+                errors.append(
+                    f"Total token delta mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('total_tokens_diff')}, recalculated {tot_diff_static}"
+                )
+            if summary_delta_static.get("net_total_token_savings") not in (net_tok_sav_static, gross_tok_sav_static - ov_tokens):
+                recalc_ok = False
+                errors.append(
+                    f"Net token savings mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('net_total_token_savings')}, recalculated {net_tok_sav_static}"
+                )
+            raw_net_econ = summary_delta_static.get("net_economic_savings_usd")
+            if raw_net_econ is not None:
+                try:
+                    act_net_econ = Decimal(str(raw_net_econ))
+                    if abs(act_net_econ - net_comp_sav_static) > Decimal("0.000050"):
+                        recalc_ok = False
+                        errors.append(
+                            f"Net economic savings mismatch vs static for '{treatment_cond}': summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_static:.6f}"
+                        )
+                except (InvalidOperation, TypeError, ValueError) as err:
+                    recalc_ok = False
+                    errors.append(f"Failed parsing net_economic_savings_usd vs static: {err}")
+
+            raw_gross_econ = summary_delta_static.get("gross_economic_savings_usd")
+            if raw_gross_econ is not None:
+                try:
+                    act_gross_econ = Decimal(str(raw_gross_econ))
+                    if abs(act_gross_econ - gross_comp_sav_static) > Decimal("0.000050"):
+                        recalc_ok = False
+                        errors.append(
+                            f"Gross economic savings mismatch vs static for '{treatment_cond}': summary claims {act_gross_econ:.6f}, recalculated {gross_comp_sav_static:.6f}"
+                        )
+                except (InvalidOperation, TypeError, ValueError) as err:
+                    recalc_ok = False
+                    errors.append(f"Failed parsing gross_economic_savings_usd vs static: {err}")
+
+    checks["check_economic_recalculation"] = recalc_ok
+
+    # Check 9: Claim validity & fraud gates
+    claims_ok = True
+    delta_base = summary.get("tokenpilot_delta_vs_baseline", {})
+
+    # Gate A: Paid API savings claim check
+    for c_name, c_sum in summary_conditions.items():
+        ext_billing = c_sum.get("external_api_billing_usd", "0.00")
+        if ext_billing != "0.00" and not env_meta.get("paid_api_verified"):
+            claims_ok = False
+            errors.append(f"False billing claim for '{c_name}': recorded external_api_billing_usd {ext_billing!r} without paid provider receipts")
+
+    # Gate B: Negative net economics / positive savings claim check
+    if delta_base:
+        pos_net = delta_base.get("positive_net_savings", False)
+        sav_elig = delta_base.get("savings_eligible", False)
+
+        recalc_tp = recomputed_deltas.get(treatment_cond or "tokenpilot", {})
+        recalc_net_tokens = recalc_tp.get("net_total_token_savings", delta_base.get("net_total_token_savings", 0))
+        recalc_net_econ = recalc_tp.get("net_economic_savings_usd")
+        if recalc_net_econ is None:
+            try:
+                recalc_net_econ = Decimal(str(delta_base.get("net_economic_savings_usd", "0.000000")))
+            except (InvalidOperation, TypeError, ValueError):
+                recalc_net_econ = Decimal("0.000000")
+
+        if pos_net and (recalc_net_tokens <= 0 or recalc_net_econ <= Decimal(0)):
+            claims_ok = False
+            errors.append(
+                f"Fraudulent savings claim: positive_net_savings is True but recalculated net_total_token_savings is {recalc_net_tokens} "
+                f"and net_economic_savings_usd is {recalc_net_econ:.6f}"
+            )
+
+        in_diff = recalc_tp.get("input_tokens_diff", delta_base.get("input_tokens_diff", 0))
+        tot_diff = recalc_tp.get("total_tokens_diff", delta_base.get("total_tokens_diff", 0))
+
+        if sav_elig and in_diff >= 0 and tot_diff >= 0:
+            claims_ok = False
+            errors.append(
+                f"Savings eligibility violation: savings_eligible is True but tokens did not decrease (input_diff: {in_diff}, total_diff: {tot_diff})"
+            )
+
+        if sav_elig and not overhead_info.get("optimization_measured", False):
+            claims_ok = False
+            errors.append("Savings eligibility violation: savings_eligible is True but optimization_overhead was not measured")
+
+        if recalc_net_tokens <= 0 or recalc_net_econ <= Decimal(0):
+            warnings.append(
+                f"Run demonstrates negative net economics (net tokens: {recalc_net_tokens}, net compute: ${recalc_net_econ:.6f}); honestly reported as negative"
+            )
+
+    # Gate C: Candidate provenance check
+    decision = manifest.get("selected_decision") or summary.get("selected_decision")
+    if decision == "candidate":
+        cand = manifest.get("selected_candidate") or summary.get("selected_candidate")
+        if not cand:
+            claims_ok = False
+            errors.append("Optimizer decision was 'candidate' but selected_candidate provenance is missing")
+        else:
+            c_id = cand.get("candidate_id")
+            p_hash = cand.get("parent_hash")
+            trans = cand.get("transform")
+            params = cand.get("parameters", {})
+            a_hash = cand.get("artifact_hash")
+            if p_hash and trans and a_hash and c_id:
+                if not SHA256_HEX_PATTERN.match(str(p_hash)):
+                    claims_ok = False
+                    errors.append(f"Invalid candidate parent_hash format: {p_hash!r}")
+                if not SHA256_HEX_PATTERN.match(str(a_hash)):
+                    claims_ok = False
+                    errors.append(f"Invalid candidate artifact_hash format: {a_hash!r}")
+                expected_cid = candidate_identity(p_hash, trans, params, a_hash)
+                if expected_cid != c_id:
+                    claims_ok = False
+                    errors.append(f"Candidate identity mismatch: candidate_id {c_id!r} does not match expected identity {expected_cid!r}")
+            else:
+                claims_ok = False
+                errors.append("Candidate provenance missing required identity fields (parent_hash, transform, parameters, artifact_hash)")
+
+    checks["check_claim_validity"] = claims_ok
+
+    valid = all(checks.values()) and len(errors) == 0
+
+    return VerificationResult(
+        bundle_id=bundle_id,
+        checks=checks,
+        errors=tuple(errors),
+        schema_version=schema_version,
+        summary={
+            "benchmark_mode": mode,
+            "conditions": list(summary_conditions.keys()),
+            "data_origin": data_origin,
+            "holdout_sealed": is_sealed,
+            "model_id": env_meta.get("model_id"),
+            "total_runs": len(runs),
+        },
+        valid=valid,
+        warnings=tuple(warnings),
+    )

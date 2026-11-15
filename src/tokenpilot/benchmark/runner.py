@@ -347,6 +347,8 @@ class BenchmarkRunner:
         deadline: float | None = None,
         allowed_source_prefixes: Sequence[str] | None = ("rsa/",),
         trusted_test_source: Path | None = None,
+        repetition: int = 1,
+        split: str = "holdout",
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -361,6 +363,7 @@ class BenchmarkRunner:
                         condition,
                         selected_candidate=selected_candidate,
                     )
+                    aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
                         task_id=task.task_id,
                         issue_description=task.description,
@@ -370,6 +373,9 @@ class BenchmarkRunner:
                         deadline=deadline,
                         allowed_source_prefixes=allowed_source_prefixes,
                         trusted_test_source=test_source,
+                        repetition=repetition,
+                        attempt_id=aid,
+                        split=split,
                     )
                     runs.append(run_result)
         return runs
@@ -633,6 +639,7 @@ class BenchmarkRunner:
         if selected_candidate is not None:
             candidate_data = {
                 "candidate_id": selected_candidate.candidate_id,
+                "parent_hash": selected_candidate.parent_hash,
                 "artifact_hash": selected_candidate.artifact_hash,
                 "transform": selected_candidate.transform,
                 "parameters": selected_candidate.parameters,
@@ -737,6 +744,7 @@ class BenchmarkRunner:
             if active_candidate is not None:
                 candidate_meta = {
                     "candidate_id": active_candidate.candidate_id,
+                    "parent_hash": active_candidate.parent_hash,
                     "artifact_hash": active_candidate.artifact_hash,
                     "transform": active_candidate.transform,
                     "parameters": active_candidate.parameters,
@@ -776,12 +784,15 @@ class BenchmarkRunner:
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in effective_conditions}
 
         for rep in range(repetitions):
+            rep_num = rep + 1
             order = list(effective_conditions) if rep % 2 == 0 else list(reversed(effective_conditions))
             for condition in order:
                 arm_results = self.run_arm(
                     condition,
                     tasks=self.holdout_tasks,
                     selected_candidate=active_candidate,
+                    repetition=rep_num,
+                    split="holdout",
                 )
                 condition_runs[condition].extend(arm_results)
                 all_runs.extend(arm_results)
@@ -1104,6 +1115,9 @@ class BenchmarkRunner:
 
         serialized_runs = [
             {
+                "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
+                "repetition": r.repetition,
+                "split": r.split,
                 "task_id": r.task_id,
                 "condition": r.condition,
                 "success": r.success,

@@ -150,6 +150,12 @@ def main(argv: list[str] | None = None) -> None:
     benchmark_parser.add_argument("--max-turns", type=int, default=8)
     benchmark_parser.add_argument("--timeout", type=float, default=180.0)
     benchmark_parser.add_argument("--repetitions", type=int, default=1)
+    benchmark_parser.add_argument(
+        "--export-evidence",
+        type=Path,
+        default=None,
+        help="Export a verifiable evidence bundle to directory (manifest, runs, summary, methodology, checksums)",
+    )
     benchmark_parser.add_argument("--dry-run", action="store_true")
     benchmark_parser.add_argument(
         "--output",
@@ -157,7 +163,29 @@ def main(argv: list[str] | None = None) -> None:
         default=Path(".tokenpilot") / "runs" / "benchmark.json",
     )
 
+    verify_parser = commands.add_parser(
+        "verify-evidence",
+        help="Independently verify TokenPilot evidence bundle mathematical, file, and privacy integrity",
+    )
+    verify_parser.add_argument("bundle", type=Path, help="Directory path to evidence bundle")
+    verify_parser.add_argument(
+        "--json", action="store_true", help="Output verification result as JSON"
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "verify-evidence":
+        from .evidence import verify_evidence_bundle
+
+        bundle_dir = args.bundle.resolve()
+        result = verify_evidence_bundle(bundle_dir)
+        if args.json:
+            print(json.dumps(result.to_dict(), indent=2))
+        else:
+            print(result.format_report())
+        if not result.valid:
+            raise SystemExit(1)
+        return
+
     if args.command == "demo":
         result = demo(args.project.resolve(), args.output.resolve())
         print(json.dumps(result, indent=2))
@@ -228,6 +256,17 @@ def main(argv: list[str] | None = None) -> None:
         output.write_text(json.dumps(report_dict, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report_dict, indent=2))
         print(f"\nBenchmark report written to: {output}")
+        if args.export_evidence:
+            from .evidence import export_evidence_bundle
+
+            evidence_dir = args.export_evidence.resolve()
+            export_evidence_bundle(
+                report,
+                output_dir=evidence_dir,
+                config=agent_config,
+                repo_source=Path(__file__).resolve().parents[2],
+            )
+            print(f"Evidence bundle exported to: {evidence_dir}")
         return
 
     project_root = Path(__file__).resolve().parents[2]
