@@ -44,10 +44,12 @@ class AblationComparisonResult:
     policies: dict[str, PolicyArmSummary]
     best_policy: str
     recommendation: str
+    evaluation_mode: str = "synthetic_simulation"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "best_policy": self.best_policy,
+            "evaluation_mode": self.evaluation_mode,
             "policies": {k: v.to_dict() for k, v in self.policies.items()},
             "recommendation": self.recommendation,
             "target_reuse_n": self.target_reuse_n,
@@ -57,6 +59,11 @@ class AblationComparisonResult:
         """Render markdown comparison table suitable for evidence and reports."""
         lines = [
             f"# Policy Ablation Comparison (Target Reuse N={self.target_reuse_n})",
+            "",
+            "> [!NOTE]",
+            "> **Synthetic Simulation / Offline Policy Ablation**  ",
+            "> This comparison evaluates optimization policies across offline trace fixtures and counterfactual models. ",
+            "> It is an offline decision-model simulation, not an observed sealed-holdout benchmark execution.",
             "",
             "| Policy | Pass Rate | Agent Tokens | Overhead Tokens | Total Tokens | Net Savings | Cost / Solved Task | Regressions |",
             "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",

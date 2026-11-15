@@ -39,6 +39,18 @@ TOOL_SCHEMAS = (
     },
 )
 
+SEARCH_TOOL_NAMES: frozenset[str] = frozenset({
+    "search_code",
+    "list_files",
+    "search_files",
+    "grep_search",
+    "list_directory",
+})
+
+READ_TOOL_NAMES: frozenset[str] = frozenset({
+    "read_file",
+})
+
 
 class ToolExecutionError(ValueError):
     """A rejected local tool call with no access outside the environment."""

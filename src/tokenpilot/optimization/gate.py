@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..benchmark.tasks import CodingTask
-from ..tools import ToolEvent
+from ..tools import READ_TOOL_NAMES, SEARCH_TOOL_NAMES, ToolEvent
 from .trace_analysis import diagnose_traces
 
 
@@ -237,6 +237,7 @@ class GateDecision:
     gate_tokens: int = 0
     policy_version: str = "1.0.0"
     policy_hash: str = ""
+    policy_config: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -245,6 +246,7 @@ class GateDecision:
             "evaluation_overhead_ms": self.evaluation_overhead_ms,
             "features": self.features.to_dict(),
             "gate_tokens": self.gate_tokens,
+            "policy_config": self.policy_config,
             "policy_hash": self.policy_hash,
             "policy_version": self.policy_version,
             "rationale": self.rationale,
@@ -368,9 +370,9 @@ def extract_trace_features(
 
     for event in tool_events:
         tool_bytes += event.result_bytes
-        if event.tool_name in ("search_files", "grep_search", "list_directory"):
+        if event.tool_name in SEARCH_TOOL_NAMES:
             search_calls += 1
-        elif event.tool_name == "read_file":
+        elif event.tool_name in READ_TOOL_NAMES:
             read_calls += 1
             read_args_hashes.add(event.arguments_sha256)
 
@@ -520,12 +522,13 @@ def evaluate_break_even(
     else:
         break_even_n_res = None
 
-    # 4. Scenarios evaluation across N in (1, 10, 100, 1000)
+    # 4. Scenarios evaluation across standard N in (1, 10, 100, 1000) and target_n
     scenarios: list[ReuseScenarioAnalysis] = []
     # Standard local token pricing proxy for UI display: ~$2/hr / ~100k tokens/hr
     usd_per_token = Decimal("0.000002")
 
-    for n_val in (1, 10, 100, 1000):
+    eval_ns = sorted({1, 10, 100, 1000, target_n})
+    for n_val in eval_ns:
         base_exp = n_val * base_tokens
         stat_exp = static_const_tokens + n_val * max(0, base_tokens - expected_delta_static)
         stat_net = n_val * expected_delta_static - static_const_tokens
@@ -535,6 +538,12 @@ def evaluate_break_even(
 
         stat_net_usd = (Decimal(stat_net) * usd_per_token) - static_const_usd
         res_net_usd = (Decimal(res_net) * usd_per_token) - lifecycle_usd_val
+
+        # Ensure non-positive token savings cannot report positive USD benefit without billing evidence
+        if stat_net <= 0:
+            stat_net_usd = min(Decimal("0.000000"), stat_net_usd)
+        if res_net <= 0:
+            res_net_usd = min(Decimal("0.000000"), res_net_usd)
 
         # Determine best strategy at scenario n_val
         if stat_net <= 0 and res_net <= 0:
@@ -586,6 +595,18 @@ class OptimizationGate:
 
     def __init__(self, policy: OptimizationBudgetPolicy | None = None):
         self.policy = policy or OptimizationBudgetPolicy()
+
+    def _static_or_no_change(
+        self,
+        reason_code: str,
+        static_rationale: str,
+        no_change_rationale: str,
+        expected_static_delta: int,
+    ) -> tuple[str, str, str]:
+        """Helper to deduplicate static fallback vs no_change decision branches."""
+        if expected_static_delta > 0 and self.policy.allow_static:
+            return GateDecisionType.STATIC.value, reason_code, static_rationale
+        return GateDecisionType.NO_CHANGE.value, reason_code, no_change_rationale
 
     def decide(
         self,
@@ -652,6 +673,7 @@ class OptimizationGate:
                 evaluation_overhead_ms=round(overhead_ms, 3),
                 policy_version=self.policy.version,
                 policy_hash=self.policy.compute_policy_hash(),
+                policy_config=self.policy.to_dict(),
             )
 
         # Gate Check 2: Direct-file negative controls
@@ -672,6 +694,7 @@ class OptimizationGate:
                 evaluation_overhead_ms=round(overhead_ms, 3),
                 policy_version=self.policy.version,
                 policy_hash=self.policy.compute_policy_hash(),
+                policy_config=self.policy.to_dict(),
             )
 
         # Gate Check 3: Baseline trace navigation waste check (when trace is available)
@@ -698,6 +721,7 @@ class OptimizationGate:
                 evaluation_overhead_ms=round(overhead_ms, 3),
                 policy_version=self.policy.version,
                 policy_hash=self.policy.compute_policy_hash(),
+                policy_config=self.policy.to_dict(),
             )
 
         # Gate Check 4: Hard Budget Limits
@@ -717,20 +741,19 @@ class OptimizationGate:
             budget_reasons.append(f"compute time cap reached ({current_compute_seconds:.1f}s/{self.policy.max_compute_time_seconds}s)")
 
         if hard_budget_exceeded:
-            if break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                decision = GateDecisionType.STATIC.value
-                reason_code = GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value
-                rationale = (
-                    f"Researcher budget exceeded ({'; '.join(budget_reasons)}); "
+            reasons_str = "; ".join(budget_reasons)
+            decision, reason_code, rationale = self._static_or_no_change(
+                reason_code=GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value,
+                static_rationale=(
+                    f"Researcher budget exceeded ({reasons_str}); "
                     f"falling back to deterministic static index which delivers positive net savings without LLM overhead."
-                )
-            else:
-                decision = GateDecisionType.NO_CHANGE.value
-                reason_code = GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value
-                rationale = (
-                    f"Researcher budget exceeded ({'; '.join(budget_reasons)}) and static index offers no benefit; "
+                ),
+                no_change_rationale=(
+                    f"Researcher budget exceeded ({reasons_str}) and static index offers no benefit; "
                     f"optimizer selects NO_CHANGE."
-                )
+                ),
+                expected_static_delta=break_even.expected_token_delta_static,
+            )
             overhead_ms = (time.perf_counter() - start_time) * 1000.0
             return GateDecision(
                 decision=decision,
@@ -741,12 +764,12 @@ class OptimizationGate:
                 evaluation_overhead_ms=round(overhead_ms, 3),
                 policy_version=self.policy.version,
                 policy_hash=self.policy.compute_policy_hash(),
+                policy_config=self.policy.to_dict(),
             )
 
         # Gate Check 5: Opportunity & Break-Even at target_n
         target_scenario = next(
-            (s for s in break_even.scenarios if s.scenario_n == target_n),
-            break_even.scenarios[2] if len(break_even.scenarios) > 2 else break_even.scenarios[-1],
+            s for s in break_even.scenarios if s.scenario_n == target_n
         )
 
         base_tokens = (
@@ -757,116 +780,73 @@ class OptimizationGate:
         optimization_cost_ratio = break_even.lifecycle_overhead_tokens / max(1, target_n * base_tokens)
 
         if break_even.break_even_n_researcher is None or break_even.break_even_n_researcher > target_n:
-            # Researcher cannot break even within target workload size
-            if break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                decision = GateDecisionType.STATIC.value
-                reason_code = GateReasonCode.STATIC_DOMINATES_RESEARCHER.value
-                rationale = (
+            decision, reason_code, rationale = self._static_or_no_change(
+                reason_code=(
+                    GateReasonCode.STATIC_DOMINATES_RESEARCHER.value
+                    if break_even.expected_token_delta_static > 0 and self.policy.allow_static
+                    else GateReasonCode.INSUFFICIENT_WORKLOAD_REUSE.value
+                ),
+                static_rationale=(
                     f"Researcher break-even point (N*={break_even.break_even_n_researcher}) exceeds expected reuse N={target_n}; "
                     f"deterministic static index breaks even at N={break_even.break_even_n_static} and delivers "
                     f"{target_scenario.static_net_savings_tokens:,} net token savings."
-                )
-            else:
-                decision = GateDecisionType.NO_CHANGE.value
-                reason_code = GateReasonCode.INSUFFICIENT_WORKLOAD_REUSE.value
-                rationale = (
+                ),
+                no_change_rationale=(
                     f"Expected reuse N={target_n} is insufficient to amortize optimization overhead; "
                     f"researcher net savings is negative ({target_scenario.researcher_net_savings_tokens:,} tokens) "
                     f"and static delta is non-positive; optimizer selects NO_CHANGE."
-                )
+                ),
+                expected_static_delta=break_even.expected_token_delta_static,
+            )
         elif optimization_cost_ratio > self.policy.max_optimization_cost_ratio:
             ratio_reason = f"optimization cost ratio {optimization_cost_ratio:.1%} exceeds maximum permitted {self.policy.max_optimization_cost_ratio:.1%}"
-            if break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                decision = GateDecisionType.STATIC.value
-                reason_code = GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value
-                rationale = (
+            decision, reason_code, rationale = self._static_or_no_change(
+                reason_code=GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value,
+                static_rationale=(
                     f"Researcher budget exceeded ({ratio_reason}); "
                     f"falling back to deterministic static index which delivers positive net savings without LLM overhead."
-                )
-            else:
-                decision = GateDecisionType.NO_CHANGE.value
-                reason_code = GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value
-                rationale = (
+                ),
+                no_change_rationale=(
                     f"Researcher budget exceeded ({ratio_reason}) and static index offers no benefit; "
                     f"optimizer selects NO_CHANGE."
-                )
+                ),
+                expected_static_delta=break_even.expected_token_delta_static,
+            )
+        elif break_even.candidate_success_probability < self.policy.min_confidence_threshold:
+            decision, reason_code, rationale = self._static_or_no_change(
+                reason_code=GateReasonCode.REGRESSION_RISK_EXCEEDS_THRESHOLD.value,
+                static_rationale=(
+                    f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
+                    f"threshold ({self.policy.min_confidence_threshold:.2f}); choosing deterministic static index."
+                ),
+                no_change_rationale=(
+                    f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
+                    f"threshold ({self.policy.min_confidence_threshold:.2f}); optimizer selects NO_CHANGE."
+                ),
+                expected_static_delta=break_even.expected_token_delta_static,
+            )
+        elif (
+            target_scenario.researcher_net_savings_tokens > target_scenario.static_net_savings_tokens
+            and self.policy.allow_researcher
+        ):
+            decision = GateDecisionType.RESEARCHER.value
+            reason_code = GateReasonCode.RESEARCHER_BREAK_EVEN_VIABLE.value
+            rationale = (
+                f"Researcher is economically viable: breaks even at N*={break_even.break_even_n_researcher} <= {target_n}; "
+                f"projected net savings of {target_scenario.researcher_net_savings_tokens:,} tokens exceeds "
+                f"static index ({target_scenario.static_net_savings_tokens:,} tokens) with confidence {break_even.candidate_success_probability:.2f}."
+            )
+        elif break_even.expected_token_delta_static > 0 and self.policy.allow_static:
+            decision = GateDecisionType.STATIC.value
+            reason_code = GateReasonCode.STATIC_DOMINATES_RESEARCHER.value
+            rationale = (
+                f"Deterministic static index delivers higher or equal net savings ({target_scenario.static_net_savings_tokens:,} tokens) "
+                f"at zero researcher risk compared to researcher ({target_scenario.researcher_net_savings_tokens:,} tokens)."
+            )
         else:
-            # Researcher breaks even at or before target_n and respects budget ratio!
-            if break_even.candidate_success_probability < self.policy.min_confidence_threshold:
-                if break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                    decision = GateDecisionType.STATIC.value
-                    reason_code = GateReasonCode.REGRESSION_RISK_EXCEEDS_THRESHOLD.value
-                    rationale = (
-                        f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
-                        f"threshold ({self.policy.min_confidence_threshold:.2f}); choosing deterministic static index."
-                    )
-                else:
-                    decision = GateDecisionType.NO_CHANGE.value
-                    reason_code = GateReasonCode.REGRESSION_RISK_EXCEEDS_THRESHOLD.value
-                    rationale = (
-                        f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
-                        f"threshold ({self.policy.min_confidence_threshold:.2f}); optimizer selects NO_CHANGE."
-                    )
-            elif (
-                target_scenario.researcher_net_savings_tokens > target_scenario.static_net_savings_tokens
-                and self.policy.allow_researcher
-            ):
-                decision = GateDecisionType.RESEARCHER.value
-                reason_code = GateReasonCode.RESEARCHER_BREAK_EVEN_VIABLE.value
-                rationale = (
-                    f"Researcher is economically viable: breaks even at N*={break_even.break_even_n_researcher} <= {target_n}; "
-                    f"projected net savings of {target_scenario.researcher_net_savings_tokens:,} tokens exceeds "
-                    f"static index ({target_scenario.static_net_savings_tokens:,} tokens) with confidence {break_even.candidate_success_probability:.2f}."
-                )
-            elif break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                decision = GateDecisionType.STATIC.value
-                reason_code = GateReasonCode.STATIC_DOMINATES_RESEARCHER.value
-                rationale = (
-                    f"Deterministic static index delivers higher or equal net savings ({target_scenario.static_net_savings_tokens:,} tokens) "
-                    f"at zero researcher risk compared to researcher ({target_scenario.researcher_net_savings_tokens:,} tokens)."
-                )
-            else:
-                decision = GateDecisionType.NO_CHANGE.value
-                reason_code = GateReasonCode.NEGATIVE_EXPECTED_NET_SAVINGS.value
-                rationale = "Neither static nor researcher demonstrates positive net value; optimizer selects NO_CHANGE."
-            # Researcher breaks even at or before target_n!
-            if break_even.candidate_success_probability < self.policy.min_confidence_threshold:
-                if break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                    decision = GateDecisionType.STATIC.value
-                    reason_code = GateReasonCode.REGRESSION_RISK_EXCEEDS_THRESHOLD.value
-                    rationale = (
-                        f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
-                        f"threshold ({self.policy.min_confidence_threshold:.2f}); choosing deterministic static index."
-                    )
-                else:
-                    decision = GateDecisionType.NO_CHANGE.value
-                    reason_code = GateReasonCode.REGRESSION_RISK_EXCEEDS_THRESHOLD.value
-                    rationale = (
-                        f"Candidate success confidence ({break_even.candidate_success_probability:.2f}) is below "
-                        f"threshold ({self.policy.min_confidence_threshold:.2f}); optimizer selects NO_CHANGE."
-                    )
-            elif (
-                target_scenario.researcher_net_savings_tokens > target_scenario.static_net_savings_tokens
-                and self.policy.allow_researcher
-            ):
-                decision = GateDecisionType.RESEARCHER.value
-                reason_code = GateReasonCode.RESEARCHER_BREAK_EVEN_VIABLE.value
-                rationale = (
-                    f"Researcher is economically viable: breaks even at N*={break_even.break_even_n_researcher} <= {target_n}; "
-                    f"projected net savings of {target_scenario.researcher_net_savings_tokens:,} tokens exceeds "
-                    f"static index ({target_scenario.static_net_savings_tokens:,} tokens) with confidence {break_even.candidate_success_probability:.2f}."
-                )
-            elif break_even.expected_token_delta_static > 0 and self.policy.allow_static:
-                decision = GateDecisionType.STATIC.value
-                reason_code = GateReasonCode.STATIC_DOMINATES_RESEARCHER.value
-                rationale = (
-                    f"Deterministic static index delivers higher or equal net savings ({target_scenario.static_net_savings_tokens:,} tokens) "
-                    f"at zero researcher risk compared to researcher ({target_scenario.researcher_net_savings_tokens:,} tokens)."
-                )
-            else:
-                decision = GateDecisionType.NO_CHANGE.value
-                reason_code = GateReasonCode.NEGATIVE_EXPECTED_NET_SAVINGS.value
-                rationale = "Neither static nor researcher demonstrates positive net value; optimizer selects NO_CHANGE."
+            decision = GateDecisionType.NO_CHANGE.value
+            reason_code = GateReasonCode.NEGATIVE_EXPECTED_NET_SAVINGS.value
+            rationale = "Neither static nor researcher demonstrates positive net value; optimizer selects NO_CHANGE."
 
         overhead_ms = (time.perf_counter() - start_time) * 1000.0
         return GateDecision(
@@ -879,4 +859,5 @@ class OptimizationGate:
             gate_tokens=0,
             policy_version=self.policy.version,
             policy_hash=self.policy.compute_policy_hash(),
+            policy_config=self.policy.to_dict(),
         )

@@ -15,6 +15,7 @@ from tokenpilot.benchmark.tasks import (
     TASK_INT2BYTES,
     TASK_TINYDB_OPERATIONS_INCREMENT,
     TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
 )
 from tokenpilot.evidence import export_evidence_bundle, verify_evidence_bundle
 from tokenpilot.ollama_agent import CodingAgentRun, OllamaAgentConfig
@@ -441,6 +442,113 @@ class OptimizationGateTests(unittest.TestCase):
         self.assertEqual(dec.decision, GateDecisionType.NO_CHANGE.value)
         self.assertEqual(dec.reason_code, GateReasonCode.NO_NAVIGATION_WASTE_OBSERVED.value)
 
+    def test_real_tool_event_recognition_in_trace_features(self) -> None:
+        """Confirm CodingToolExecutor events (search_code, list_files, read_file) map to accurate features."""
+        events = [
+            ToolEvent(
+                event_id="e-1",
+                task_id="t-1",
+                turn_index=1,
+                environment_id="baseline",
+                tool_name="search_code",
+                arguments_sha256="arg-hash-1",
+                result_bytes=200,
+                result_proxy_tokens=50,
+                result_item_count=1,
+                duration_ms=10.0,
+                success=True,
+                error_type=None,
+            ),
+            ToolEvent(
+                event_id="e-2",
+                task_id="t-1",
+                turn_index=2,
+                environment_id="baseline",
+                tool_name="read_file",
+                arguments_sha256="arg-read-1",
+                result_bytes=500,
+                result_proxy_tokens=125,
+                result_item_count=1,
+                duration_ms=5.0,
+                success=True,
+                error_type=None,
+            ),
+            # Repeat search with search_code (should trigger repeated_search)
+            ToolEvent(
+                event_id="e-3",
+                task_id="t-1",
+                turn_index=3,
+                environment_id="baseline",
+                tool_name="search_code",
+                arguments_sha256="arg-hash-1",
+                result_bytes=200,
+                result_proxy_tokens=50,
+                result_item_count=1,
+                duration_ms=10.0,
+                success=True,
+                error_type=None,
+            ),
+            # Use list_files as another search tool with 0 results (triggers empty_search)
+            ToolEvent(
+                event_id="e-4",
+                task_id="t-1",
+                turn_index=4,
+                environment_id="baseline",
+                tool_name="list_files",
+                arguments_sha256="arg-list-1",
+                result_bytes=100,
+                result_proxy_tokens=25,
+                result_item_count=0,
+                duration_ms=4.0,
+                success=True,
+                error_type=None,
+            ),
+        ]
+        features = extract_trace_features(events)
+        self.assertIsNotNone(features)
+        self.assertEqual(features.total_tool_calls, 4)
+        self.assertEqual(features.search_tool_calls, 3)  # 2 search_code + 1 list_files
+        self.assertEqual(features.read_tool_calls, 1)    # 1 read_file
+        self.assertGreater(features.repeated_searches, 0)
+        self.assertGreater(features.empty_searches, 0)   # list_files result_item_count=0
+
+    def test_arbitrary_requested_n_scenario_calculation(self) -> None:
+        """Evaluate break-even calculates the exact requested N scenario (e.g. N=50) instead of falling back to N=100."""
+        features = build_gate_features(TASK_BYTE_SIZE)
+        be = evaluate_break_even(features, self.policy, target_reuse_n=50)
+        self.assertEqual(be.target_reuse_n, 50)
+        scenario_ns = [s.scenario_n for s in be.scenarios]
+        self.assertIn(50, scenario_ns)
+        target_s = next(s for s in be.scenarios if s.scenario_n == 50)
+        self.assertEqual(target_s.scenario_n, 50)
+        # N=50 expected static savings: 50 * 1500 = 75,000 tokens
+        self.assertEqual(target_s.static_net_savings_tokens, 75_000)
+        # Verify decision reflects exact N=50 scenario metrics
+        dec = self.gate.decide(TASK_BYTE_SIZE, target_reuse_n=50)
+        self.assertEqual(dec.break_even.target_reuse_n, 50)
+        self.assertIn("75,000", dec.rationale)
+        self.assertIn("36,000", dec.rationale)
+
+    def test_budget_cap_enforcement_in_candidate_evaluation(self) -> None:
+        """Budget caps on compute time and tokens force fallback to static or no_change."""
+        # Compute time cap exceeded
+        dec_time = self.gate.decide(
+            TASK_BYTE_SIZE,
+            current_compute_seconds=301.0,
+        )
+        self.assertEqual(dec_time.decision, GateDecisionType.STATIC.value)
+        self.assertEqual(dec_time.reason_code, GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value)
+        self.assertIn("compute time cap reached", dec_time.rationale)
+
+        # Research tokens cap exceeded
+        dec_tokens = self.gate.decide(
+            TASK_BYTE_SIZE,
+            current_research_tokens=75_000,
+        )
+        self.assertEqual(dec_tokens.decision, GateDecisionType.STATIC.value)
+        self.assertEqual(dec_tokens.reason_code, GateReasonCode.RESEARCHER_BUDGET_EXCEEDED.value)
+        self.assertIn("research token budget reached", dec_tokens.rationale)
+
 
 class PolicyAblationTests(unittest.TestCase):
     """Offline research evaluation comparing Always NO_CHANGE, STATIC, RESEARCHER, and Gate."""
@@ -647,6 +755,204 @@ class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
             self.assertFalse(result.valid)
             self.assertFalse(result.checks["check_claim_validity"])
             self.assertTrue(any("Invalid or missing gate policy_version or policy_hash" in e for e in result.errors))
+
+        client.close()
+
+    def test_two_repository_mixed_workload_routing(self) -> None:
+        """Mixed workload combining RSA direct-file and TinyDB navigation routes appropriately."""
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 90,
+                        "eval_count": 20,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        # Heterogeneous workload: 1 direct-file control (RSA) + 1 navigation-sensitive (TinyDB)
+        mixed_tasks = [TASK_ASSERT_INT, TASK_TINYDB_STORAGE_READONLY_WRITE]
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=mixed_tasks,
+            train_tasks=[TASK_ASSERT_INT, TASK_TINYDB_OPERATIONS_INCREMENT],
+            validation_tasks=[TASK_BYTE_SIZE, TASK_TINYDB_QUERIES_MATCHES_FLAGS],
+            holdout_tasks=mixed_tasks,
+            use_adaptive_gate=True,
+            target_reuse_n=1,  # at N=1, navigation task prefers static, direct-file prefers no_change
+        )
+
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+        )
+
+        self.assertEqual(report.selected_decision, "adaptive_gate")
+        self.assertIn("Workload-aware adaptive gate routing", report.selection_rationale)
+        self.assertIsNotNone(report.gate_decision)
+        task_decs = report.gate_decision.get("task_decisions", {})
+        self.assertEqual(task_decs[TASK_ASSERT_INT.task_id]["decision"], "no_change")
+        self.assertEqual(task_decs[TASK_TINYDB_STORAGE_READONLY_WRITE.task_id]["decision"], "static")
+
+        # Confirm the first direct-file task DID NOT force NO_CHANGE across the entire run:
+        # The TinyDB task materialized a navigation artifact under the tokenpilot arm
+        self.assertIn(f"tokenpilot:{TASK_TINYDB_STORAGE_READONLY_WRITE.task_id}:1", report.materialized_artifacts)
+        # The direct-file task did not materialize a navigation artifact
+        self.assertNotIn(f"tokenpilot:{TASK_ASSERT_INT.task_id}:1", report.materialized_artifacts)
+
+        # Gate execution time is included in overhead compute
+        self.assertGreater(report.optimization_overhead["overhead_elapsed_ms"], 0.0)
+
+        # Export and verify evidence bundle
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertTrue(result.valid, f"Verification failed: {result.errors}")
+            self.assertTrue(result.checks["check_claim_validity"])
+
+        client.close()
+
+    def test_evidence_verification_catches_tampered_policy_config(self) -> None:
+        """Verifier independently recalculates policy_hash from policy_config and rejects tampering."""
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 80,
+                        "eval_count": 15,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=[TASK_ASSERT_INT],
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_ASSERT_INT],
+            holdout_tasks=[TASK_ASSERT_INT],
+            use_adaptive_gate=True,
+        )
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+        )
+
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir)
+
+            # Corrupt policy_config in manifest.json (e.g. changing max_research_tokens)
+            manifest_p = bundle_dir / "manifest.json"
+            m_data = json.loads(manifest_p.read_text(encoding="utf-8"))
+            m_data["candidate_provenance"]["gate_decision"]["policy_config"]["max_research_tokens"] = 999999
+            manifest_p.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+            # Recompute file checksums to test policy_hash recalculation failure specifically
+            from tokenpilot.evidence import (
+                CHECKSUMS_FILENAME,
+                MANIFEST_FILENAME,
+                compute_file_sha256,
+            )
+            chk_p = bundle_dir / CHECKSUMS_FILENAME
+            lines = chk_p.read_text(encoding="utf-8").splitlines()
+            new_lines = [
+                f"{compute_file_sha256(manifest_p)}  {MANIFEST_FILENAME}" if MANIFEST_FILENAME in l else l
+                for l in lines
+            ]
+            chk_p.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertFalse(result.checks["check_claim_validity"])
+            self.assertTrue(any("Gate policy_hash mismatch" in e for e in result.errors))
+
+        client.close()
+
+    def test_verifier_forbids_candidate_claim_without_researcher_execution(self) -> None:
+        """Verifier rejects candidate claims when researcher was never executed."""
+        client = httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda req: httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {"role": "assistant", "content": "Done"},
+                        "prompt_eval_count": 80,
+                        "eval_count": 15,
+                    },
+                )
+            )
+        )
+        config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=[TASK_ASSERT_INT],
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_ASSERT_INT],
+            holdout_tasks=[TASK_ASSERT_INT],
+            use_adaptive_gate=True,
+        )
+        report = runner.run_comparison(
+            conditions=("baseline", "static", "tokenpilot"),
+            repetitions=1,
+        )
+
+        import json
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir)
+
+            # Forge selected_decision to 'candidate' without running researcher
+            manifest_p = bundle_dir / "manifest.json"
+            summary_p = bundle_dir / "summary.json"
+            m_data = json.loads(manifest_p.read_text(encoding="utf-8"))
+            s_data = json.loads(summary_p.read_text(encoding="utf-8"))
+
+            m_data["selected_decision"] = "candidate"
+            s_data["selected_decision"] = "candidate"
+            # Set overhead tokens to 0 and optimization_measured to False
+            s_data["optimization_overhead"]["total_overhead_tokens"] = 0
+            s_data["optimization_overhead"]["optimization_measured"] = False
+
+            manifest_p.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+            summary_p.write_text(json.dumps(s_data, indent=2) + "\n", encoding="utf-8")
+
+            # Recompute file checksums
+            from tokenpilot.evidence import (
+                CHECKSUMS_FILENAME,
+                MANIFEST_FILENAME,
+                SUMMARY_FILENAME,
+                compute_file_sha256,
+            )
+            chk_p = bundle_dir / CHECKSUMS_FILENAME
+            chk_lines = [
+                f"{compute_file_sha256(manifest_p)}  {MANIFEST_FILENAME}",
+                f"{compute_file_sha256(summary_p)}  {SUMMARY_FILENAME}",
+            ]
+            for l in chk_p.read_text(encoding="utf-8").splitlines():
+                if MANIFEST_FILENAME not in l and SUMMARY_FILENAME not in l:
+                    chk_lines.append(l)
+            chk_p.write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(any("researcher was never executed" in e for e in result.errors))
 
         client.close()
 

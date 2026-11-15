@@ -1550,9 +1550,9 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "no_change"):
+    elif decision not in ("candidate", "static", "no_change", "adaptive_gate"):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', or 'no_change'")
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'no_change', or 'adaptive_gate'")
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
@@ -1569,13 +1569,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     treatment_cond: str | None = None
     tp_stats: dict[str, Any] | None = None
 
-    if decision == "candidate":
+    if decision in ("candidate", "adaptive_gate"):
         treatment_cond = "tokenpilot"
         if "tokenpilot" in cond_recomputed_stats:
             tp_stats = cond_recomputed_stats["tokenpilot"]
         else:
             recalc_ok = False
-            errors.append("Selected decision is 'candidate' but treatment arm 'tokenpilot' is missing from holdout execution records")
+            errors.append(f"Selected decision is {decision!r} but treatment arm 'tokenpilot' is missing from holdout execution records")
     elif decision == "static":
         treatment_cond = "static_catalog"
         if "static_catalog" in cond_recomputed_stats:
@@ -1776,6 +1776,15 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     decision = manifest.get("selected_decision") or summary.get("selected_decision")
     if decision == "candidate":
         cand = manifest.get("selected_candidate") or summary.get("selected_candidate")
+        ov_info = summary.get("optimization_overhead", {})
+        tot_ov_tokens = ov_info.get("total_overhead_tokens") or ov_info.get("overhead_total_tokens") or 0
+        is_measured = ov_info.get("optimization_measured", False)
+        if tot_ov_tokens == 0 and not is_measured:
+            claims_ok = False
+            errors.append(
+                "Invalid optimization claim: selected_decision is 'candidate' but researcher was never executed "
+                "(zero researcher calls and zero overhead tokens recorded)"
+            )
         if not cand:
             claims_ok = False
             errors.append("Optimizer decision was 'candidate' but selected_candidate provenance is missing")
@@ -1804,14 +1813,63 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     gate_decision = manifest.get("candidate_provenance", {}).get("gate_decision")
     if gate_decision is not None:
         g_dec = gate_decision.get("decision")
-        if g_dec not in ("no_change", "static", "researcher"):
+        if g_dec not in ("no_change", "static", "researcher", "adaptive_gate"):
             claims_ok = False
             errors.append(f"Invalid gate decision value in candidate provenance: {g_dec!r}")
         p_ver = gate_decision.get("policy_version")
         p_hash = gate_decision.get("policy_hash")
+        p_cfg = gate_decision.get("policy_config")
         if not p_ver or not p_hash or not SHA256_HEX_PATTERN.match(str(p_hash)):
             claims_ok = False
             errors.append("Invalid or missing gate policy_version or policy_hash (64 hex characters required)")
+        elif not p_cfg or not isinstance(p_cfg, dict):
+            claims_ok = False
+            errors.append("Missing or malformed policy_config in gate_decision; cannot verify independent policy hash")
+        else:
+            from .optimization.gate import OptimizationBudgetPolicy
+
+            try:
+                rec_policy = OptimizationBudgetPolicy(
+                    allow_researcher=bool(p_cfg.get("allow_researcher", True)),
+                    allow_static=bool(p_cfg.get("allow_static", True)),
+                    default_reuse_n=int(p_cfg.get("default_reuse_n", 100)),
+                    estimated_baseline_tokens_per_task=int(p_cfg.get("estimated_baseline_tokens_per_task", 6000)),
+                    estimated_researcher_lifecycle_tokens=int(p_cfg.get("estimated_researcher_lifecycle_tokens", 58000)),
+                    estimated_researcher_token_savings_nav=int(p_cfg.get("estimated_researcher_token_savings_nav", 3000)),
+                    estimated_static_construction_tokens=int(p_cfg.get("estimated_static_construction_tokens", 0)),
+                    estimated_static_token_savings_nav=int(p_cfg.get("estimated_static_token_savings_nav", 1500)),
+                    local_compute_usd_per_hour=Decimal(str(p_cfg.get("local_compute_usd_per_hour", "2.00"))),
+                    max_candidate_evaluations=int(p_cfg.get("max_candidate_evaluations", 4)),
+                    max_compute_time_seconds=float(p_cfg.get("max_compute_time_seconds", 300.0)),
+                    max_optimization_cost_ratio=float(p_cfg.get("max_optimization_cost_ratio", 0.50)),
+                    max_research_tokens=int(p_cfg.get("max_research_tokens", 70000)),
+                    max_researcher_calls=int(p_cfg.get("max_researcher_calls", 2)),
+                    min_confidence_threshold=float(p_cfg.get("min_confidence_threshold", 0.60)),
+                    regression_risk_token_penalty=int(p_cfg.get("regression_risk_token_penalty", 200)),
+                    version=str(p_cfg.get("version", "1.0.0")),
+                )
+                recomputed_hash = rec_policy.compute_policy_hash()
+                if recomputed_hash != p_hash:
+                    claims_ok = False
+                    errors.append(
+                        f"Gate policy_hash mismatch: recorded {p_hash!r}, independently recomputed {recomputed_hash!r} from policy_config"
+                    )
+            except (TypeError, ValueError, KeyError, AttributeError, InvalidOperation) as err:
+                claims_ok = False
+                errors.append(f"Failed to independently recalculate gate policy_hash from policy_config: {err}")
+
+        reason_code = gate_decision.get("reason_code")
+        if g_dec == "no_change" and decision == "candidate":
+            claims_ok = False
+            errors.append(
+                f"Contradiction between gate decision ({g_dec!r}, reason: {reason_code!r}) and selected_decision ({decision!r})"
+            )
+        if reason_code == "direct_file_negative_control" and decision == "candidate":
+            claims_ok = False
+            errors.append(
+                "Contradiction: gate identified direct_file_negative_control but selected_decision is 'candidate'"
+            )
+
         be_analysis = gate_decision.get("break_even_analysis")
         if not be_analysis or not isinstance(be_analysis.get("scenarios"), list):
             claims_ok = False
