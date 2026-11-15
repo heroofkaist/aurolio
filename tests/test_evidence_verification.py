@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import httpx as httpx2
+import httpx2
 
 from tokenpilot.benchmark.runner import BenchmarkReport, ConditionSummary
 from tokenpilot.cli import main
