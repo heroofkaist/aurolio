@@ -39,7 +39,12 @@ from tokenpilot.benchmark.tasks import (
     CodingTask,
     get_task_by_id,
 )
-from tokenpilot.ollama_agent import CodingAgentRun, OllamaAgentConfig, OllamaTargetAgent
+from tokenpilot.ollama_agent import (
+    CodingAgentRun,
+    CodingToolExecutor,
+    OllamaAgentConfig,
+    OllamaTargetAgent,
+)
 from tokenpilot.optimization.candidates import Candidate, candidate_identity, make_candidate
 from tokenpilot.optimization.workspace import WorkspaceSnapshot
 
@@ -1141,6 +1146,212 @@ class BenchmarkRunnerTests(unittest.TestCase):
                 self.assertTrue(passed, f"Check failed: {check_name}")
 
         client.close()
+
+    def test_tinydb_source_edit_permissions_and_tool_calls(self) -> None:
+        """Regression test for Priority 1: verify actual tool-call routing and edit permissions."""
+        with tempfile.TemporaryDirectory() as td_tinydb, tempfile.TemporaryDirectory() as td_rsa:
+            ws_tinydb = Path(td_tinydb)
+            shutil.copytree(TINYDB_REPO_SOURCE, ws_tinydb, dirs_exist_ok=True)
+
+            ws_rsa = Path(td_rsa)
+            shutil.copytree(RSA_REPO_SOURCE, ws_rsa, dirs_exist_ok=True)
+
+            # 1. TinyDB task executor: allowlisted for tinydb
+            tinydb_exec = CodingToolExecutor(
+                ws_tinydb,
+                TASK_TINYDB_QUERIES_MATCHES_FLAGS.test_command,
+                allowed_source_prefixes=TASK_TINYDB_QUERIES_MATCHES_FLAGS.allowed_source_prefixes,
+            )
+
+            # Succeeded tool call: apply_patch to tinydb/queries.py
+            patch_result = tinydb_exec.execute(
+                "apply_patch",
+                {
+                    "path": "tinydb/queries.py",
+                    "target": "return self._generate_test(test, ('matches', self._path, regex))",
+                    "replacement": "return self._generate_test(test, ('matches', self._path, regex, flags))",
+                },
+            )
+            self.assertEqual(patch_result["status"], "success")
+            self.assertIn("tinydb/queries.py", tinydb_exec.modified_files)
+
+            # Failed tool call: apply_patch to unrelated path
+            unrelated_result = tinydb_exec.execute(
+                "apply_patch",
+                {
+                    "path": "rsa/core.py",
+                    "target": "def assert_int",
+                    "replacement": "def assert_int_mod",
+                },
+            )
+            self.assertEqual(unrelated_result["status"], "error")
+            self.assertEqual(unrelated_result["error_type"], "PermissionError")
+            self.assertIn("forbidden", str(unrelated_result["error"]))
+
+            # Failed tool call: apply_patch to test suite is strictly forbidden
+            test_edit_result = tinydb_exec.execute(
+                "apply_patch",
+                {
+                    "path": "tests/test_queries.py",
+                    "target": "def test_matches",
+                    "replacement": "def test_dummy",
+                },
+            )
+            self.assertEqual(test_edit_result["status"], "error")
+            self.assertEqual(test_edit_result["error_type"], "PermissionError")
+            self.assertIn("Editing test files is strictly forbidden", str(test_edit_result["error"]))
+
+            # 2. RSA task executor: allowlisted for rsa
+            rsa_exec = CodingToolExecutor(
+                ws_rsa,
+                TASK_ASSERT_INT.test_command,
+                allowed_source_prefixes=TASK_ASSERT_INT.allowed_source_prefixes,
+            )
+
+            # Succeeded tool call: apply_patch to rsa/core.py
+            rsa_patch_result = rsa_exec.execute(
+                "apply_patch",
+                {
+                    "path": "rsa/core.py",
+                    "target": "def assert_int(var: int, name: str) -> None:\n    if isinstance(var, int):",
+                    "replacement": "def assert_int(var: int, name: str) -> None:\n    if isinstance(var, bool):\n        raise TypeError('bool not int')\n    if isinstance(var, int):",
+                },
+            )
+            self.assertEqual(rsa_patch_result["status"], "success")
+
+            # Failed tool call: apply_patch to tinydb path fails for RSA task
+            cross_result = rsa_exec.execute(
+                "apply_patch",
+                {
+                    "path": "tinydb/queries.py",
+                    "target": "def matches",
+                    "replacement": "def matches_mod",
+                },
+            )
+            self.assertEqual(cross_result["status"], "error")
+            self.assertEqual(cross_result["error_type"], "PermissionError")
+            self.assertIn("forbidden", str(cross_result["error"]))
+
+            # 3. BenchmarkRunner prefix override policy validation
+            config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+            runner = BenchmarkRunner(config)
+
+            # Calling with unauthorized expansion beyond task policy raises PermissionError
+            with self.assertRaises(PermissionError) as err_expand:
+                runner.run_arm(
+                    "baseline",
+                    tasks=[TASK_ASSERT_INT],
+                    allowed_source_prefixes=("rsa", "unauthorized_dir"),
+                    authorize_prefix_expansion=False,
+                )
+            self.assertIn("expands access beyond task security policy", str(err_expand.exception))
+
+    def test_cross_repository_candidate_provenance_recording(self) -> None:
+        """Regression test for Priority 2: candidate strategy vs materialized target artifact."""
+        with tempfile.TemporaryDirectory() as td_rsa, tempfile.TemporaryDirectory() as td_tinydb:
+            ws_rsa = Path(td_rsa)
+            ws_tinydb = Path(td_tinydb)
+
+            snap_rsa = WorkspaceSnapshot.capture(RSA_REPO_SOURCE)
+            snap_tinydb = WorkspaceSnapshot.capture(TINYDB_REPO_SOURCE)
+
+            # Generate candidate on RSA
+            cand_rsa = make_candidate(
+                parent_hash=snap_rsa.content_hash,
+                transform="navigation_map",
+                parameters={"match_policy": "all"},
+                artifact_hash="rsa_artifact_hash_abc123",
+                artifact_payload={},
+                evidence_event_ids=("e1",),
+            )
+
+            # 1. Single-repo: RSA candidate evaluated on RSA workspace
+            meta_rsa = prepare_benchmark_workspace(
+                RSA_REPO_SOURCE,
+                ws_rsa,
+                "tokenpilot",
+                selected_candidate=cand_rsa,
+            )
+            self.assertIsNotNone(meta_rsa)
+            self.assertFalse(meta_rsa["is_cross_repo_adaptation"])
+            self.assertEqual(meta_rsa["target_repository_snapshot_hash"], snap_rsa.content_hash)
+            self.assertEqual(meta_rsa["artifact_hash"], cand_rsa.artifact_hash)
+            self.assertTrue(meta_rsa["target_artifact_validated"])
+
+            # 2. Cross-repo: RSA candidate strategy adapted to TinyDB workspace
+            meta_tinydb = prepare_benchmark_workspace(
+                TINYDB_REPO_SOURCE,
+                ws_tinydb,
+                "tokenpilot",
+                selected_candidate=cand_rsa,
+                allow_cross_repo=True,
+            )
+            self.assertIsNotNone(meta_tinydb)
+            self.assertTrue(meta_tinydb["is_cross_repo_adaptation"])
+            # TinyDB canonical artifact hash must NOT equal RSA's artifact hash
+            self.assertNotEqual(meta_tinydb["target_artifact_canonical_hash"], cand_rsa.artifact_hash)
+            self.assertEqual(meta_tinydb["target_repository_snapshot_hash"], snap_tinydb.content_hash)
+            self.assertEqual(meta_tinydb["artifact_hash"], meta_tinydb["target_artifact_canonical_hash"])
+            self.assertTrue(meta_tinydb["target_artifact_validated"])
+
+            # Source strategy recorded distinctly
+            source_strat = meta_tinydb["source_strategy"]
+            self.assertEqual(source_strat["strategy_id"], cand_rsa.candidate_id)
+            self.assertEqual(source_strat["source_parent_hash"], snap_rsa.content_hash)
+            self.assertEqual(source_strat["source_artifact_hash"], cand_rsa.artifact_hash)
+
+            # File on disk belongs to TinyDB, not RSA
+            content_tinydb = (ws_tinydb / "NAVIGATION.md").read_text(encoding="utf-8")
+            self.assertIn("tinydb", content_tinydb)
+            self.assertNotIn("rsa/", content_tinydb)
+
+    def test_task_integrity_and_immutable_grading(self) -> None:
+        """Regression test for Priority 3: task provenance, pinned commit, and immutable grading."""
+        # 1. Pinned release confirmation
+        self.assertEqual(TINYDB_REPO_COMMIT, "429b27a513f0ad301632379e55667dd99865fb16")
+        self.assertEqual(BENCHMARK_REPO_COMMIT, "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea")
+
+        # 2. Immutable grading: tests corrupted by agent are restored before grading
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            shutil.copytree(TINYDB_REPO_SOURCE, ws, dirs_exist_ok=True)
+
+            # Corrupt the test file manually
+            test_file = ws / "tests" / "test_queries.py"
+            original_test_content = test_file.read_text(encoding="utf-8")
+            test_file.write_text("# Corrupted by agent\n", encoding="utf-8")
+
+            # Run task through OllamaTargetAgent with trusted test source
+            client = httpx2.Client(
+                transport=httpx2.MockTransport(
+                    lambda req: httpx2.Response(
+                        200,
+                        request=req,
+                        json={
+                            "model": "qwen3:4b",
+                            "message": {"role": "assistant", "content": "Done"},
+                            "prompt_eval_count": 20,
+                            "eval_count": 5,
+                        },
+                    )
+                )
+            )
+            config = OllamaAgentConfig(max_turns=1, allow_local_inference=True)
+            with OllamaTargetAgent(config, http_client=client) as agent:
+                run = agent.run_task(
+                    task_id=TASK_TINYDB_QUERIES_MATCHES_FLAGS.task_id,
+                    issue_description=TASK_TINYDB_QUERIES_MATCHES_FLAGS.description,
+                    test_command=TASK_TINYDB_QUERIES_MATCHES_FLAGS.test_command,
+                    workspace=ws,
+                    trusted_test_source=TINYDB_REPO_SOURCE,
+                )
+                # Tests restored from trusted source
+                restored_content = test_file.read_text(encoding="utf-8")
+                self.assertEqual(restored_content, original_test_content)
+                # Integrity check caught the tampering
+                self.assertFalse(run.integrity_verified)
+                self.assertFalse(run.success)
+            client.close()
 
 
 if __name__ == "__main__":

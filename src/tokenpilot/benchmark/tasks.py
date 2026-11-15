@@ -209,8 +209,8 @@ TASK_TINYDB_QUERIES_MATCHES_FLAGS = CodingTask(
         "internal hash tuple. Because queries are cached and compared using this hash tuple, two queries with the same pattern "
         "and path but different flags (e.g. case-insensitive vs case-sensitive) compare as equal and produce identical hashes, "
         "causing incorrect cache collisions. "
-        "Locate where Query.matches is implemented in the codebase and update its test generation so that the hash tuple "
-        "includes the flags argument as ('matches', self._path, regex, flags)."
+        "Locate where Query.matches is implemented in the codebase and update it so that the query hash structure accounts for "
+        "the regex compilation flags, ensuring queries with different flags produce distinct hashes and do not compare as equal."
     ),
     target_file="tinydb/queries.py",
     test_command=("python3", "-m", "unittest", "tests.test_queries", "-k", "test_matches_query_hash_includes_flags"),
@@ -240,12 +240,11 @@ TASK_TINYDB_STORAGE_READONLY_WRITE = CodingTask(
     task_id="tinydb-storage-readonly-write",
     title="Reject writes on read-only JSONStorage",
     description=(
-        "In the storage subsystem of TinyDB, JSONStorage allows opening a storage file with access_mode='r' (or 'rb') "
-        "for read-only access. Currently, calling write(data) on a read-only JSONStorage instance serializes data and "
-        "attempts to write to the file before failing with an IOError. "
-        "Locate where JSONStorage is defined and update write() to check upfront if the storage was opened in read-only mode "
-        "(self._mode does not contain '+', 'w', or 'a'), and raise a PermissionError('Cannot write to read-only storage') "
-        "before attempting serialization or file writes."
+        "In the storage subsystem of TinyDB, JSONStorage allows opening a storage file with read-only access modes "
+        "(such as access_mode='r' or 'rb'). Currently, calling write(data) on a read-only JSONStorage instance attempts "
+        "file serialization and seek operations before failing with an internal I/O exception. "
+        "Locate where JSONStorage is defined and update write() to validate whether the storage was opened for writing, "
+        "raising a PermissionError if write() is invoked on a read-only storage instance before any file operations are attempted."
     ),
     target_file="tinydb/storages.py",
     test_command=("python3", "-m", "unittest", "tests.test_storages", "-k", "test_json_storage_readonly_rejects_write"),

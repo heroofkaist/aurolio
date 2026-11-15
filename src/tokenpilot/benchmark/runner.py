@@ -104,9 +104,18 @@ def prepare_benchmark_workspace(
         catalog_path = target_workspace / "CATALOG.md"
         catalog_path.write_text(catalog_md, encoding="utf-8")
         raw_catalog = build_metadata_catalog(snapshot)
+
+        # Validate materialized artifact independently
+        if not catalog_path.is_file() or catalog_path.stat().st_size == 0:
+            raise RuntimeError(f"Target catalog failed materialization: {catalog_path}")
+        if hashlib.sha256(catalog_path.read_bytes()).hexdigest() != rendered_hash:
+            raise RuntimeError(f"Target catalog checksum mismatch after writing: {catalog_path}")
+
         return {
             "artifact_type": "metadata_catalog",
             "artifact_hash": raw_catalog.artifact_hash,
+            "target_repository_snapshot_hash": snapshot.content_hash,
+            "target_artifact_canonical_hash": raw_catalog.artifact_hash,
             "rendered_markdown_sha256": rendered_hash,
             "file_name": "CATALOG.md",
             "source": (
@@ -114,6 +123,7 @@ def prepare_benchmark_workspace(
                 if condition == "static_catalog"
                 else "deterministic_static_baseline"
             ),
+            "target_artifact_validated": True,
         }
 
     if condition == "tokenpilot":
@@ -133,8 +143,9 @@ def prepare_benchmark_workspace(
                 f"does not match expected identity {expected_id!r}"
             )
 
+        is_exact_repo = (selected_candidate.parent_hash == snapshot.content_hash)
         # Verify parent snapshot content_hash unless cross-repo strategy adaptation is permitted
-        if not allow_cross_repo and selected_candidate.parent_hash != snapshot.content_hash:
+        if not allow_cross_repo and not is_exact_repo:
             raise ValueError(
                 f"Candidate parent snapshot mismatch: candidate expects {selected_candidate.parent_hash!r}, "
                 f"workspace snapshot is {snapshot.content_hash!r}"
@@ -149,24 +160,59 @@ def prepare_benchmark_workspace(
         if selected_candidate.transform == "navigation_map":
             match_policy = selected_candidate.parameters.get("match_policy", "all")
             content_md = render_navigation_map_markdown(snapshot, match_policy=match_policy)
+            raw_target_artifact = build_navigation_map(snapshot, match_policy=match_policy)
             file_name = "NAVIGATION.md"
+            artifact_type = "navigation_map"
         else:
             ranking = selected_candidate.parameters.get("ranking", "keyword_overlap")
             content_md = render_catalog_markdown(snapshot, ranking=ranking)
+            raw_target_artifact = build_metadata_catalog(snapshot, ranking=ranking)
             file_name = "CATALOG.md"
+            artifact_type = "metadata_catalog"
+
+        if is_exact_repo:
+            target_artifact_hash = selected_candidate.artifact_hash
+        else:
+            target_artifact_hash = raw_target_artifact.artifact_hash
 
         rendered_hash = hashlib.sha256(content_md.encode("utf-8")).hexdigest()
         file_path = target_workspace / file_name
         file_path.write_text(content_md, encoding="utf-8")
 
-        return {
-            "candidate_id": selected_candidate.candidate_id,
+        # Validate materialized target artifact independently
+        if not file_path.is_file() or file_path.stat().st_size == 0:
+            raise RuntimeError(f"Target artifact failed materialization: {file_path}")
+        if hashlib.sha256(file_path.read_bytes()).hexdigest() != rendered_hash:
+            raise RuntimeError(f"Target artifact checksum mismatch after writing: {file_path}")
+
+        # Distinguish reusable optimization strategy from target repository artifact
+        source_strategy = {
+            "strategy_id": selected_candidate.candidate_id,
+            "source_parent_hash": selected_candidate.parent_hash,
+            "source_artifact_hash": selected_candidate.artifact_hash,
             "transform": selected_candidate.transform,
             "parameters": selected_candidate.parameters,
-            "artifact_hash": selected_candidate.artifact_hash,
+        }
+
+        return {
+            "candidate_id": selected_candidate.candidate_id,
+            "strategy_id": selected_candidate.candidate_id,
+            "transform": selected_candidate.transform,
+            "parameters": selected_candidate.parameters,
+            "artifact_type": artifact_type,
+            "artifact_hash": target_artifact_hash,
+            "target_repository_snapshot_hash": snapshot.content_hash,
+            "target_artifact_canonical_hash": target_artifact_hash,
             "rendered_markdown_sha256": rendered_hash,
             "file_name": file_name,
-            "source": "accepted_researcher_candidate",
+            "source": (
+                "accepted_researcher_candidate"
+                if is_exact_repo
+                else "adapted_cross_repository_strategy"
+            ),
+            "source_strategy": source_strategy,
+            "is_cross_repo_adaptation": not is_exact_repo,
+            "target_artifact_validated": True,
         }
 
     if condition == "static_navigation_map":
@@ -229,6 +275,7 @@ class BenchmarkReport:
     measurable_run: bool = True
     comparison_eligible: bool = False
     benchmark_mode: str = "independent_benchmark"
+    materialized_artifacts: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -248,6 +295,7 @@ class BenchmarkReport:
             "selected_candidate": self.selected_candidate,
             "measurable_run": self.measurable_run,
             "comparison_eligible": self.comparison_eligible,
+            "materialized_artifacts": self.materialized_artifacts,
         }
 
 
@@ -298,6 +346,7 @@ class BenchmarkRunner:
 
         # By default, primary benchmark comparison evaluates holdout tasks
         self.tasks = self.holdout_tasks or self.train_tasks
+        self.materialized_artifacts: dict[str, Any] = {}
 
     def _verify_holdout_isolation(self) -> tuple[bool, str | None, str]:
         """Verify train/validation/holdout split isolation and determine benchmark mode.
@@ -353,10 +402,11 @@ class BenchmarkRunner:
         tasks: Sequence[CodingTask] | None = None,
         selected_candidate: Candidate | None = None,
         deadline: float | None = None,
-        allowed_source_prefixes: Sequence[str] | None = ("rsa/",),
+        allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
         repetition: int = 1,
         split: str = "holdout",
+        authorize_prefix_expansion: bool = False,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -364,20 +414,39 @@ class BenchmarkRunner:
             for task in target_tasks:
                 task_repo_source = getattr(task, "repo_source", None) or self.repo_source
                 task_test_source = trusted_test_source or task_repo_source
-                task_allowed_prefixes = (
-                    allowed_source_prefixes
-                    if allowed_source_prefixes is not None
-                    else (getattr(task, "allowed_source_prefixes", None) or ("rsa", "tinydb"))
-                )
+
+                # Resolve allowed_source_prefixes: every task uses its own security policy by default.
+                # Explicit overrides are strictly checked to ensure they do not expand access beyond the
+                # task's allowlist without deliberate authorization.
+                task_policy = getattr(task, "allowed_source_prefixes", None)
+                if allowed_source_prefixes is not None:
+                    if not authorize_prefix_expansion and task_policy is not None:
+                        for pfx in allowed_source_prefixes:
+                            norm_pfx = pfx.rstrip("/")
+                            if not any(
+                                norm_pfx == base.rstrip("/") or norm_pfx.startswith(base.rstrip("/") + "/")
+                                for base in task_policy
+                            ):
+                                raise PermissionError(
+                                    f"Prefix override '{pfx}' expands access beyond task security policy "
+                                    f"for task '{task.task_id}' ({task_policy}) without deliberate authorization"
+                                )
+                    task_allowed_prefixes = tuple(allowed_source_prefixes)
+                else:
+                    task_allowed_prefixes = task_policy or ("rsa", "tinydb")
+
                 with tempfile.TemporaryDirectory(prefix=f"tp-bench-{condition}-{task.task_id}-") as td:
                     workspace = Path(td)
-                    prepare_benchmark_workspace(
+                    artifact_meta = prepare_benchmark_workspace(
                         task_repo_source,
                         workspace,
                         condition,
                         selected_candidate=selected_candidate,
                         allow_cross_repo=True,
                     )
+                    if artifact_meta:
+                        self.materialized_artifacts[f"{condition}:{task.task_id}:{repetition}"] = artifact_meta
+
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
                         task_id=task.task_id,
@@ -1177,4 +1246,5 @@ class BenchmarkRunner:
             measurable_run=measurable_run,
             comparison_eligible=comparison_eligible,
             benchmark_mode=benchmark_mode,
+            materialized_artifacts=dict(self.materialized_artifacts),
         )

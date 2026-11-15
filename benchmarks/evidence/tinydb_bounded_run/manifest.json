@@ -1,0 +1,89 @@
+{
+  "attempt_matrix": {
+    "conditions": [
+      "baseline"
+    ],
+    "expected_attempts": [
+      {
+        "attempt_id": "run-baseline-tinydb-operations-increment-type-1",
+        "condition": "baseline",
+        "repetition": 1,
+        "split": "holdout",
+        "task_id": "tinydb-operations-increment-type"
+      }
+    ],
+    "repetitions": 1
+  },
+  "benchmark_repo": {
+    "commit": "429b27a513f0ad301632379e55667dd99865fb16",
+    "license": "MIT",
+    "name": "tinydb",
+    "test_provenance": "Benchmark tasks evaluate query caching, operations type safety, and storage permissions in tinydb; test commands and assertions are frozen for automated evaluation.",
+    "upstream_url": "https://github.com/msiemens/tinydb"
+  },
+  "bundle_id": "evidence-20261115T113037Z-qwen3-4b",
+  "candidate_provenance": {
+    "decision": "no_change",
+    "materialized_artifacts": {},
+    "rationale": "",
+    "validation_evaluations": {}
+  },
+  "configuration": {
+    "allow_local_inference": false,
+    "benchmark_config_sha256": "b13aab8387c6c22b670f1ddb0f38250451bd57abb5e3c8d26592124dce7fbeeb",
+    "endpoint": "http://127.0.0.1:11434",
+    "local_compute_rate_usd_per_hour": "2.00",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "created_at": "2026-11-15T11:32:48.918433+00:00",
+  "data_origin": "observed_local",
+  "environment": {
+    "architecture": "arm64",
+    "hardware_metadata": {
+      "cpu_count": 15,
+      "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "model_digest": null,
+    "model_id": "qwen3:4b",
+    "ollama_version": "0.40.16",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "processor": "arm",
+    "python_version": "3.14.7"
+  },
+  "file_manifest": {
+    "methodology.md": "aea61df3fe2ebe0762b8ae9d23113097d167f1a76dfabc5648e42df987e8039e",
+    "runs.jsonl": "601bfa1b5c342848a73d4ab93e396c82469d6fbd863333348945fcfb891b843f",
+    "summary.json": "60de25708d0e8457528416eb6bda21fb38fda27d60b402e2014766cc589891b1"
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [
+      "tinydb-operations-increment-type"
+    ],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task",
+    "train": [
+      "tinydb-operations-increment-type"
+    ],
+    "validation": []
+  },
+  "tokenpilot_dirty_working_tree": true,
+  "tokenpilot_git_commit": "ffa5888eb2ede486f2ffd9b3d8bf387d82e2fbc4",
+  "uncertainty_and_limitations": [
+    "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+    "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
+    "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+    "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+    "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization."
+  ]
+}

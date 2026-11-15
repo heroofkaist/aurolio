@@ -30,6 +30,7 @@ local_data/
 *.trace
 *.jsonl
 !examples/**/runs.jsonl
+!benchmarks/evidence/**/runs.jsonl
 *.sqlite
 *.sqlite3
 *.db

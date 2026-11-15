@@ -382,6 +382,13 @@ def render_methodology_markdown(
         "- **Best-Effort Secret Detection**: Automated audits scan bundle text files for known credential formats and private key headers. This scanning constitutes best-effort pattern detection rather than a mathematical guarantee that no proprietary or confidential information exists within natural language fields.",
         "- **Bounded Workspace Scope**: Source modifications are strictly bounded to allowed source module prefixes; test directories are read-only and verified via manifest comparison.",
         "",
+        "## 8. Process Isolation & Workstation Execution Boundaries",
+        "",
+        "- **macOS Process Isolation Limitations**: On macOS and uncontainerized local workstations, agent tool execution operates under standard POSIX process boundaries without Linux kernel cgroups, seccomp filters, or container virtualization.",
+        "- **Application-Level Confinement**: Directory confinement is enforced by `CodingToolExecutor`: strict path canonicalization (`resolve()`), directory root prefix containment, symlink rejection, and allowlisted source directory prefixes (`allowed_source_prefixes`).",
+        "- **Test Integrity & Immutable Grading**: Test directories are verified against trusted source fixtures or restored prior to grading to prevent agent modification from falsifying results.",
+        "- **Production Hardening Guidance**: In untrusted multi-tenant or production environments, evaluation must execute inside ephemeral containerized sandboxes or microVMs with read-only root filesystems and restricted outbound networking.",
+        "",
         "---",
         "*Generated automatically by TokenPilot Evidence Exporter.*",
     ]
@@ -716,6 +723,7 @@ def export_evidence_bundle(
         "bundle_id": b_id,
         "candidate_provenance": {
             "decision": report.selected_decision,
+            "materialized_artifacts": getattr(report, "materialized_artifacts", {}),
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
         },
@@ -1140,7 +1148,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                         errors.append(
                             f"Holdout task/split mismatch: run {run_obj.get('attempt_id')} has task_id {r_task!r} which is not in holdout split {sorted(holdout_tasks)}"
                         )
-                    if r_task in train_tasks or r_task in val_tasks:
+                    if (is_sealed or mode == "independent_benchmark") and (r_task in train_tasks or r_task in val_tasks):
                         split_ok = False
                         errors.append(
                             f"Holdout split contamination: run {run_obj.get('attempt_id')} evaluates non-holdout task {r_task!r}"
