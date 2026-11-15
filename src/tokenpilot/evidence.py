@@ -94,6 +94,7 @@ MANIFEST_ALLOWED_KEYS = frozenset({
     "bundle_id",
     "candidate_provenance",
     "configuration",
+    "configuration_provenance",
     "created_at",
     "data_origin",
     "environment",
@@ -256,6 +257,23 @@ def get_ollama_metadata(
         except (httpx2.HTTPError, OSError, ValueError):
             pass
 
+        if model_digest is None:
+            try:
+                tags_resp = client.get("/api/tags")
+                if tags_resp.status_code == 200:
+                    tdata = tags_resp.json()
+                    if isinstance(tdata, dict) and "models" in tdata:
+                        for m in tdata["models"]:
+                            if isinstance(m, dict) and (m.get("name") == model or m.get("model") == model):
+                                raw_digest = m.get("digest")
+                                if raw_digest and isinstance(raw_digest, str):
+                                    clean_digest = raw_digest.strip()
+                                    if DIGEST_PATTERN.match(clean_digest):
+                                        model_digest = clean_digest
+                                        break
+            except (httpx2.HTTPError, OSError, ValueError):
+                pass
+
     if client_to_close is not None:
         client_to_close.close()
 
@@ -265,6 +283,11 @@ def get_ollama_metadata(
         "model_id": model,
         "ollama_version": ollama_version,
     })
+    if model_digest is None:
+        meta["model_digest_limitation"] = (
+            "Authoritative model digest was not available from Ollama tags/show API; "
+            "model execution is authenticated by model name string only."
+        )
     return meta
 
 
@@ -342,6 +365,7 @@ def render_methodology_markdown(
         "## 2. Scientific Protocol & Paired Evaluation",
         "",
         "- **Target Agent Configuration**: Evaluated model, prompts, tool definitions, temperature (0.0), and timeout bounds remain strictly identical across all paired condition arms.",
+        "- **Timeout Scope**: Configured `timeout_seconds` specifies the per-request HTTP timeout for each Ollama `/api/chat` call (per-request socket timeout), not a cumulative task wall-clock timeout.",
         "- **Alternating Trial Ordering**: Trials alternate execution order across repetitions (e.g. `baseline -> static -> tokenpilot` followed by `tokenpilot -> static -> baseline`) to prevent systemic bias from hardware thermal throttling, OS caching, or model warm-up.",
         "- **Independent Test Grading**: Task success is evaluated via independent subprocess test execution on clean, untampered workspace checkouts. An agent cannot declare itself successful; tests must pass and source modifications must be verified.",
         "",
@@ -381,6 +405,13 @@ def render_methodology_markdown(
         "- **No Private Reasoning Leaks**: Private model chain-of-thought (internal thinking blocks or private reasoning) is never serialized into run records.",
         "- **Best-Effort Secret Detection**: Automated audits scan bundle text files for known credential formats and private key headers. This scanning constitutes best-effort pattern detection rather than a mathematical guarantee that no proprietary or confidential information exists within natural language fields.",
         "- **Bounded Workspace Scope**: Source modifications are strictly bounded to allowed source module prefixes; test directories are read-only and verified via manifest comparison.",
+        "",
+        "## 8. Process Isolation & Workstation Execution Boundaries",
+        "",
+        "- **macOS Process Isolation Limitations**: On macOS and uncontainerized local workstations, agent tool execution operates under standard POSIX process boundaries without Linux kernel cgroups, seccomp filters, or container virtualization.",
+        "- **Application-Level Confinement**: Directory confinement is enforced by `CodingToolExecutor`: strict path canonicalization (`resolve()`), directory root prefix containment, symlink rejection, and allowlisted source directory prefixes (`allowed_source_prefixes`).",
+        "- **Test Integrity & Immutable Grading**: Test directories are verified against trusted source fixtures or restored prior to grading to prevent agent modification from falsifying results.",
+        "- **Production Hardening Guidance**: In untrusted multi-tenant or production environments, evaluation must execute inside ephemeral containerized sandboxes or microVMs with read-only root filesystems and restricted outbound networking.",
         "",
         "---",
         "*Generated automatically by TokenPilot Evidence Exporter.*",
@@ -482,7 +513,45 @@ def export_evidence_bundle(
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    agent_cfg = config or OllamaAgentConfig(model=report.model)
+    # Reconcile runtime configuration with provided config
+    rep_cfg = getattr(report, "runtime_configuration", {}) or {}
+    if rep_cfg:
+        if config is not None:
+            mismatches = []
+            for field_name, exp_val in [
+                ("model", config.model),
+                ("endpoint", config.endpoint),
+                ("max_turns", config.max_turns),
+                ("timeout_seconds", config.timeout_seconds),
+                ("allow_local_inference", config.allow_local_inference),
+                ("temperature", config.temperature),
+                ("max_tokens", config.max_tokens),
+                ("think", config.think),
+            ]:
+                rep_val = rep_cfg.get(field_name)
+                if rep_val is not None and rep_val != exp_val:
+                    mismatches.append(f"{field_name}: report has {rep_val!r}, config has {exp_val!r}")
+            if mismatches:
+                raise ValueError(
+                    f"Configuration mismatch between BenchmarkReport and export config: {'; '.join(mismatches)}"
+                )
+            agent_cfg = config
+        else:
+            agent_cfg = OllamaAgentConfig(
+                model=rep_cfg.get("model", report.model),
+                endpoint=rep_cfg.get("endpoint", "http://127.0.0.1:11434"),
+                temperature=float(rep_cfg.get("temperature", 0.0)),
+                max_tokens=int(rep_cfg.get("max_tokens", 4096)),
+                max_turns=int(rep_cfg.get("max_turns", 8)),
+                timeout_seconds=float(rep_cfg.get("timeout_seconds", 180.0)),
+                allow_local_inference=bool(rep_cfg.get("allow_local_inference", False)),
+                think=bool(rep_cfg.get("think", False)),
+            )
+        cfg_provenance = "authenticated_runtime"
+    else:
+        agent_cfg = config or OllamaAgentConfig(model=report.model)
+        cfg_provenance = "supplied_config" if config is not None else "unverified_default"
+
     now_iso = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     clean_model = agent_cfg.model.replace(":", "-").replace("/", "-")
     b_id = bundle_id or f"evidence-{now_iso}-{clean_model}"
@@ -588,12 +657,95 @@ def export_evidence_bundle(
     summary_path.write_text(json.dumps(filtered_summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary_sha256 = compute_file_sha256(summary_path)
 
+    # Determine benchmark repo metadata dynamically from tasks in report
+    all_task_ids = set(report.tasks)
+    for s_tasks in report.splits.values():
+        if isinstance(s_tasks, (list, tuple)):
+            all_task_ids.update(s_tasks)
+    for r in report.runs:
+        if isinstance(r, dict) and "task_id" in r:
+            all_task_ids.add(r["task_id"])
+
+    task_repos: dict[str, dict[str, Any]] = {}
+    from .benchmark.tasks import REPOSITORIES, get_task_by_id
+
+    for tid in all_task_ids:
+        try:
+            t_obj = get_task_by_id(tid)
+            r_name = getattr(t_obj, "repo_name", "python-rsa")
+            if r_name in REPOSITORIES:
+                task_repos[r_name] = REPOSITORIES[r_name]
+        except KeyError:
+            pass
+
+    if len(task_repos) == 1:
+        r_info = next(iter(task_repos.values()))
+        b_repo_name = r_info["name"]
+        b_repo_commit = r_info["commit"]
+        b_repo_license = r_info["license"]
+        b_repo_upstream = r_info["upstream_url"]
+        b_repo_provenance = r_info["test_provenance"]
+        b_repo_dict: dict[str, Any] = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+        }
+    elif len(task_repos) > 1:
+        repo_names = sorted(task_repos.keys())
+        b_repo_name = f"multi-repo ({', '.join(repo_names)})"
+        commits = [task_repos[k]["commit"][:12] for k in repo_names]
+        b_repo_commit = "+".join(commits)
+        licenses = sorted({task_repos[k]["license"] for k in repo_names})
+        b_repo_license = ", ".join(licenses)
+        upstreams = [task_repos[k]["upstream_url"] for k in repo_names]
+        b_repo_upstream = ", ".join(upstreams)
+        b_repo_provenance = (
+            f"Multi-repository benchmark evaluating bug fixes and boundary conditions across {', '.join(repo_names)}; "
+            "test commands and assertions are frozen for automated evaluation."
+        )
+        b_repo_dict = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+            "repositories": [
+                {
+                    "name": r_data["name"],
+                    "upstream_url": r_data["upstream_url"],
+                    "commit": r_data["commit"],
+                    "license": r_data["license"],
+                    "test_provenance": r_data["test_provenance"],
+                }
+                for r_data in task_repos.values()
+            ],
+        }
+    else:
+        b_repo_name = BENCHMARK_REPO_NAME
+        b_repo_commit = BENCHMARK_REPO_COMMIT
+        b_repo_license = BENCHMARK_REPO_LICENSE
+        b_repo_upstream = BENCHMARK_REPO_UPSTREAM
+        b_repo_provenance = (
+            "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; "
+            "test commands and assertions are frozen for automated evaluation and may extend "
+            "or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea."
+        )
+        b_repo_dict = {
+            "commit": b_repo_commit,
+            "license": b_repo_license,
+            "name": b_repo_name,
+            "test_provenance": b_repo_provenance,
+            "upstream_url": b_repo_upstream,
+        }
+
     # 3. Write methodology.md
     methodology_text = render_methodology_markdown(
         bundle_id=b_id,
         model_id=agent_cfg.model,
-        benchmark_repo_name=BENCHMARK_REPO_NAME,
-        benchmark_repo_commit=BENCHMARK_REPO_COMMIT,
+        benchmark_repo_name=b_repo_name,
+        benchmark_repo_commit=b_repo_commit,
         splits_meta=report.splits,
         compute_rate=compute_rate,
         data_origin=data_origin,
@@ -629,20 +781,11 @@ def export_evidence_bundle(
             "expected_attempts": expected_attempts,
             "repetitions": max_reps,
         },
-        "benchmark_repo": {
-            "commit": BENCHMARK_REPO_COMMIT,
-            "license": BENCHMARK_REPO_LICENSE,
-            "name": BENCHMARK_REPO_NAME,
-            "test_provenance": (
-                "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; "
-                "test commands and assertions are frozen for automated evaluation and may extend "
-                "or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea."
-            ),
-            "upstream_url": BENCHMARK_REPO_UPSTREAM,
-        },
+        "benchmark_repo": b_repo_dict,
         "bundle_id": b_id,
         "candidate_provenance": {
             "decision": report.selected_decision,
+            "materialized_artifacts": getattr(report, "materialized_artifacts", {}),
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
         },
@@ -658,6 +801,7 @@ def export_evidence_bundle(
             "think": agent_cfg.think,
             "timeout_seconds": agent_cfg.timeout_seconds,
         },
+        "configuration_provenance": cfg_provenance,
         "created_at": datetime.now(UTC).isoformat(),
         "data_origin": data_origin,
         "environment": env_meta,
@@ -675,6 +819,7 @@ def export_evidence_bundle(
         "uncertainty_and_limitations": [
             "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
             "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+            "Timeout configuration specifies per-request HTTP socket timeout for model invocation, not cumulative task wall-clock timeout.",
             "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
             "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
             "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
@@ -969,6 +1114,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             provenance_ok = False
             errors.append(f"Configuration fingerprint mismatch: expected {recalc_cfg_hash}, manifest recorded {raw_cfg_hash}")
 
+    # Check contradictory inference settings
+    if data_origin == DATA_ORIGIN_OBSERVED:
+        if not cfg_meta.get("allow_local_inference"):
+            provenance_ok = False
+            errors.append(
+                "Contradictory configuration: data_origin is 'observed_local' but "
+                "configuration.allow_local_inference is False (observed local inference requires authorization)"
+            )
+        if model_digest is None:
+            warnings.append(
+                "Model digest is unverified (null); execution authenticated by model identifier string only"
+            )
+
     checks["check_provenance_metadata"] = provenance_ok
 
     if manifest.get("tokenpilot_dirty_working_tree"):
@@ -1067,7 +1225,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                         errors.append(
                             f"Holdout task/split mismatch: run {run_obj.get('attempt_id')} has task_id {r_task!r} which is not in holdout split {sorted(holdout_tasks)}"
                         )
-                    if r_task in train_tasks or r_task in val_tasks:
+                    if (is_sealed or mode == "independent_benchmark") and (r_task in train_tasks or r_task in val_tasks):
                         split_ok = False
                         errors.append(
                             f"Holdout split contamination: run {run_obj.get('attempt_id')} evaluates non-holdout task {r_task!r}"
@@ -1076,6 +1234,18 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 runs.append(run_obj)
     except OSError as err:
         errors.append(f"Failed to read {RUNS_FILENAME}: {err}")
+
+    # Validate run turns against configuration.max_turns
+    cfg_max_turns = cfg_meta.get("max_turns")
+    if isinstance(cfg_max_turns, int) and cfg_max_turns > 0:
+        for r_obj in runs:
+            r_turns = r_obj.get("turns")
+            if isinstance(r_turns, int) and r_turns > cfg_max_turns:
+                checks["check_provenance_metadata"] = False
+                errors.append(
+                    f"Configuration contradiction: run {r_obj.get('attempt_id')} executed {r_turns} turns, "
+                    f"exceeding configuration max_turns={cfg_max_turns}"
+                )
 
     checks["check_privacy_audit"] = privacy_ok
     checks["check_split_isolation"] = split_ok

@@ -1,0 +1,69 @@
+{
+  "benchmark_mode": "smoke_only",
+  "bundle_id": "evidence-20261115T113037Z-qwen3-4b",
+  "comparison_eligible": false,
+  "conditions": {
+    "baseline": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "baseline",
+      "cost_per_successful_task_usd": null,
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "0.108793",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 1,
+      "model_duration_seconds": 195.63,
+      "navigation_artifacts_accessed": 0,
+      "success_rate": 0.0,
+      "tasks_attempted": 1,
+      "tasks_passed": 0,
+      "telemetry_complete": true,
+      "total_cached_tokens": 2510,
+      "total_input_tokens": 11801,
+      "total_navigation_artifact_reads": 0,
+      "total_output_tokens": 13958,
+      "total_tokens": 25759,
+      "total_tool_calls": 4,
+      "total_turns": 6,
+      "total_uncached_tokens": 9291,
+      "wall_clock_seconds": 195.83
+    }
+  },
+  "data_origin": "observed_local",
+  "measurable_run": true,
+  "optimization_overhead": {
+    "candidate_selected": null,
+    "optimization_measured": false,
+    "overhead_elapsed_ms": null,
+    "overhead_local_compute_usd": null,
+    "research_trace_collection": {
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "tokens": 0
+    },
+    "researcher_and_screening_tokens": null,
+    "researcher_inference": {
+      "calls": 0,
+      "compute_usd": null,
+      "elapsed_ms": null,
+      "external_api_billing_usd": "0.00",
+      "tokens": null
+    },
+    "total_overhead_compute_usd": "0.000000",
+    "total_overhead_elapsed_ms": 0.0,
+    "total_overhead_tokens": 0,
+    "validation_evaluations": {
+      "compute_usd": "0.000000",
+      "evaluations_count": 0,
+      "rejected_candidates": [],
+      "tokens": 0
+    }
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "selection_rationale": "",
+  "tokenpilot_delta_vs_baseline": {},
+  "tokenpilot_delta_vs_static": {},
+  "validation_evaluations": {}
+}
