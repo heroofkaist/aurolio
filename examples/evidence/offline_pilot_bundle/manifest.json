@@ -1,8 +1,40 @@
 {
+  "attempt_matrix": {
+    "conditions": [
+      "baseline",
+      "static",
+      "tokenpilot"
+    ],
+    "expected_attempts": [
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "repetition": 1,
+        "split": "holdout",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-static-rsa-int2bytes-fill-size-1",
+        "condition": "static",
+        "repetition": 1,
+        "split": "holdout",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-tokenpilot-rsa-int2bytes-fill-size-1",
+        "condition": "tokenpilot",
+        "repetition": 1,
+        "split": "holdout",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "repetitions": 1
+  },
   "benchmark_repo": {
     "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
     "license": "Apache-2.0",
     "name": "python-rsa",
+    "test_provenance": "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; test commands and assertions are frozen for automated evaluation and may extend or differ from upstream checkout at commit 42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea.",
     "upstream_url": "https://github.com/sybrenstuvel/python-rsa"
   },
   "bundle_id": "offline-pilot-qwen3-4b-rsa-holdout",
@@ -21,15 +53,19 @@
     }
   },
   "configuration": {
+    "allow_local_inference": false,
     "benchmark_config_sha256": "b13aab8387c6c22b670f1ddb0f38250451bd57abb5e3c8d26592124dce7fbeeb",
+    "endpoint": "http://127.0.0.1:11434",
     "local_compute_rate_usd_per_hour": "2.00",
     "max_tokens": 4096,
     "max_turns": 8,
+    "model": "qwen3:4b",
     "temperature": 0.0,
     "think": false,
     "timeout_seconds": 180.0
   },
-  "created_at": "2026-11-15T05:05:48.204051+00:00",
+  "created_at": "2026-11-15T05:34:40.788538+00:00",
+  "data_origin": "synthetic_fixture",
   "environment": {
     "architecture": "arm64",
     "hardware_metadata": {
@@ -45,9 +81,9 @@
     "python_version": "3.14.7"
   },
   "file_manifest": {
-    "methodology.md": "da584ff92588e9aa4fa5358c09d583c99e7e820b9c3a278f0a19fa14ba72344a",
-    "runs.jsonl": "90215bbf5486dc3c3129c0e07c6f445783c8bf48efa870965b85f5efe7bb7720",
-    "summary.json": "0861e99624ec029ec586108acd45dff7f19d52646d9ac9f134220aff7cb4414c"
+    "methodology.md": "444b5959f8bf2dc2d1f5b0c864fe54167ba4e812d4455797171b728b7d9382c2",
+    "runs.jsonl": "cdfbe4a1cc5aa68a01f269a350340f5dffb15ca250b78c5137e7e0337d2f08f9",
+    "summary.json": "b9880507f24a3fe26027942959c854566c17ca37c963bc627cd79e4e49aef417"
   },
   "schema_version": "tokenpilot-evidence-v1",
   "selected_candidate": null,
@@ -66,10 +102,12 @@
       "rsa-byte-size-negative"
     ]
   },
-  "tokenpilot_dirty_working_tree": false,
-  "tokenpilot_git_commit": "1aa04e2aa5986c69decb2f082278f929ede67de4",
+  "tokenpilot_dirty_working_tree": true,
+  "tokenpilot_git_commit": "7aefca41ba1bc089dd6d7ad9a36159cf6d085f06",
   "uncertainty_and_limitations": [
-    "Checksum verification establishes cryptographic consistency of bundle files, but does not prove physical execution on local GPU/hardware.",
+    "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+    "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
     "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
     "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
     "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization."

@@ -39,19 +39,29 @@ python -m tokenpilot.cli verify-evidence examples/evidence/offline_pilot_bundle 
 ```
 
 The verifier executes 10 independent audits:
-1. `check_bundle_directory`: Confirms presence of all required files (`manifest.json`, `runs.jsonl`, `summary.json`, `methodology.md`, `checksums.sha256`).
-2. `check_checksums_sha256`: Cryptographically anchors SHA-256 digests across all bundle files.
+1. `check_bundle_directory`: Confirms presence of all required files (`manifest.json`, `runs.jsonl`, `summary.json`, `methodology.md`, `checksums.sha256`); forbids symlinks and path-traversing paths.
+2. `check_checksums_sha256`: Fail-closed cryptographic anchor requiring the exact set of four bundle files; rejects empty files, duplicates, unknown files, malformed hex, and symlinks.
 3. `check_schema_version`: Validates versioned format (`tokenpilot-evidence-v1`).
-4. `check_provenance_metadata`: Validates repository commit, license, model identifier, and configuration hash.
-5. `check_split_isolation`: Proves pairwise split disjointness (train/validation/holdout) and confirms holdout isolation; rejects contaminated or single-task benchmark claims.
-6. `check_run_completeness`: Re-counts all attempts; strictly forbids omitting failed attempts or timeouts.
-7. `check_denominators`: Enforces mathematical integrity on cost-per-successful-task (strictly `null` when 0 tasks pass).
-8. `check_economic_recalculation`: Recomputes every token, tool call, and compute cost total directly from raw per-run logs.
-9. `check_claim_validity`: Validates candidate identity hashes, rejects fraudulent positive claims with negative net economics, and verifies local compute accounting ($0.00 external API billing).
-10. `check_privacy_audit`: Scans run logs for private reasoning leaks (`<think>` tags, thinking fields) and leaked secrets/API keys.
+4. `check_provenance_metadata`: Validates repository commit, license, model identifier, test provenance, and independently re-hashes the frozen configuration fingerprint.
+5. `check_split_isolation`: Proves pairwise split disjointness (train/validation/holdout), verifies all holdout runs evaluate holdout tasks, and confirms holdout isolation; rejects contaminated or single-task benchmark claims.
+6. `check_run_completeness`: Cross-checks raw runs against the frozen attempt matrix; rejects missing runs, duplicate attempt IDs, or omitted failures/timeouts.
+7. `check_denominators`: Enforces mathematical integrity on cost-per-successful-task (strictly `null` when 0 tasks pass, exactly matches duration compute / passed tasks when tasks pass).
+8. `check_economic_recalculation`: Recomputes every token count, tool call, wall-clock compute cost, gross savings, overhead subtraction, and net savings directly from raw per-run logs; rejects forged claims even when internally consistent in summary.json.
+9. `check_claim_validity`: Validates candidate identity hashes against canonical definitions, rejects fraudulent positive claims with negative net economics, and verifies local compute accounting ($0.00 external API billing).
+10. `check_privacy_audit`: Performs best-effort heuristic scanning across all exported text files for private reasoning leaks (`<think>` blocks, thinking fields) and credential patterns (`sk-ant-`, `Bearer`, `ghp_`, `AKIA`, private keys).
+
+### Data Origin Classification
+
+Every evidence bundle is explicitly classified under `data_origin`:
+- `synthetic_fixture`: Deterministic simulated run logs or synthetic fixtures for schema testing and verifier validation (e.g. `examples/evidence/offline_pilot_bundle`). Does not represent actual model execution.
+- `observed_local`: Local model inference executed on macOS/Linux workstation. Self-reported telemetry; does not provide cryptographic hardware attestation.
+- `externally_attested`: Execution witnessed and cryptographically signed by an independent enclave or external attestation service.
 
 > [!NOTE]
-> **Epistemological Distinction**: Checksum verification establishes cryptographic file integrity, split isolation, and exact arithmetic consistency. It does NOT prove physical execution on local GPU hardware (which would require hardware enclave attestations or zero-knowledge execution proofs).
+> **Epistemological Distinction & Trust Notice**:
+> - **Mathematically Verifiable**: Exact sums of tokens, durations, tool counts, strict cost-per-successful-task denominators, optimization overhead subtraction, and net economic deltas.
+> - **Cryptographically Integrity-Checked**: SHA-256 hashes anchor the exact 4-file bundle post-export against tampering, proving internal consistency between runs.jsonl, summary.json, and manifest.json.
+> - **Self-Reported (Cannot Be Independently Authenticated)**: Physical execution on local silicon GPU (requires hardware enclave attestation); completeness relative to all prior exploratory probes (survivorship bias); secret scanning is best-effort pattern matching, not a formal confidentiality proof.
 
 Run the deterministic offline optimizer:
 

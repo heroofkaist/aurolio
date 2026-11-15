@@ -79,6 +79,7 @@
       "wall_clock_seconds": 12.5
     }
   },
+  "data_origin": "synthetic_fixture",
   "measurable_run": true,
   "optimization_overhead": {
     "optimization_measured": true,
