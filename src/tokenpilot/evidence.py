@@ -94,6 +94,7 @@ MANIFEST_ALLOWED_KEYS = frozenset({
     "bundle_id",
     "candidate_provenance",
     "configuration",
+    "configuration_provenance",
     "created_at",
     "data_origin",
     "environment",
@@ -256,6 +257,23 @@ def get_ollama_metadata(
         except (httpx2.HTTPError, OSError, ValueError):
             pass
 
+        if model_digest is None:
+            try:
+                tags_resp = client.get("/api/tags")
+                if tags_resp.status_code == 200:
+                    tdata = tags_resp.json()
+                    if isinstance(tdata, dict) and "models" in tdata:
+                        for m in tdata["models"]:
+                            if isinstance(m, dict) and (m.get("name") == model or m.get("model") == model):
+                                raw_digest = m.get("digest")
+                                if raw_digest and isinstance(raw_digest, str):
+                                    clean_digest = raw_digest.strip()
+                                    if DIGEST_PATTERN.match(clean_digest):
+                                        model_digest = clean_digest
+                                        break
+            except (httpx2.HTTPError, OSError, ValueError):
+                pass
+
     if client_to_close is not None:
         client_to_close.close()
 
@@ -265,6 +283,11 @@ def get_ollama_metadata(
         "model_id": model,
         "ollama_version": ollama_version,
     })
+    if model_digest is None:
+        meta["model_digest_limitation"] = (
+            "Authoritative model digest was not available from Ollama tags/show API; "
+            "model execution is authenticated by model name string only."
+        )
     return meta
 
 
@@ -342,6 +365,7 @@ def render_methodology_markdown(
         "## 2. Scientific Protocol & Paired Evaluation",
         "",
         "- **Target Agent Configuration**: Evaluated model, prompts, tool definitions, temperature (0.0), and timeout bounds remain strictly identical across all paired condition arms.",
+        "- **Timeout Scope**: Configured `timeout_seconds` specifies the per-request HTTP timeout for each Ollama `/api/chat` call (per-request socket timeout), not a cumulative task wall-clock timeout.",
         "- **Alternating Trial Ordering**: Trials alternate execution order across repetitions (e.g. `baseline -> static -> tokenpilot` followed by `tokenpilot -> static -> baseline`) to prevent systemic bias from hardware thermal throttling, OS caching, or model warm-up.",
         "- **Independent Test Grading**: Task success is evaluated via independent subprocess test execution on clean, untampered workspace checkouts. An agent cannot declare itself successful; tests must pass and source modifications must be verified.",
         "",
@@ -489,7 +513,45 @@ def export_evidence_bundle(
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    agent_cfg = config or OllamaAgentConfig(model=report.model)
+    # Reconcile runtime configuration with provided config
+    rep_cfg = getattr(report, "runtime_configuration", {}) or {}
+    if rep_cfg:
+        if config is not None:
+            mismatches = []
+            for field_name, exp_val in [
+                ("model", config.model),
+                ("endpoint", config.endpoint),
+                ("max_turns", config.max_turns),
+                ("timeout_seconds", config.timeout_seconds),
+                ("allow_local_inference", config.allow_local_inference),
+                ("temperature", config.temperature),
+                ("max_tokens", config.max_tokens),
+                ("think", config.think),
+            ]:
+                rep_val = rep_cfg.get(field_name)
+                if rep_val is not None and rep_val != exp_val:
+                    mismatches.append(f"{field_name}: report has {rep_val!r}, config has {exp_val!r}")
+            if mismatches:
+                raise ValueError(
+                    f"Configuration mismatch between BenchmarkReport and export config: {'; '.join(mismatches)}"
+                )
+            agent_cfg = config
+        else:
+            agent_cfg = OllamaAgentConfig(
+                model=rep_cfg.get("model", report.model),
+                endpoint=rep_cfg.get("endpoint", "http://127.0.0.1:11434"),
+                temperature=float(rep_cfg.get("temperature", 0.0)),
+                max_tokens=int(rep_cfg.get("max_tokens", 4096)),
+                max_turns=int(rep_cfg.get("max_turns", 8)),
+                timeout_seconds=float(rep_cfg.get("timeout_seconds", 180.0)),
+                allow_local_inference=bool(rep_cfg.get("allow_local_inference", False)),
+                think=bool(rep_cfg.get("think", False)),
+            )
+        cfg_provenance = "authenticated_runtime"
+    else:
+        agent_cfg = config or OllamaAgentConfig(model=report.model)
+        cfg_provenance = "supplied_config" if config is not None else "unverified_default"
+
     now_iso = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     clean_model = agent_cfg.model.replace(":", "-").replace("/", "-")
     b_id = bundle_id or f"evidence-{now_iso}-{clean_model}"
@@ -739,6 +801,7 @@ def export_evidence_bundle(
             "think": agent_cfg.think,
             "timeout_seconds": agent_cfg.timeout_seconds,
         },
+        "configuration_provenance": cfg_provenance,
         "created_at": datetime.now(UTC).isoformat(),
         "data_origin": data_origin,
         "environment": env_meta,
@@ -756,6 +819,7 @@ def export_evidence_bundle(
         "uncertainty_and_limitations": [
             "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
             "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+            "Timeout configuration specifies per-request HTTP socket timeout for model invocation, not cumulative task wall-clock timeout.",
             "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
             "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
             "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
@@ -1050,6 +1114,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             provenance_ok = False
             errors.append(f"Configuration fingerprint mismatch: expected {recalc_cfg_hash}, manifest recorded {raw_cfg_hash}")
 
+    # Check contradictory inference settings
+    if data_origin == DATA_ORIGIN_OBSERVED:
+        if not cfg_meta.get("allow_local_inference"):
+            provenance_ok = False
+            errors.append(
+                "Contradictory configuration: data_origin is 'observed_local' but "
+                "configuration.allow_local_inference is False (observed local inference requires authorization)"
+            )
+        if model_digest is None:
+            warnings.append(
+                "Model digest is unverified (null); execution authenticated by model identifier string only"
+            )
+
     checks["check_provenance_metadata"] = provenance_ok
 
     if manifest.get("tokenpilot_dirty_working_tree"):
@@ -1157,6 +1234,18 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 runs.append(run_obj)
     except OSError as err:
         errors.append(f"Failed to read {RUNS_FILENAME}: {err}")
+
+    # Validate run turns against configuration.max_turns
+    cfg_max_turns = cfg_meta.get("max_turns")
+    if isinstance(cfg_max_turns, int) and cfg_max_turns > 0:
+        for r_obj in runs:
+            r_turns = r_obj.get("turns")
+            if isinstance(r_turns, int) and r_turns > cfg_max_turns:
+                checks["check_provenance_metadata"] = False
+                errors.append(
+                    f"Configuration contradiction: run {r_obj.get('attempt_id')} executed {r_turns} turns, "
+                    f"exceeding configuration max_turns={cfg_max_turns}"
+                )
 
     checks["check_privacy_audit"] = privacy_ok
     checks["check_split_isolation"] = split_ok

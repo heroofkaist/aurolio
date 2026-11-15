@@ -11,10 +11,13 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import httpx as httpx2
+
 from tokenpilot.benchmark.runner import BenchmarkReport, ConditionSummary
 from tokenpilot.cli import main
 from tokenpilot.evidence import (
     CHECKSUMS_FILENAME,
+    DATA_ORIGIN_OBSERVED,
     DATA_ORIGIN_SYNTHETIC,
     EVIDENCE_SCHEMA_VERSION,
     MANIFEST_FILENAME,
@@ -22,10 +25,13 @@ from tokenpilot.evidence import (
     REQUIRED_BUNDLE_FILES,
     RUNS_FILENAME,
     SUMMARY_FILENAME,
+    compute_benchmark_config_sha256,
     compute_file_sha256,
     export_evidence_bundle,
+    get_ollama_metadata,
     verify_evidence_bundle,
 )
+from tokenpilot.ollama_agent import OllamaAgentConfig
 from tokenpilot.optimization.candidates import candidate_identity
 
 
@@ -45,6 +51,9 @@ def build_valid_report(
     train_tasks: list[str] | None = None,
     val_tasks: list[str] | None = None,
     holdout_tasks: list[str] | None = None,
+    allow_local_inference: bool = True,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
 ) -> BenchmarkReport:
     """Build a mathematically and structurally valid BenchmarkReport for testing."""
     compute_rate = Decimal("2.00")
@@ -254,6 +263,16 @@ def build_valid_report(
         measurable_run=True,
         comparison_eligible=True,
         benchmark_mode=benchmark_mode,
+        runtime_configuration={
+            "model": "qwen3:4b",
+            "endpoint": "http://127.0.0.1:11434",
+            "temperature": 0.0,
+            "max_tokens": 4096,
+            "max_turns": max_turns,
+            "timeout_seconds": timeout_seconds,
+            "allow_local_inference": allow_local_inference,
+            "think": False,
+        },
     )
 
 
@@ -1140,3 +1159,140 @@ class CLIVerificationCommandTests(unittest.TestCase):
 
         output = stdout.getvalue()
         self.assertIn("FAILED (VERIFICATION REJECTED)", output)
+
+
+class ConfigurationIntegrityAndProvenanceTests(unittest.TestCase):
+    """Tests ensuring configuration integrity, execution binding, and contradiction detection."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _rehash_bundle(self) -> None:
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        cfg = manifest_data.get("configuration", {})
+        if "benchmark_config_sha256" in cfg:
+            cfg["benchmark_config_sha256"] = compute_benchmark_config_sha256(cfg)
+        manifest_data["file_manifest"] = {
+            METHODOLOGY_FILENAME: compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME),
+            RUNS_FILENAME: compute_file_sha256(self.bundle_dir / RUNS_FILENAME),
+            SUMMARY_FILENAME: compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME),
+        }
+        manifest_path.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        chk_lines = [
+            f"{compute_file_sha256(manifest_path)}  {MANIFEST_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME)}  {METHODOLOGY_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / RUNS_FILENAME)}  {RUNS_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME)}  {SUMMARY_FILENAME}",
+        ]
+        (self.bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+    def test_export_evidence_bundle_uses_report_runtime_configuration_nondefault(self) -> None:
+        """Export must bind to actual nondefault runtime configuration captured in BenchmarkReport."""
+        report = build_valid_report(
+            allow_local_inference=True,
+            max_turns=5,
+            timeout_seconds=42.0,
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        manifest = json.loads((self.bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+        cfg = manifest["configuration"]
+        self.assertEqual(cfg["max_turns"], 5)
+        self.assertEqual(cfg["timeout_seconds"], 42.0)
+        self.assertTrue(cfg["allow_local_inference"])
+        self.assertEqual(manifest["configuration_provenance"], "authenticated_runtime")
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, f"Verification failed: {result.errors}")
+        self.assertTrue(result.checks["check_provenance_metadata"])
+
+    def test_export_evidence_bundle_rejects_configuration_mismatch(self) -> None:
+        """Exporter must fail closed if independently supplied config contradicts BenchmarkReport."""
+        report = build_valid_report(
+            allow_local_inference=True,
+            max_turns=6,
+            timeout_seconds=120.0,
+        )
+        contradictory_config = OllamaAgentConfig(
+            max_turns=8,
+            timeout_seconds=180.0,
+            allow_local_inference=False,
+        )
+        with self.assertRaises(ValueError) as ctx:
+            export_evidence_bundle(report, self.bundle_dir, config=contradictory_config)
+
+        err_msg = str(ctx.exception)
+        self.assertIn("Configuration mismatch between BenchmarkReport and export config", err_msg)
+        self.assertIn("max_turns", err_msg)
+        self.assertIn("timeout_seconds", err_msg)
+        self.assertIn("allow_local_inference", err_msg)
+
+    def test_verifier_rejects_observed_local_with_forbidden_local_inference(self) -> None:
+        """Offline verifier detects contradictory observed_local run with allow_local_inference=False."""
+        report = build_valid_report(allow_local_inference=True)
+        export_evidence_bundle(report, self.bundle_dir, data_origin=DATA_ORIGIN_OBSERVED)
+
+        # Alter manifest to falsely claim local inference was disabled
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["configuration"]["allow_local_inference"] = False
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_provenance_metadata"])
+        self.assertTrue(any("Contradictory configuration: data_origin is 'observed_local'" in e for e in result.errors))
+
+    def test_verifier_rejects_run_turns_exceeding_max_turns(self) -> None:
+        """Offline verifier fails when run turns exceed configuration max_turns bound."""
+        report = build_valid_report(allow_local_inference=True, max_turns=4)
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Modify runs.jsonl so run has 6 turns exceeding max_turns=4
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        lines = [json.loads(l) for l in runs_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        for r in lines:
+            r["turns"] = 6
+        runs_path.write_text("\n".join(json.dumps(l, sort_keys=True) for l in lines) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_provenance_metadata"])
+        self.assertTrue(any("exceeding configuration max_turns=4" in e for e in result.errors))
+
+    def test_get_ollama_metadata_retrieves_tags_digest(self) -> None:
+        """get_ollama_metadata successfully queries /api/tags when /api/show omits top-level digest."""
+        expected_digest = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+
+        def mock_handler(request: httpx2.Request) -> httpx2.Response:
+            path = request.url.path
+            if path == "/api/version":
+                return httpx2.Response(200, request=request, json={"version": "0.40.16"})
+            if path == "/api/show":
+                # Returns model info without top-level digest (as in Ollama 0.40.16)
+                return httpx2.Response(200, request=request, json={"details": {"format": "gguf"}})
+            if path == "/api/tags":
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "models": [
+                            {"name": "qwen3:4b", "model": "qwen3:4b", "digest": expected_digest}
+                        ]
+                    },
+                )
+            return httpx2.Response(404, request=request)
+
+        client = httpx2.Client(base_url="http://127.0.0.1:11434", transport=httpx2.MockTransport(mock_handler))
+        meta = get_ollama_metadata(model="qwen3:4b", http_client=client)
+        self.assertEqual(meta["model_digest"], expected_digest)
+        self.assertEqual(meta["ollama_version"], "0.40.16")
+        client.close()

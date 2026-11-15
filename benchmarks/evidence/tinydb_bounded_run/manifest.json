@@ -29,18 +29,19 @@
     "validation_evaluations": {}
   },
   "configuration": {
-    "allow_local_inference": false,
-    "benchmark_config_sha256": "b13aab8387c6c22b670f1ddb0f38250451bd57abb5e3c8d26592124dce7fbeeb",
+    "allow_local_inference": true,
+    "benchmark_config_sha256": "978577fdaa459fcd95d75d8787135a80665c6418188ec83d8c4f3646a6b0f7f8",
     "endpoint": "http://127.0.0.1:11434",
     "local_compute_rate_usd_per_hour": "2.00",
     "max_tokens": 4096,
-    "max_turns": 8,
+    "max_turns": 6,
     "model": "qwen3:4b",
     "temperature": 0.0,
     "think": false,
-    "timeout_seconds": 180.0
+    "timeout_seconds": 120.0
   },
-  "created_at": "2026-11-15T11:32:48.918433+00:00",
+  "configuration_provenance": "authenticated_runtime",
+  "created_at": "2026-11-15T11:49:20.971839+00:00",
   "data_origin": "observed_local",
   "environment": {
     "architecture": "arm64",
@@ -48,7 +49,7 @@
       "cpu_count": 15,
       "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
     },
-    "model_digest": null,
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
     "model_id": "qwen3:4b",
     "ollama_version": "0.40.16",
     "os": "Darwin",
@@ -57,7 +58,7 @@
     "python_version": "3.14.7"
   },
   "file_manifest": {
-    "methodology.md": "aea61df3fe2ebe0762b8ae9d23113097d167f1a76dfabc5648e42df987e8039e",
+    "methodology.md": "1a79c2121accf004006322bf57335796664ef39646312f4c4ffcb9de8ca1faf6",
     "runs.jsonl": "601bfa1b5c342848a73d4ab93e396c82469d6fbd863333348945fcfb891b843f",
     "summary.json": "60de25708d0e8457528416eb6bda21fb38fda27d60b402e2014766cc589891b1"
   },
@@ -77,10 +78,11 @@
     "validation": []
   },
   "tokenpilot_dirty_working_tree": true,
-  "tokenpilot_git_commit": "ffa5888eb2ede486f2ffd9b3d8bf387d82e2fbc4",
+  "tokenpilot_git_commit": "46a0a89a0d43bbe5c3a23e48b3191172eca9038b",
   "uncertainty_and_limitations": [
     "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
     "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Timeout configuration specifies per-request HTTP socket timeout for model invocation, not cumulative task wall-clock timeout.",
     "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
     "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
     "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",

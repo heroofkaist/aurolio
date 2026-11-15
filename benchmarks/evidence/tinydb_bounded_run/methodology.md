@@ -19,6 +19,7 @@
 ## 2. Scientific Protocol & Paired Evaluation
 
 - **Target Agent Configuration**: Evaluated model, prompts, tool definitions, temperature (0.0), and timeout bounds remain strictly identical across all paired condition arms.
+- **Timeout Scope**: Configured `timeout_seconds` specifies the per-request HTTP timeout for each Ollama `/api/chat` call (per-request socket timeout), not a cumulative task wall-clock timeout.
 - **Alternating Trial Ordering**: Trials alternate execution order across repetitions (e.g. `baseline -> static -> tokenpilot` followed by `tokenpilot -> static -> baseline`) to prevent systemic bias from hardware thermal throttling, OS caching, or model warm-up.
 - **Independent Test Grading**: Task success is evaluated via independent subprocess test execution on clean, untampered workspace checkouts. An agent cannot declare itself successful; tests must pass and source modifications must be verified.
 

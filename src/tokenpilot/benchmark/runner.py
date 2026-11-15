@@ -276,6 +276,7 @@ class BenchmarkReport:
     comparison_eligible: bool = False
     benchmark_mode: str = "independent_benchmark"
     materialized_artifacts: dict[str, Any] = field(default_factory=dict)
+    runtime_configuration: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -296,7 +297,35 @@ class BenchmarkReport:
             "measurable_run": self.measurable_run,
             "comparison_eligible": self.comparison_eligible,
             "materialized_artifacts": self.materialized_artifacts,
+            "runtime_configuration": self.runtime_configuration,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BenchmarkReport:
+        conditions = {
+            k: ConditionSummary(**v) if isinstance(v, dict) else v
+            for k, v in data.get("conditions", {}).items()
+        }
+        return cls(
+            model=data["model"],
+            tasks=tuple(data.get("tasks", ())),
+            splits=data.get("splits", {}),
+            conditions=conditions,
+            runs=data.get("runs", []),
+            per_task_results=data.get("per_task_results", {}),
+            optimization_overhead=data.get("optimization_overhead", {}),
+            tokenpilot_delta_vs_baseline=data.get("tokenpilot_delta_vs_baseline", {}),
+            tokenpilot_delta_vs_static=data.get("tokenpilot_delta_vs_static", {}),
+            selected_decision=data.get("selected_decision", "no_change"),
+            selection_rationale=data.get("selection_rationale", ""),
+            validation_evaluations=data.get("validation_evaluations", {}),
+            selected_candidate=data.get("selected_candidate"),
+            measurable_run=data.get("measurable_run", True),
+            comparison_eligible=data.get("comparison_eligible", False),
+            benchmark_mode=data.get("benchmark_mode", "independent_benchmark"),
+            materialized_artifacts=data.get("materialized_artifacts", {}),
+            runtime_configuration=data.get("runtime_configuration", {}),
+        )
 
 
 class BenchmarkRunner:
@@ -1229,6 +1258,17 @@ class BenchmarkRunner:
 
         candidate_record = overhead_info.get("candidate_selected")
 
+        runtime_config = {
+            "model": self.config.model,
+            "endpoint": self.config.endpoint,
+            "temperature": self.config.temperature,
+            "max_tokens": self.config.max_tokens,
+            "max_turns": self.config.max_turns,
+            "timeout_seconds": self.config.timeout_seconds,
+            "allow_local_inference": self.config.allow_local_inference,
+            "think": self.config.think,
+        }
+
         return BenchmarkReport(
             model=self.config.model,
             tasks=tuple(t.task_id for t in self.holdout_tasks),
@@ -1247,4 +1287,5 @@ class BenchmarkRunner:
             comparison_eligible=comparison_eligible,
             benchmark_mode=benchmark_mode,
             materialized_artifacts=dict(self.materialized_artifacts),
+            runtime_configuration=runtime_config,
         )

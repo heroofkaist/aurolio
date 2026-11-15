@@ -1121,6 +1121,8 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertEqual(len(report.runs), 4)
         run_task_ids = {r["task_id"] for r in report.runs}
         self.assertEqual(run_task_ids, {"rsa-int2bytes-fill-size", "tinydb-storage-readonly-write"})
+        self.assertEqual(report.runtime_configuration["max_turns"], 1)
+        self.assertTrue(report.runtime_configuration["allow_local_inference"])
 
         from tokenpilot.evidence import export_evidence_bundle, verify_evidence_bundle
 
@@ -1128,8 +1130,11 @@ class BenchmarkRunnerTests(unittest.TestCase):
             bundle_dir = Path(td) / "multi_repo_bundle"
             export_evidence_bundle(report, bundle_dir)
 
-            # Verify bundle manifest has multi-repo structure
+            # Verify bundle manifest has multi-repo structure and captured runtime config
             manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["configuration"]["max_turns"], 1)
+            self.assertTrue(manifest["configuration"]["allow_local_inference"])
+            self.assertEqual(manifest["configuration_provenance"], "authenticated_runtime")
             repo_meta = manifest["benchmark_repo"]
             self.assertIn("multi-repo", repo_meta["name"])
             self.assertIn("python-rsa", repo_meta["name"])
