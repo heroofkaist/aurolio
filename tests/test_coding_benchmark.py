@@ -374,6 +374,90 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertEqual(execution_order, expected)
         client.close()
 
+    def test_runner_repeated_trials_preserves_unique_attempt_ids(self) -> None:
+        call_count = 0
+
+        def mock_agent_responder(request: httpx2.Request) -> httpx2.Response:
+            nonlocal call_count
+            call_count += 1
+            return httpx2.Response(
+                200,
+                request=request,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "Running test.",
+                        "tool_calls": [
+                            {
+                                "id": f"call_{call_count}",
+                                "function": {
+                                    "name": "run_tests",
+                                    "arguments": {},
+                                },
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 80,
+                    "prompt_eval_cached_count": 40,
+                    "eval_count": 10,
+                    "total_duration": 200_000_000,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_agent_responder))
+        config = OllamaAgentConfig(max_turns=2, allow_local_inference=True)
+
+        h_task = BENCHMARK_TASKS[2]
+        runner = BenchmarkRunner(
+            config,
+            http_client=client,
+            tasks=BENCHMARK_TASKS,
+        )
+
+        report = runner.run_comparison(
+            conditions=("baseline", "static"),
+            repetitions=2,
+            optimization_overhead_tokens=100,
+            optimization_overhead_ms=200.0,
+            optimization_measured=True,
+        )
+
+        # 2 conditions x 1 holdout task x 2 repetitions = 4 runs
+        self.assertEqual(len(report.runs), 4)
+
+        seen_attempts: set[str] = set()
+        condition_reps: dict[tuple[str, int], int] = {}
+        for r in report.runs:
+            aid = r["attempt_id"]
+            c = r["condition"]
+            rep = r["repetition"]
+            self.assertNotIn(aid, seen_attempts, f"Duplicate attempt_id: {aid}")
+            seen_attempts.add(aid)
+            self.assertIn(rep, (1, 2))
+            self.assertEqual(r["split"], "holdout")
+            self.assertEqual(aid, f"run-{c}-{h_task.task_id}-{rep}")
+            condition_reps[(c, rep)] = condition_reps.get((c, rep), 0) + 1
+
+        self.assertEqual(condition_reps, {
+            ("baseline", 1): 1,
+            ("baseline", 2): 1,
+            ("static", 1): 1,
+            ("static", 2): 1,
+        })
+
+        from tokenpilot.evidence import export_evidence_bundle, verify_evidence_bundle
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertTrue(result.valid, f"Verification failed: {result.errors}")
+            self.assertTrue(result.checks["check_run_completeness"])
+            exported_lines = (bundle_dir / "runs.jsonl").read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(exported_lines), 4)
+
+        client.close()
+
     def test_runner_selects_no_change_when_no_benefit(self) -> None:
         # Mock agent returns identical token consumption for all conditions
         client = httpx2.Client(

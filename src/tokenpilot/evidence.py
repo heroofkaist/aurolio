@@ -337,7 +337,7 @@ def render_methodology_markdown(
         "",
         "- `synthetic_fixture`: Deterministic simulated run logs or synthetic fixtures for schema testing and verifier validation. Does not represent actual model execution.",
         "- `observed_local`: Local model inference executed on macOS/Linux workstation. Self-reported telemetry; does not provide cryptographic hardware attestation.",
-        "- `externally_attested`: Execution witnessed and cryptographically signed by an independent enclave or external attestation service.",
+        "- `externally_attested`: Reserved for future schema versions with hardware enclave / independent cryptographic attestation. Rejected in schema v1.",
         "",
         "## 2. Scientific Protocol & Paired Evaluation",
         "",
@@ -373,7 +373,8 @@ def render_methodology_markdown(
         "> [!WARNING]",
         "> **What Cryptographic Checksums DO NOT Prove**:",
         "> Checksums do not cryptographically prove that a physical local GPU or silicon chip executed the inference calls (as would a hardware enclave attestation or zero-knowledge proof of execution).",
-        "> Furthermore, completeness relative to a frozen attempt matrix proves that no scheduled run in this execution was omitted, but does NOT prove that the author disclosed every separate preliminary probe, failed heuristic attempt, or exploratory iteration ever performed (publication / survivorship bias).",
+        "> Furthermore, completeness relative to a frozen attempt matrix proves that no scheduled run in this declared execution was omitted, but does NOT prove that the author disclosed every separate preliminary probe, failed heuristic attempt, or exploratory iteration ever performed (publication / survivorship bias).",
+        "> A declared attempt matrix in the manifest is NOT a genuine preregistration unless the experiment plan was frozen before execution and has a verifiable external commitment.",
         "",
         "## 7. Privacy, Redaction & Secret Scanning Scope",
         "",
@@ -450,6 +451,8 @@ class VerificationResult:
             "  3. SELF-REPORTED (CANNOT BE INDEPENDENTLY AUTHENTICATED):",
             "     - Physical execution on local silicon GPU (requires hardware enclave attestation).",
             "     - Completeness relative to all prior exploratory probes (survivorship bias).",
+            "     - Declared attempt matrix completeness does NOT prove genuine prior preregistration.",
+            "     - External cryptographic attestation is rejected in v1 (reserved for future schemas).",
             "     - Secret scanning is best-effort pattern matching, not a formal confidentiality proof.",
             "=" * 64,
         ])
@@ -468,8 +471,13 @@ def export_evidence_bundle(
     http_client: httpx2.Client | None = None,
 ) -> Path:
     """Export a versioned, verifiable evidence bundle for an executed benchmark comparison."""
-    if data_origin not in VALID_DATA_ORIGINS:
-        raise ValueError(f"Invalid data_origin: {data_origin!r}; expected one of {sorted(VALID_DATA_ORIGINS)}")
+    if data_origin == DATA_ORIGIN_ATTESTED:
+        raise ValueError(
+            f"data_origin {DATA_ORIGIN_ATTESTED!r} is not supported in schema {EVIDENCE_SCHEMA_VERSION!r} "
+            "without independent cryptographic attestation; reserved for future schema version"
+        )
+    if data_origin not in (DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED):
+        raise ValueError(f"Invalid data_origin: {data_origin!r}; expected one of {[DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED]}")
 
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -481,11 +489,7 @@ def export_evidence_bundle(
 
     conditions_list = sorted(report.conditions.keys())
     holdout_tasks = list(report.splits.get("holdout", []))
-    max_reps = 1
-    for r in report.runs:
-        rep = r.get("repetition", 1)
-        if isinstance(rep, int) and rep > max_reps:
-            max_reps = rep
+    max_reps = max((r.get("repetition", 1) for r in report.runs), default=1)
 
     # 1. Write runs.jsonl
     runs_path = output_dir / RUNS_FILENAME
@@ -916,12 +920,29 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         provenance_ok = False
         errors.append(f"Invalid or missing tokenpilot_git_commit in manifest: {tp_commit!r}")
 
-    if data_origin not in VALID_DATA_ORIGINS:
+    if data_origin == DATA_ORIGIN_ATTESTED:
         provenance_ok = False
-        errors.append(f"Invalid or missing data_origin in manifest: {data_origin!r}; expected one of {sorted(VALID_DATA_ORIGINS)}")
+        errors.append(
+            f"data_origin {DATA_ORIGIN_ATTESTED!r} is rejected in {EVIDENCE_SCHEMA_VERSION}: "
+            "external cryptographic attestation is not supported in v1 and is reserved for future schema versions"
+        )
+    elif data_origin not in (DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED):
+        provenance_ok = False
+        errors.append(
+            f"Invalid or missing data_origin in manifest: {data_origin!r}; expected one of "
+            f"{[DATA_ORIGIN_SYNTHETIC, DATA_ORIGIN_OBSERVED]}"
+        )
     if summary.get("data_origin") != data_origin:
         provenance_ok = False
         errors.append(f"data_origin mismatch between manifest ({data_origin!r}) and summary ({summary.get('data_origin')!r})")
+
+    if manifest.get("preregistered") is True or manifest.get("is_preregistered") is True:
+        commitment = manifest.get("preregistration_commitment_sha256") or manifest.get("preregistration_uri")
+        if not commitment:
+            provenance_ok = False
+            errors.append(
+                "Experiment claimed preregistration without verifiable external commitment (preregistration_uri or preregistration_commitment_sha256 required)"
+            )
 
     if not env_meta.get("model_id"):
         provenance_ok = False
@@ -1060,40 +1081,123 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     checks["check_split_isolation"] = split_ok
 
     # Check 6: Run completeness & attempt matrix
+    runs_complete = True
+    attempt_matrix = manifest.get("attempt_matrix")
+    if attempt_matrix is None or not isinstance(attempt_matrix, dict) or not attempt_matrix:
+        runs_complete = False
+        errors.append("Missing, empty, or malformed 'attempt_matrix' in manifest.json for evidence-v1 bundle")
+        attempt_matrix = {}
+
+    matrix_conditions = attempt_matrix.get("conditions")
+    if not isinstance(matrix_conditions, list) or not matrix_conditions:
+        runs_complete = False
+        errors.append("Invalid or empty 'conditions' in manifest.attempt_matrix")
+        matrix_conditions = []
+
+    matrix_reps = attempt_matrix.get("repetitions")
+    if not isinstance(matrix_reps, int) or matrix_reps < 1:
+        runs_complete = False
+        errors.append(f"Invalid 'repetitions' in manifest.attempt_matrix: expected positive integer, got {matrix_reps!r}")
+        matrix_reps = 0
+
+    expected_attempts = attempt_matrix.get("expected_attempts")
+    if not isinstance(expected_attempts, list) or not expected_attempts:
+        runs_complete = False
+        errors.append("Invalid or empty 'expected_attempts' in manifest.attempt_matrix")
+        expected_attempts = []
+
+    holdout_tasks = manifest.get("splits", {}).get("holdout", [])
+    if not holdout_tasks:
+        runs_complete = False
+        errors.append("manifest.splits.holdout is empty; cannot establish attempt matrix expectations")
+
+    expected_attempt_map: dict[str, tuple[str, str, int, str]] = {}
+    if matrix_conditions and matrix_reps >= 1 and holdout_tasks and expected_attempts:
+        expected_total = len(matrix_conditions) * len(holdout_tasks) * matrix_reps
+        if len(expected_attempts) != expected_total:
+            runs_complete = False
+            errors.append(
+                f"Inconsistent attempt_matrix: expected {expected_total} attempts "
+                f"({len(matrix_conditions)} conditions x {len(holdout_tasks)} holdout tasks x {matrix_reps} repetitions), "
+                f"got {len(expected_attempts)}"
+            )
+
+        for a in expected_attempts:
+            if not isinstance(a, dict):
+                runs_complete = False
+                errors.append(f"Malformed attempt entry in manifest.attempt_matrix: expected dict, got {a!r}")
+                continue
+            aid = a.get("attempt_id")
+            tid = a.get("task_id")
+            cond = a.get("condition")
+            rep = a.get("repetition")
+            split = a.get("split")
+            if not aid or not isinstance(aid, str):
+                runs_complete = False
+                errors.append(f"Malformed or missing attempt_id in manifest.attempt_matrix entry: {a}")
+                continue
+            if not tid or not isinstance(tid, str) or tid not in holdout_tasks:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in holdout tasks {holdout_tasks})")
+            if not cond or not isinstance(cond, str) or cond not in matrix_conditions:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid condition {cond!r} (not in {matrix_conditions})")
+            if not isinstance(rep, int) or rep < 1 or rep > matrix_reps:
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid repetition {rep!r} (expected 1..{matrix_reps})")
+            if split != "holdout":
+                runs_complete = False
+                errors.append(f"Attempt matrix entry '{aid}' has invalid split {split!r} (expected 'holdout')")
+            if aid in expected_attempt_map:
+                runs_complete = False
+                errors.append(f"Duplicate attempt_id in manifest.attempt_matrix: {aid}")
+            else:
+                expected_attempt_map[aid] = (tid, cond, rep, split)
+
     condition_runs: dict[str, list[dict[str, Any]]] = {}
     seen_attempt_ids: set[str] = set()
     duplicate_attempt_ids: list[str] = []
 
     for r in runs:
         aid = r.get("attempt_id")
-        if not aid:
-            errors.append(f"Run record missing attempt_id: {r}")
+        tid = r.get("task_id")
+        cond = r.get("condition")
+        rep = r.get("repetition")
+        split = r.get("split")
+
+        if not aid or not isinstance(aid, str):
+            runs_complete = False
+            errors.append(f"Run record missing or invalid attempt_id: {r}")
         elif aid in seen_attempt_ids:
             duplicate_attempt_ids.append(aid)
         else:
             seen_attempt_ids.add(aid)
 
+        if aid and aid in expected_attempt_map:
+            exp_tid, exp_cond, exp_rep, exp_split = expected_attempt_map[aid]
+            if (tid, cond, rep, split) != (exp_tid, exp_cond, exp_rep, exp_split):
+                runs_complete = False
+                errors.append(
+                    f"Attempt tuple mismatch for '{aid}': expected "
+                    f"(task={exp_tid}, condition={exp_cond}, repetition={exp_rep}, split={exp_split}), "
+                    f"recorded (task={tid}, condition={cond}, repetition={rep}, split={split})"
+                )
+        elif aid:
+            runs_complete = False
+            errors.append(f"Unexpected attempt ID '{aid}' in {RUNS_FILENAME} not declared in manifest.attempt_matrix")
+
         c = r.get("condition", "unknown")
         condition_runs.setdefault(c, []).append(r)
 
-    runs_complete = True
     if duplicate_attempt_ids:
         runs_complete = False
         errors.append(f"Duplicate attempt IDs found in {RUNS_FILENAME}: {duplicate_attempt_ids}")
 
-    attempt_matrix = manifest.get("attempt_matrix")
-    if attempt_matrix and isinstance(attempt_matrix, dict):
-        expected_attempts = attempt_matrix.get("expected_attempts", [])
-        expected_ids = {a.get("attempt_id") for a in expected_attempts if isinstance(a, dict) and a.get("attempt_id")}
-        missing_attempts = sorted(expected_ids - seen_attempt_ids)
+    if expected_attempt_map:
+        missing_attempts = sorted(set(expected_attempt_map.keys()) - seen_attempt_ids)
         if missing_attempts:
             runs_complete = False
             errors.append(f"Missing expected attempts from frozen attempt matrix: {missing_attempts}")
-
-        extra_attempts = sorted(seen_attempt_ids - expected_ids)
-        if extra_attempts:
-            runs_complete = False
-            errors.append(f"Unexpected attempt IDs not declared in attempt matrix: {extra_attempts}")
 
     summary_conditions = summary.get("conditions", {})
     if not summary_conditions:
@@ -1271,87 +1375,153 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             recalc_ok = False
             errors.append(f"Failed parsing overhead_compute_cost_usd: {err}")
 
-    recomputed_deltas: dict[str, Any] = {}
-    if "baseline" in cond_recomputed_stats:
+    decision = manifest.get("selected_decision") or summary.get("selected_decision")
+    if not decision:
+        recalc_ok = False
+        errors.append("Missing selected_decision in manifest and summary")
+    elif decision not in ("candidate", "static", "no_change"):
+        recalc_ok = False
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', or 'no_change'")
+
+    summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
+    summary_delta_static = summary.get("tokenpilot_delta_vs_static")
+
+    if "baseline" not in cond_recomputed_stats:
+        if summary_delta_base:
+            recalc_ok = False
+            errors.append("Required 'baseline' condition missing from holdout execution records; cannot verify delta_vs_baseline")
+        base_stats = None
+    else:
         base_stats = cond_recomputed_stats["baseline"]
-        decision = manifest.get("selected_decision") or summary.get("selected_decision")
-        tp_stats = cond_recomputed_stats.get("tokenpilot")
-        if tp_stats is None and decision == "no_change":
+
+    # Determine treatment condition based on decision and available execution records
+    treatment_cond: str | None = None
+    tp_stats: dict[str, Any] | None = None
+
+    if decision == "candidate":
+        treatment_cond = "tokenpilot"
+        if "tokenpilot" in cond_recomputed_stats:
+            tp_stats = cond_recomputed_stats["tokenpilot"]
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'candidate' but treatment arm 'tokenpilot' is missing from holdout execution records")
+    elif decision == "static":
+        treatment_cond = "static_catalog"
+        if "static_catalog" in cond_recomputed_stats:
+            tp_stats = cond_recomputed_stats["static_catalog"]
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'static' but treatment arm 'static_catalog' is missing from holdout execution records")
+    elif decision == "no_change":
+        if "no_change" in cond_recomputed_stats:
+            treatment_cond = "no_change"
+            tp_stats = cond_recomputed_stats["no_change"]
+        elif "tokenpilot" in cond_recomputed_stats:
+            treatment_cond = "tokenpilot"
+            tp_stats = cond_recomputed_stats["tokenpilot"]
+        elif base_stats is not None:
+            treatment_cond = "no_change"
             tp_stats = base_stats
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'no_change' but no treatment arm ('no_change', 'tokenpilot', or 'baseline') exists in holdout execution records")
 
-        if tp_stats is not None:
-            in_diff_base = tp_stats["input_tokens"] - base_stats["input_tokens"]
-            tot_diff_base = tp_stats["total_tokens"] - base_stats["total_tokens"]
-            gross_tok_sav_base = base_stats["total_tokens"] - tp_stats["total_tokens"]
-            gross_comp_sav_base = base_stats["compute_cost"] - tp_stats["compute_cost"]
-            net_tok_sav_base = gross_tok_sav_base - ov_tokens
-            net_comp_sav_base = gross_comp_sav_base - ov_cost
+    recomputed_deltas: dict[str, Any] = {}
 
-            recomputed_deltas["tokenpilot"] = {
-                "gross_compute_savings_usd": gross_comp_sav_base,
-                "gross_token_savings": gross_tok_sav_base,
-                "input_tokens_diff": in_diff_base,
-                "net_economic_savings_usd": net_comp_sav_base,
-                "net_total_token_savings": net_tok_sav_base,
-                "total_tokens_diff": tot_diff_base,
-            }
+    # If summary contains delta_vs_baseline or delta_vs_static, require valid treatment stats
+    if summary_delta_base and tp_stats is None:
+        recalc_ok = False
+        errors.append(f"Summary reports 'tokenpilot_delta_vs_baseline' but treatment arm ({treatment_cond or 'unknown'}) is missing from holdout execution records")
 
-            summary_delta_base = summary.get("tokenpilot_delta_vs_baseline", {})
-            if summary_delta_base:
-                if summary_delta_base.get("input_tokens_diff") != in_diff_base:
+    if base_stats is not None and tp_stats is not None and summary_delta_base:
+        in_diff_base = tp_stats["input_tokens"] - base_stats["input_tokens"]
+        tot_diff_base = tp_stats["total_tokens"] - base_stats["total_tokens"]
+        gross_tok_sav_base = max(0, -tot_diff_base)
+        gross_comp_sav_base = max(Decimal("0.000000"), base_stats["compute_cost"] - tp_stats["compute_cost"])
+        net_tok_sav_base = -tot_diff_base - ov_tokens
+        net_comp_sav_base = (base_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+
+        recomputed_deltas[treatment_cond or "tokenpilot"] = {
+            "gross_compute_savings_usd": gross_comp_sav_base,
+            "gross_token_savings": gross_tok_sav_base,
+            "input_tokens_diff": in_diff_base,
+            "net_economic_savings_usd": net_comp_sav_base,
+            "net_total_token_savings": net_tok_sav_base,
+            "total_tokens_diff": tot_diff_base,
+        }
+
+        if summary_delta_base.get("input_tokens_diff") != in_diff_base:
+            recalc_ok = False
+            errors.append(
+                f"Input token delta mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('input_tokens_diff')}, recalculated {in_diff_base}"
+            )
+        if summary_delta_base.get("total_tokens_diff") != tot_diff_base:
+            recalc_ok = False
+            errors.append(
+                f"Total token delta mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('total_tokens_diff')}, recalculated {tot_diff_base}"
+            )
+        if summary_delta_base.get("net_total_token_savings") not in (net_tok_sav_base, gross_tok_sav_base - ov_tokens):
+            recalc_ok = False
+            errors.append(
+                f"Net token savings mismatch vs baseline for '{treatment_cond}': summary claims {summary_delta_base.get('net_total_token_savings')}, recalculated {net_tok_sav_base}"
+            )
+        raw_net_econ = summary_delta_base.get("net_economic_savings_usd")
+        if raw_net_econ is not None:
+            try:
+                act_net_econ = Decimal(str(raw_net_econ))
+                if abs(act_net_econ - net_comp_sav_base) > Decimal("0.000050"):
                     recalc_ok = False
                     errors.append(
-                        f"Input token delta mismatch vs baseline: summary claims {summary_delta_base.get('input_tokens_diff')}, recalculated {in_diff_base}"
+                        f"Net economic savings mismatch vs baseline for '{treatment_cond}': summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_base:.6f}"
                     )
-                if summary_delta_base.get("total_tokens_diff") != tot_diff_base:
+            except (InvalidOperation, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing net_economic_savings_usd vs baseline: {err}")
+
+        raw_gross_econ = summary_delta_base.get("gross_economic_savings_usd")
+        if raw_gross_econ is not None:
+            try:
+                act_gross_econ = Decimal(str(raw_gross_econ))
+                if abs(act_gross_econ - gross_comp_sav_base) > Decimal("0.000050"):
                     recalc_ok = False
                     errors.append(
-                        f"Total token delta mismatch vs baseline: summary claims {summary_delta_base.get('total_tokens_diff')}, recalculated {tot_diff_base}"
+                        f"Gross economic savings mismatch vs baseline for '{treatment_cond}': summary claims {act_gross_econ:.6f}, recalculated {gross_comp_sav_base:.6f}"
                     )
-                if summary_delta_base.get("net_total_token_savings") != net_tok_sav_base:
-                    recalc_ok = False
-                    errors.append(
-                        f"Net token savings mismatch vs baseline: summary claims {summary_delta_base.get('net_total_token_savings')}, recalculated {net_tok_sav_base}"
-                    )
-                raw_net_econ = summary_delta_base.get("net_economic_savings_usd")
-                if raw_net_econ is not None:
-                    try:
-                        act_net_econ = Decimal(str(raw_net_econ))
-                        if abs(act_net_econ - net_comp_sav_base) > Decimal("0.000050"):
-                            recalc_ok = False
-                            errors.append(
-                                f"Net economic savings mismatch vs baseline: summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_base:.6f}"
-                            )
-                    except (InvalidOperation, TypeError, ValueError) as err:
-                        recalc_ok = False
-                        errors.append(f"Failed parsing net_economic_savings_usd vs baseline: {err}")
+            except (InvalidOperation, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing gross_economic_savings_usd vs baseline: {err}")
 
-    if "tokenpilot" in cond_recomputed_stats and "static" in cond_recomputed_stats:
-        tp_stats = cond_recomputed_stats["tokenpilot"]
-        st_stats = cond_recomputed_stats["static"]
-        in_diff_static = tp_stats["input_tokens"] - st_stats["input_tokens"]
-        tot_diff_static = tp_stats["total_tokens"] - st_stats["total_tokens"]
-        gross_tok_sav_static = st_stats["total_tokens"] - tp_stats["total_tokens"]
-        gross_comp_sav_static = st_stats["compute_cost"] - tp_stats["compute_cost"]
-        net_tok_sav_static = gross_tok_sav_static - ov_tokens
-        net_comp_sav_static = gross_comp_sav_static - ov_cost
+    # Recompute deltas vs static
+    if summary_delta_static:
+        if "static" not in cond_recomputed_stats:
+            recalc_ok = False
+            errors.append("Summary reports 'tokenpilot_delta_vs_static' but 'static' arm is missing from holdout execution records")
+        elif tp_stats is None:
+            recalc_ok = False
+            errors.append(f"Summary reports 'tokenpilot_delta_vs_static' but treatment arm ({treatment_cond or 'unknown'}) is missing from holdout execution records")
+        else:
+            st_stats = cond_recomputed_stats["static"]
+            in_diff_static = tp_stats["input_tokens"] - st_stats["input_tokens"]
+            tot_diff_static = tp_stats["total_tokens"] - st_stats["total_tokens"]
+            gross_tok_sav_static = max(0, -tot_diff_static)
+            gross_comp_sav_static = max(Decimal("0.000000"), st_stats["compute_cost"] - tp_stats["compute_cost"])
+            net_tok_sav_static = -tot_diff_static - ov_tokens
+            net_comp_sav_static = (st_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
 
-        summary_delta_static = summary.get("tokenpilot_delta_vs_static", {})
-        if summary_delta_static:
             if summary_delta_static.get("input_tokens_diff") != in_diff_static:
                 recalc_ok = False
                 errors.append(
-                    f"Input token delta mismatch vs static: summary claims {summary_delta_static.get('input_tokens_diff')}, recalculated {in_diff_static}"
+                    f"Input token delta mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('input_tokens_diff')}, recalculated {in_diff_static}"
                 )
             if summary_delta_static.get("total_tokens_diff") != tot_diff_static:
                 recalc_ok = False
                 errors.append(
-                    f"Total token delta mismatch vs static: summary claims {summary_delta_static.get('total_tokens_diff')}, recalculated {tot_diff_static}"
+                    f"Total token delta mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('total_tokens_diff')}, recalculated {tot_diff_static}"
                 )
-            if summary_delta_static.get("net_total_token_savings") != net_tok_sav_static:
+            if summary_delta_static.get("net_total_token_savings") not in (net_tok_sav_static, gross_tok_sav_static - ov_tokens):
                 recalc_ok = False
                 errors.append(
-                    f"Net token savings mismatch vs static: summary claims {summary_delta_static.get('net_total_token_savings')}, recalculated {net_tok_sav_static}"
+                    f"Net token savings mismatch vs static for '{treatment_cond}': summary claims {summary_delta_static.get('net_total_token_savings')}, recalculated {net_tok_sav_static}"
                 )
             raw_net_econ = summary_delta_static.get("net_economic_savings_usd")
             if raw_net_econ is not None:
@@ -1360,11 +1530,24 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                     if abs(act_net_econ - net_comp_sav_static) > Decimal("0.000050"):
                         recalc_ok = False
                         errors.append(
-                            f"Net economic savings mismatch vs static: summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_static:.6f}"
+                            f"Net economic savings mismatch vs static for '{treatment_cond}': summary claims {act_net_econ:.6f}, recalculated {net_comp_sav_static:.6f}"
                         )
                 except (InvalidOperation, TypeError, ValueError) as err:
                     recalc_ok = False
                     errors.append(f"Failed parsing net_economic_savings_usd vs static: {err}")
+
+            raw_gross_econ = summary_delta_static.get("gross_economic_savings_usd")
+            if raw_gross_econ is not None:
+                try:
+                    act_gross_econ = Decimal(str(raw_gross_econ))
+                    if abs(act_gross_econ - gross_comp_sav_static) > Decimal("0.000050"):
+                        recalc_ok = False
+                        errors.append(
+                            f"Gross economic savings mismatch vs static for '{treatment_cond}': summary claims {act_gross_econ:.6f}, recalculated {gross_comp_sav_static:.6f}"
+                        )
+                except (InvalidOperation, TypeError, ValueError) as err:
+                    recalc_ok = False
+                    errors.append(f"Failed parsing gross_economic_savings_usd vs static: {err}")
 
     checks["check_economic_recalculation"] = recalc_ok
 
@@ -1384,7 +1567,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         pos_net = delta_base.get("positive_net_savings", False)
         sav_elig = delta_base.get("savings_eligible", False)
 
-        recalc_tp = recomputed_deltas.get("tokenpilot", {})
+        recalc_tp = recomputed_deltas.get(treatment_cond or "tokenpilot", {})
         recalc_net_tokens = recalc_tp.get("net_total_token_savings", delta_base.get("net_total_token_savings", 0))
         recalc_net_econ = recalc_tp.get("net_economic_savings_usd")
         if recalc_net_econ is None:

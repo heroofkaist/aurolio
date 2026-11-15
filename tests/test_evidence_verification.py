@@ -121,11 +121,113 @@ def build_valid_report(
         "validation": val_tasks or ["rsa-byte-size-negative"],
     }
 
+    conditions = {"baseline": c_sum}
+    if selected_decision == "candidate":
+        conditions["tokenpilot"] = ConditionSummary(
+            condition="tokenpilot",
+            tasks_attempted=tasks_attempted,
+            tasks_passed=tasks_passed,
+            success_rate=float(tasks_passed) / float(tasks_attempted) if tasks_attempted else 0.0,
+            total_input_tokens=1820,
+            total_cached_tokens=0,
+            total_uncached_tokens=1820,
+            total_output_tokens=245,
+            total_tool_calls=3,
+            failed_tool_calls=0,
+            total_turns=3,
+            wall_clock_seconds=wall_sec,
+            model_duration_seconds=11.8,
+            estimated_local_compute_usd=cost,
+            external_api_billing_usd=external_api_billing_usd,
+        )
+        for rep in range(1, tasks_attempted + 1):
+            is_pass = rep <= tasks_passed
+            in_t = tok_in_part if rep < tasks_attempted else 1820 - (tok_in_part * (tasks_attempted - 1))
+            out_t = tok_out_part if rep < tasks_attempted else 245 - (tok_out_part * (tasks_attempted - 1))
+            w_ms = dur_part if rep < tasks_attempted else (wall_sec * 1000.0) - (dur_part * (tasks_attempted - 1))
+            runs.append({
+                "accessed_navigation_artifact": False,
+                "attempt_id": f"run-tokenpilot-{target_task}-{rep}",
+                "cache_telemetry_complete": True,
+                "cached_tokens": 0,
+                "condition": "tokenpilot",
+                "failed_tool_calls": 0,
+                "failure_reason": None if is_pass else "Test command failed with non-zero exit code",
+                "input_tokens": in_t,
+                "integrity_verified": True,
+                "model_duration_ms": 11800.0 / tasks_attempted,
+                "modified_files": ["rsa/transform.py"] if is_pass else [],
+                "navigation_artifact_access_count": 0,
+                "navigation_artifact_paths": [],
+                "output_tokens": out_t,
+                "repetition": rep,
+                "split": "holdout",
+                "success": is_pass,
+                "task_id": target_task,
+                "telemetry_complete": True,
+                "tool_calls": 3 if rep == 1 else 0,
+                "total_tokens": in_t + out_t,
+                "turn_diagnostics": [{"done_reason": "stop", "tool_called": True, "tool_name": "read_file", "turn": 1}],
+                "turns": 3 if rep == 1 else 0,
+                "uncached_tokens": in_t,
+                "wall_clock_ms": w_ms,
+            })
+    elif selected_decision == "static":
+        conditions["static_catalog"] = ConditionSummary(
+            condition="static_catalog",
+            tasks_attempted=tasks_attempted,
+            tasks_passed=tasks_passed,
+            success_rate=float(tasks_passed) / float(tasks_attempted) if tasks_attempted else 0.0,
+            total_input_tokens=1820,
+            total_cached_tokens=0,
+            total_uncached_tokens=1820,
+            total_output_tokens=245,
+            total_tool_calls=3,
+            failed_tool_calls=0,
+            total_turns=3,
+            wall_clock_seconds=wall_sec,
+            model_duration_seconds=11.8,
+            estimated_local_compute_usd=cost,
+            external_api_billing_usd=external_api_billing_usd,
+        )
+        for rep in range(1, tasks_attempted + 1):
+            is_pass = rep <= tasks_passed
+            in_t = tok_in_part if rep < tasks_attempted else 1820 - (tok_in_part * (tasks_attempted - 1))
+            out_t = tok_out_part if rep < tasks_attempted else 245 - (tok_out_part * (tasks_attempted - 1))
+            w_ms = dur_part if rep < tasks_attempted else (wall_sec * 1000.0) - (dur_part * (tasks_attempted - 1))
+            runs.append({
+                "accessed_navigation_artifact": True,
+                "attempt_id": f"run-static_catalog-{target_task}-{rep}",
+                "cache_telemetry_complete": True,
+                "cached_tokens": 0,
+                "condition": "static_catalog",
+                "failed_tool_calls": 0,
+                "failure_reason": None if is_pass else "Test command failed with non-zero exit code",
+                "input_tokens": in_t,
+                "integrity_verified": True,
+                "model_duration_ms": 11800.0 / tasks_attempted,
+                "modified_files": ["rsa/transform.py"] if is_pass else [],
+                "navigation_artifact_access_count": 1,
+                "navigation_artifact_paths": ["CATALOG.md"],
+                "output_tokens": out_t,
+                "repetition": rep,
+                "split": "holdout",
+                "success": is_pass,
+                "task_id": target_task,
+                "telemetry_complete": True,
+                "tool_calls": 3 if rep == 1 else 0,
+                "total_tokens": in_t + out_t,
+                "turn_diagnostics": [{"done_reason": "stop", "tool_called": True, "tool_name": "read_file", "turn": 1}],
+                "turns": 3 if rep == 1 else 0,
+                "uncached_tokens": in_t,
+                "wall_clock_ms": w_ms,
+            })
+
     return BenchmarkReport(
         model="qwen3:4b",
         tasks=tuple(h_tasks),
         splits=splits,
-        conditions={"baseline": c_sum},
+        conditions=conditions,
         runs=runs,
         per_task_results={},
         optimization_overhead={
@@ -731,6 +833,174 @@ class FrozenAttemptMatrixAndProvenanceTests(unittest.TestCase):
         result = verify_evidence_bundle(self.bundle_dir)
         self.assertTrue(result.valid, f"Expected valid, got errors: {result.errors}")
         self.assertTrue(result.checks["check_claim_validity"])
+
+    def test_missing_manifest_attempt_matrix_fails_closed(self) -> None:
+        """Missing manifest.attempt_matrix triggers fail-closed completeness check."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        del m_data["attempt_matrix"]
+        m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_run_completeness"])
+        self.assertTrue(any("Missing, empty, or malformed 'attempt_matrix'" in e for e in result.errors))
+
+    def test_malformed_attempt_matrix_fails_closed(self) -> None:
+        """Empty conditions, zero repetitions, or empty expected_attempts fails completeness."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        m_data["attempt_matrix"] = {
+            "conditions": [],
+            "expected_attempts": [],
+            "repetitions": 0,
+        }
+        m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_run_completeness"])
+        self.assertTrue(any("Invalid or empty 'conditions'" in e for e in result.errors))
+
+    def test_attempt_tuple_mismatch_fails_closed(self) -> None:
+        """Attempt ID matches expected ID, but condition, task, repetition, or split differs."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        runs = [json.loads(line) for line in runs_path.read_text(encoding="utf-8").splitlines()]
+        # Tamper with recorded repetition (expected 1, recorded 2)
+        runs[0]["repetition"] = 2
+        runs_path.write_text("\n".join(json.dumps(r) for r in runs) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_run_completeness"])
+        self.assertTrue(any("Attempt tuple mismatch" in e for e in result.errors))
+
+    def test_uncommitted_preregistration_claim_fails(self) -> None:
+        """Claiming preregistration without verifiable external commitment fails provenance check."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        m_data["preregistered"] = True
+        m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_provenance_metadata"])
+        self.assertTrue(any("without verifiable external commitment" in e for e in result.errors))
+
+    def test_selected_static_catalog_verification_passes(self) -> None:
+        """A valid static selection bundle with static_catalog treatment passes recalculation."""
+        report = build_valid_report(selected_decision="static")
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, f"Expected valid, got errors: {result.errors}")
+        self.assertTrue(result.checks["check_economic_recalculation"])
+
+    def test_forged_static_catalog_token_deltas_fails(self) -> None:
+        """Forging input_tokens_diff for static_catalog fails economic recalculation."""
+        report = build_valid_report(selected_decision="static")
+        export_evidence_bundle(report, self.bundle_dir)
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["tokenpilot_delta_vs_baseline"]["input_tokens_diff"] = -888
+        sum_path.write_text(json.dumps(s_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("Input token delta mismatch vs baseline for 'static_catalog'" in e for e in result.errors))
+
+    def test_forged_static_catalog_net_economic_savings_fails(self) -> None:
+        """Forging net_economic_savings_usd for static_catalog fails economic recalculation."""
+        report = build_valid_report(selected_decision="static")
+        export_evidence_bundle(report, self.bundle_dir)
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["tokenpilot_delta_vs_baseline"]["net_economic_savings_usd"] = "99.999999"
+        sum_path.write_text(json.dumps(s_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("Net economic savings mismatch vs baseline for 'static_catalog'" in e for e in result.errors))
+
+    def test_missing_treatment_arm_for_static_decision_fails(self) -> None:
+        """If selected_decision is 'static' but static_catalog arm is omitted, recalculation fails closed."""
+        report = build_valid_report(selected_decision="static")
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Remove static_catalog from runs.jsonl
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        runs = [json.loads(line) for line in runs_path.read_text(encoding="utf-8").splitlines()]
+        runs = [r for r in runs if r["condition"] != "static_catalog"]
+        runs_path.write_text("\n".join(json.dumps(r) for r in runs) + "\n", encoding="utf-8")
+
+        # Also remove from summary conditions and attempt matrix to isolate the recalculation check
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["conditions"].pop("static_catalog", None)
+        sum_path.write_text(json.dumps(s_data, indent=2) + "\n", encoding="utf-8")
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        m_data["attempt_matrix"]["conditions"] = [c for c in m_data["attempt_matrix"]["conditions"] if c != "static_catalog"]
+        m_data["attempt_matrix"]["expected_attempts"] = [a for a in m_data["attempt_matrix"]["expected_attempts"] if a["condition"] != "static_catalog"]
+        m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("treatment arm 'static_catalog' is missing from holdout execution records" in e for e in result.errors))
+
+    def test_externally_attested_data_origin_rejected_in_v1(self) -> None:
+        """data_origin 'externally_attested' is explicitly rejected in evidence-v1."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        m_data["data_origin"] = "externally_attested"
+        m_path.write_text(json.dumps(m_data, indent=2) + "\n", encoding="utf-8")
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["data_origin"] = "externally_attested"
+        sum_path.write_text(json.dumps(s_data, indent=2) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_provenance_metadata"])
+        self.assertTrue(any("externally_attested' is rejected in tokenpilot-evidence-v1" in e for e in result.errors))
+
+    def test_export_evidence_bundle_rejects_externally_attested(self) -> None:
+        """Calling export_evidence_bundle with data_origin='externally_attested' raises ValueError."""
+        report = build_valid_report()
+        with self.assertRaises(ValueError) as ctx:
+            export_evidence_bundle(report, self.bundle_dir, data_origin="externally_attested")
+        self.assertIn("not supported in schema 'tokenpilot-evidence-v1'", str(ctx.exception))
 
 
 class PrivacyAndRedactionAuditTests(unittest.TestCase):

@@ -14,7 +14,7 @@
 
 - `synthetic_fixture`: Deterministic simulated run logs or synthetic fixtures for schema testing and verifier validation. Does not represent actual model execution.
 - `observed_local`: Local model inference executed on macOS/Linux workstation. Self-reported telemetry; does not provide cryptographic hardware attestation.
-- `externally_attested`: Execution witnessed and cryptographically signed by an independent enclave or external attestation service.
+- `externally_attested`: Reserved for future schema versions with hardware enclave / independent cryptographic attestation. Rejected in schema v1.
 
 ## 2. Scientific Protocol & Paired Evaluation
 
@@ -50,7 +50,8 @@
 > [!WARNING]
 > **What Cryptographic Checksums DO NOT Prove**:
 > Checksums do not cryptographically prove that a physical local GPU or silicon chip executed the inference calls (as would a hardware enclave attestation or zero-knowledge proof of execution).
-> Furthermore, completeness relative to a frozen attempt matrix proves that no scheduled run in this execution was omitted, but does NOT prove that the author disclosed every separate preliminary probe, failed heuristic attempt, or exploratory iteration ever performed (publication / survivorship bias).
+> Furthermore, completeness relative to a frozen attempt matrix proves that no scheduled run in this declared execution was omitted, but does NOT prove that the author disclosed every separate preliminary probe, failed heuristic attempt, or exploratory iteration ever performed (publication / survivorship bias).
+> A declared attempt matrix in the manifest is NOT a genuine preregistration unless the experiment plan was frozen before execution and has a verifiable external commitment.
 
 ## 7. Privacy, Redaction & Secret Scanning Scope
 

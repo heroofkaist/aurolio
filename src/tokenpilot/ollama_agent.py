@@ -532,6 +532,9 @@ class CodingAgentRun:
     accessed_navigation_artifact: bool = False
     navigation_artifact_access_count: int = 0
     navigation_artifact_paths: tuple[str, ...] = ()
+    repetition: int = 1
+    attempt_id: str | None = None
+    split: str = "holdout"
 
 
 def _extract_tool_calls(
@@ -701,6 +704,9 @@ class OllamaTargetAgent:
         deadline: float | None = None,
         allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
+        repetition: int = 1,
+        attempt_id: str | None = None,
+        split: str = "holdout",
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -1105,4 +1111,7 @@ class OllamaTargetAgent:
             accessed_navigation_artifact=accessed_navigation_artifact,
             navigation_artifact_access_count=navigation_artifact_access_count,
             navigation_artifact_paths=tuple(sorted(navigation_artifact_paths)),
+            repetition=repetition,
+            attempt_id=attempt_id or f"run-{condition}-{task_id}-{repetition}",
+            split=split,
         )
