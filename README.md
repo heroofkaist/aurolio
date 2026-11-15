@@ -24,6 +24,35 @@ tokenpilot demo
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
+### Verify Benchmark Evidence
+
+TokenPilot produces self-contained, auditable Evidence Bundles for benchmark runs. Verify an evidence bundle completely offline without network access or model execution:
+
+```bash
+python -m tokenpilot.cli verify-evidence examples/evidence/offline_pilot_bundle
+```
+
+Add `--json` for programmatic verification output:
+
+```bash
+python -m tokenpilot.cli verify-evidence examples/evidence/offline_pilot_bundle --json
+```
+
+The verifier executes 10 independent audits:
+1. `check_bundle_directory`: Confirms presence of all required files (`manifest.json`, `runs.jsonl`, `summary.json`, `methodology.md`, `checksums.sha256`).
+2. `check_checksums_sha256`: Cryptographically anchors SHA-256 digests across all bundle files.
+3. `check_schema_version`: Validates versioned format (`tokenpilot-evidence-v1`).
+4. `check_provenance_metadata`: Validates repository commit, license, model identifier, and configuration hash.
+5. `check_split_isolation`: Proves pairwise split disjointness (train/validation/holdout) and confirms holdout isolation; rejects contaminated or single-task benchmark claims.
+6. `check_run_completeness`: Re-counts all attempts; strictly forbids omitting failed attempts or timeouts.
+7. `check_denominators`: Enforces mathematical integrity on cost-per-successful-task (strictly `null` when 0 tasks pass).
+8. `check_economic_recalculation`: Recomputes every token, tool call, and compute cost total directly from raw per-run logs.
+9. `check_claim_validity`: Validates candidate identity hashes, rejects fraudulent positive claims with negative net economics, and verifies local compute accounting ($0.00 external API billing).
+10. `check_privacy_audit`: Scans run logs for private reasoning leaks (`<think>` tags, thinking fields) and leaked secrets/API keys.
+
+> [!NOTE]
+> **Epistemological Distinction**: Checksum verification establishes cryptographic file integrity, split isolation, and exact arithmetic consistency. It does NOT prove physical execution on local GPU hardware (which would require hardware enclave attestations or zero-knowledge execution proofs).
+
 Run the deterministic offline optimizer:
 
 ```bash
@@ -80,6 +109,8 @@ Live requests may incur provider charges. The local limits are conservative expo
 - Offline experiment runner that compares both arms on the same immutable corpus snapshot and task set.
 - Deterministic offline optimizer with disjoint training, validation, and holdout splits; actual local tool-executor telemetry; candidate training screens; static-index comparisons; quality-gated selection; rollback; and configurable evaluation, up-to-two-iteration, duration, and local-compute limits.
 - Offline mock-researcher mode that exercises the optimizer's structured proposal and candidate-validation path without model or provider traffic.
+- Versioned Evidence Bundle exporter (`manifest.json`, `runs.jsonl`, `summary.json`, `methodology.md`, `checksums.sha256`) with SHA-256 integrity anchoring.
+- Standalone offline evidence verifier (`tokenpilot verify-evidence <dir>`) with 10 automated mathematical, split-isolation, provenance, and privacy checks.
 - Synthetic fixtures for repeatable local tests.
 
 ## Limitations

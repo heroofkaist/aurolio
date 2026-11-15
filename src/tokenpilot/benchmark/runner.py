@@ -633,6 +633,7 @@ class BenchmarkRunner:
         if selected_candidate is not None:
             candidate_data = {
                 "candidate_id": selected_candidate.candidate_id,
+                "parent_hash": selected_candidate.parent_hash,
                 "artifact_hash": selected_candidate.artifact_hash,
                 "transform": selected_candidate.transform,
                 "parameters": selected_candidate.parameters,
@@ -737,6 +738,7 @@ class BenchmarkRunner:
             if active_candidate is not None:
                 candidate_meta = {
                     "candidate_id": active_candidate.candidate_id,
+                    "parent_hash": active_candidate.parent_hash,
                     "artifact_hash": active_candidate.artifact_hash,
                     "transform": active_candidate.transform,
                     "parameters": active_candidate.parameters,

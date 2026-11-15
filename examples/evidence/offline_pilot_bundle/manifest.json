@@ -1,0 +1,77 @@
+{
+  "benchmark_repo": {
+    "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+    "license": "Apache-2.0",
+    "name": "python-rsa",
+    "upstream_url": "https://github.com/sybrenstuvel/python-rsa"
+  },
+  "bundle_id": "offline-pilot-qwen3-4b-rsa-holdout",
+  "candidate_provenance": {
+    "decision": "no_change",
+    "rationale": "Zero candidates demonstrated net reduction over baseline and static index; retained NO CHANGE baseline.",
+    "validation_evaluations": {
+      "baseline": {
+        "tasks_passed": 1,
+        "total_tokens": 1800
+      },
+      "static": {
+        "tasks_passed": 1,
+        "total_tokens": 1750
+      }
+    }
+  },
+  "configuration": {
+    "benchmark_config_sha256": "b13aab8387c6c22b670f1ddb0f38250451bd57abb5e3c8d26592124dce7fbeeb",
+    "local_compute_rate_usd_per_hour": "2.00",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "created_at": "2026-11-15T05:05:48.204051+00:00",
+  "environment": {
+    "architecture": "arm64",
+    "hardware_metadata": {
+      "cpu_count": 15,
+      "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "model_digest": null,
+    "model_id": "qwen3:4b",
+    "ollama_version": "0.40.16",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "processor": "arm",
+    "python_version": "3.14.7"
+  },
+  "file_manifest": {
+    "methodology.md": "da584ff92588e9aa4fa5358c09d583c99e7e820b9c3a278f0a19fa14ba72344a",
+    "runs.jsonl": "90215bbf5486dc3c3129c0e07c6f445783c8bf48efa870965b85f5efe7bb7720",
+    "summary.json": "0861e99624ec029ec586108acd45dff7f19d52646d9ac9f134220aff7cb4414c"
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "splits": {
+    "benchmark_mode": "independent_benchmark",
+    "holdout": [
+      "rsa-int2bytes-fill-size"
+    ],
+    "holdout_sealed": true,
+    "holdout_unsealed_reason": null,
+    "train": [
+      "rsa-assert-int-bool"
+    ],
+    "validation": [
+      "rsa-byte-size-negative"
+    ]
+  },
+  "tokenpilot_dirty_working_tree": false,
+  "tokenpilot_git_commit": "1aa04e2aa5986c69decb2f082278f929ede67de4",
+  "uncertainty_and_limitations": [
+    "Checksum verification establishes cryptographic consistency of bundle files, but does not prove physical execution on local GPU/hardware.",
+    "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+    "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+    "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization."
+  ]
+}

@@ -1,0 +1,628 @@
+"""Comprehensive test suite for TokenPilot evidence bundle generation and offline verification."""
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from tokenpilot.benchmark.runner import BenchmarkReport, ConditionSummary
+from tokenpilot.cli import main
+from tokenpilot.evidence import (
+    CHECKSUMS_FILENAME,
+    EVIDENCE_SCHEMA_VERSION,
+    MANIFEST_FILENAME,
+    METHODOLOGY_FILENAME,
+    REQUIRED_BUNDLE_FILES,
+    RUNS_FILENAME,
+    SUMMARY_FILENAME,
+    compute_file_sha256,
+    export_evidence_bundle,
+    verify_evidence_bundle,
+)
+from tokenpilot.optimization.candidates import candidate_identity
+
+
+def build_valid_report(
+    *,
+    tasks_passed: int = 1,
+    tasks_attempted: int = 1,
+    holdout_sealed: bool = True,
+    benchmark_mode: str = "independent_benchmark",
+    selected_decision: str = "no_change",
+    selected_candidate: dict[str, Any] | None = None,
+    net_token_savings: int = -4200,
+    net_economic_savings_usd: str = "-0.019444",
+    positive_net_savings: bool = False,
+    savings_eligible: bool = False,
+    external_api_billing_usd: str = "0.00",
+    train_tasks: list[str] | None = None,
+    val_tasks: list[str] | None = None,
+    holdout_tasks: list[str] | None = None,
+) -> BenchmarkReport:
+    """Build a mathematically and structurally valid BenchmarkReport for testing."""
+    compute_rate = Decimal("2.00")
+    wall_sec = 12.5
+    cost = f"{(Decimal(str(wall_sec)) / Decimal(3600)) * compute_rate:.6f}"
+
+    c_sum = ConditionSummary(
+        condition="baseline",
+        tasks_attempted=tasks_attempted,
+        tasks_passed=tasks_passed,
+        success_rate=float(tasks_passed) / float(tasks_attempted) if tasks_attempted else 0.0,
+        total_input_tokens=1820,
+        total_cached_tokens=0,
+        total_uncached_tokens=1820,
+        total_output_tokens=245,
+        total_tool_calls=3,
+        failed_tool_calls=0,
+        total_turns=3,
+        wall_clock_seconds=wall_sec,
+        model_duration_seconds=11.8,
+        estimated_local_compute_usd=cost,
+        external_api_billing_usd=external_api_billing_usd,
+    )
+
+    run = {
+        "condition": "baseline",
+        "task_id": "rsa-int2bytes-fill-size",
+        "success": tasks_passed > 0,
+        "turns": 3,
+        "tool_calls": 3,
+        "failed_tool_calls": 0,
+        "input_tokens": 1820,
+        "output_tokens": 245,
+        "cached_tokens": 0,
+        "uncached_tokens": 1820,
+        "wall_clock_ms": wall_sec * 1000.0,
+        "model_duration_ms": 11800.0,
+        "modified_files": ["rsa/common.py"],
+        "accessed_navigation_artifact": False,
+        "navigation_artifact_access_count": 0,
+        "navigation_artifact_paths": [],
+        "telemetry_complete": True,
+        "cache_telemetry_complete": True,
+        "turn_diagnostics": [{"turn": 1, "done_reason": "stop", "tool_called": True, "tool_name": "read_file"}],
+    }
+
+    splits = {
+        "train": train_tasks or ["rsa-assert-int-bool"],
+        "validation": val_tasks or ["rsa-byte-size-negative"],
+        "holdout": holdout_tasks or ["rsa-int2bytes-fill-size"],
+        "benchmark_mode": benchmark_mode,
+        "holdout_sealed": holdout_sealed,
+        "holdout_unsealed_reason": None,
+    }
+
+    return BenchmarkReport(
+        model="qwen3:4b",
+        tasks=("rsa-int2bytes-fill-size",),
+        splits=splits,
+        conditions={"baseline": c_sum},
+        runs=[run],
+        per_task_results={},
+        optimization_overhead={
+            "optimization_measured": True,
+            "overhead_wall_clock_seconds": 35.0,
+            "overhead_total_tokens": 4200,
+            "overhead_input_tokens": 3800,
+            "overhead_output_tokens": 400,
+            "overhead_compute_cost_usd": "0.019444",
+        },
+        tokenpilot_delta_vs_baseline={
+            "input_tokens_diff": 0,
+            "total_tokens_diff": 0,
+            "net_total_token_savings": net_token_savings,
+            "net_economic_savings_usd": net_economic_savings_usd,
+            "positive_net_savings": positive_net_savings,
+            "savings_eligible": savings_eligible,
+        },
+        tokenpilot_delta_vs_static={},
+        selected_decision=selected_decision,
+        selection_rationale="Evaluated test strategy",
+        validation_evaluations={"baseline": {"total_tokens": 1800, "tasks_passed": 1}},
+        selected_candidate=selected_candidate,
+        measurable_run=True,
+        comparison_eligible=True,
+        benchmark_mode=benchmark_mode,
+    )
+
+
+class EvidenceBundleExportAndVerificationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_offline_pilot_bundle_verifies_cleanly(self) -> None:
+        """The committed offline pilot demonstration bundle must verify with 10/10 checks."""
+        demo_dir = (
+            Path(__file__).resolve().parents[1]
+            / "examples"
+            / "evidence"
+            / "offline_pilot_bundle"
+        )
+        self.assertTrue(demo_dir.is_dir(), f"Missing offline demonstration bundle at {demo_dir}")
+
+        for fname in REQUIRED_BUNDLE_FILES:
+            self.assertTrue((demo_dir / fname).is_file(), f"Missing bundle file {fname}")
+
+        result = verify_evidence_bundle(demo_dir)
+        self.assertTrue(result.valid, f"Verification failed with errors: {result.errors}")
+        self.assertEqual(len(result.errors), 0)
+        self.assertEqual(result.schema_version, EVIDENCE_SCHEMA_VERSION)
+        for check_name, passed in result.checks.items():
+            self.assertTrue(passed, f"Check {check_name} unexpectedly failed")
+
+    def test_export_and_verify_valid_bundle(self) -> None:
+        """Exporting a valid BenchmarkReport creates all required files and verifies 100%."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir, bundle_id="test-export-bundle")
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, f"Verification failed: {result.errors}")
+        self.assertEqual(result.bundle_id, "test-export-bundle")
+        self.assertEqual(result.schema_version, EVIDENCE_SCHEMA_VERSION)
+        self.assertEqual(len(result.errors), 0)
+        self.assertTrue(all(result.checks.values()))
+
+    def test_tampered_summary_fails_checksums(self) -> None:
+        """Modifying summary.json without recalculating checksums.sha256 must fail verification."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Mutate summary.json
+        summary_path = self.bundle_dir / SUMMARY_FILENAME
+        data = json.loads(summary_path.read_text(encoding="utf-8"))
+        data["bundle_id"] = "tampered-id"
+        summary_path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_checksums_sha256"])
+        self.assertTrue(any("Checksum mismatch for summary.json" in e for e in result.errors))
+
+    def test_tampered_manifest_fails_checksums(self) -> None:
+        """Modifying manifest.json must fail root checksum validation."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        data["schema_version"] = "tampered-v9"
+        manifest_path.write_text(json.dumps(data) + "\n", encoding="utf-8")
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_checksums_sha256"])
+        self.assertTrue(any("Checksum mismatch for manifest.json" in e for e in result.errors))
+
+    def test_missing_file_in_bundle_fails(self) -> None:
+        """If any required file is missing, check_bundle_directory fails immediately."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        (self.bundle_dir / METHODOLOGY_FILENAME).unlink()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_bundle_directory"])
+        self.assertTrue(any("missing required files" in e.lower() for e in result.errors))
+
+
+class MathematicalAndEconomicIntegrityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _export_and_rewrite_checksums(self, report: BenchmarkReport) -> None:
+        export_evidence_bundle(report, self.bundle_dir)
+
+    def _rehash_bundle(self) -> None:
+        """Helper to recompute checksums after an intentional mutation for check isolation."""
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_data["file_manifest"] = {
+            METHODOLOGY_FILENAME: compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME),
+            RUNS_FILENAME: compute_file_sha256(self.bundle_dir / RUNS_FILENAME),
+            SUMMARY_FILENAME: compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME),
+        }
+        manifest_path.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        chk_lines = [
+            f"{compute_file_sha256(manifest_path)}  {MANIFEST_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME)}  {METHODOLOGY_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / RUNS_FILENAME)}  {RUNS_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME)}  {SUMMARY_FILENAME}",
+        ]
+        (self.bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+    def test_omitted_failed_run_fails_completeness(self) -> None:
+        """If a failed run is omitted from runs.jsonl, run completeness check fails."""
+        report = build_valid_report(tasks_passed=1, tasks_attempted=2)
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Notice build_valid_report only generated 1 run record while tasks_attempted is 2
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_run_completeness"])
+        self.assertTrue(any("Run count mismatch" in e for e in result.errors))
+
+    def test_zero_passed_requires_null_cost_per_successful_task(self) -> None:
+        """When tasks_passed == 0, cost_per_successful_task_usd must be null."""
+        report = build_valid_report(tasks_passed=0, tasks_attempted=1)
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Mutate summary to claim a non-null cost per successful task
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["conditions"]["baseline"]["cost_per_successful_task_usd"] = "0.006944"
+        sum_path.write_text(json.dumps(s_data) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_denominators"])
+        self.assertTrue(any("cost_per_successful_task_usd must be null" in e for e in result.errors))
+
+    def test_passed_task_cannot_have_null_cost_per_successful_task(self) -> None:
+        """When tasks_passed > 0, cost_per_successful_task_usd cannot be null."""
+        report = build_valid_report(tasks_passed=1, tasks_attempted=1)
+        export_evidence_bundle(report, self.bundle_dir)
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["conditions"]["baseline"]["cost_per_successful_task_usd"] = None
+        sum_path.write_text(json.dumps(s_data) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_denominators"])
+        self.assertTrue(any("cost_per_successful_task_usd is null but 1 tasks passed" in e for e in result.errors))
+
+    def test_mutated_token_total_fails_economic_recalculation(self) -> None:
+        """Mutating total_input_tokens in summary.json triggers economic recalculation failure."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["conditions"]["baseline"]["total_input_tokens"] = 9999
+        sum_path.write_text(json.dumps(s_data) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("Token recalculation mismatch" in e for e in result.errors))
+
+    def test_mutated_compute_cost_fails_economic_recalculation(self) -> None:
+        """Mutating estimated_local_compute_usd in summary triggers economic recalculation failure."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        sum_path = self.bundle_dir / SUMMARY_FILENAME
+        s_data = json.loads(sum_path.read_text(encoding="utf-8"))
+        s_data["conditions"]["baseline"]["estimated_local_compute_usd"] = "0.999999"
+        sum_path.write_text(json.dumps(s_data) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("Compute cost recalculation mismatch" in e for e in result.errors))
+
+    def test_false_paid_api_billing_claim_fails(self) -> None:
+        """Claiming non-zero external API billing on local inference triggers fraud check."""
+        report = build_valid_report(external_api_billing_usd="15.50")
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_claim_validity"])
+        self.assertTrue(any("False billing claim" in e for e in result.errors))
+
+    def test_fraudulent_positive_net_savings_with_negative_net_tokens_fails(self) -> None:
+        """Claiming positive_net_savings=True with negative net tokens is rejected."""
+        report = build_valid_report(
+            net_token_savings=-500,
+            net_economic_savings_usd="-0.005000",
+            positive_net_savings=True,
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_claim_validity"])
+        self.assertTrue(any("Fraudulent savings claim" in e for e in result.errors))
+
+
+class SplitIsolationAndProvenanceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _rehash_bundle(self) -> None:
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_data["file_manifest"] = {
+            METHODOLOGY_FILENAME: compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME),
+            RUNS_FILENAME: compute_file_sha256(self.bundle_dir / RUNS_FILENAME),
+            SUMMARY_FILENAME: compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME),
+        }
+        manifest_path.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        chk_lines = [
+            f"{compute_file_sha256(manifest_path)}  {MANIFEST_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME)}  {METHODOLOGY_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / RUNS_FILENAME)}  {RUNS_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME)}  {SUMMARY_FILENAME}",
+        ]
+        (self.bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+    def test_contaminated_splits_with_sealed_holdout_fails(self) -> None:
+        """If train and validation overlap while holdout_sealed=True, check_split_isolation fails."""
+        report = build_valid_report(
+            train_tasks=["task-A"],
+            val_tasks=["task-A"],  # Overlap!
+            holdout_tasks=["task-B"],
+            holdout_sealed=True,
+            benchmark_mode="independent_benchmark",
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_split_isolation"])
+        self.assertTrue(any("Split contamination" in e for e in result.errors))
+
+    def test_single_task_run_cannot_claim_sealed_holdout(self) -> None:
+        """A run with only 1 unique task cannot claim holdout_sealed=True."""
+        report = build_valid_report(
+            train_tasks=["task-A"],
+            val_tasks=["task-A"],
+            holdout_tasks=["task-A"],
+            holdout_sealed=True,
+            benchmark_mode="independent_benchmark",
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_split_isolation"])
+        self.assertTrue(any("Invalid sealed holdout: single-task run" in e for e in result.errors))
+
+    def test_smoke_only_cannot_claim_savings_eligible(self) -> None:
+        """A smoke_only run cannot claim savings_eligible=True."""
+        report = build_valid_report(
+            train_tasks=["task-A"],
+            val_tasks=["task-A"],
+            holdout_tasks=["task-A"],
+            holdout_sealed=False,
+            benchmark_mode="smoke_only",
+            savings_eligible=True,
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_split_isolation"])
+        self.assertTrue(any("Savings eligibility violation: smoke_only mode" in e for e in result.errors))
+
+    def test_missing_repo_provenance_fails(self) -> None:
+        """Missing repository name, commit, or license triggers provenance failure."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        m_path = self.bundle_dir / MANIFEST_FILENAME
+        m_data = json.loads(m_path.read_text(encoding="utf-8"))
+        m_data["benchmark_repo"]["name"] = ""
+        m_path.write_text(json.dumps(m_data) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_provenance_metadata"])
+        self.assertTrue(any("Benchmark repository provenance incomplete" in e for e in result.errors))
+
+    def test_invalid_candidate_identity_fails_claims(self) -> None:
+        """If selected_decision is 'candidate' and candidate_id does not match identity, fail."""
+        cand_dict = {
+            "candidate_id": "forged_candidate_id_1234567890abcdef",
+            "parent_hash": "parent_hash_abc",
+            "transform": "create_navigation_catalog",
+            "parameters": {"scope": "all"},
+            "artifact_hash": "art_hash_123",
+        }
+        report = build_valid_report(
+            selected_decision="candidate",
+            selected_candidate=cand_dict,
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_claim_validity"])
+        self.assertTrue(any("Candidate identity mismatch" in e for e in result.errors))
+
+    def test_valid_candidate_identity_passes_claims(self) -> None:
+        """When candidate_id matches candidate_identity canonical hash, check_claim_validity passes."""
+        parent_hash = "parent_hash_abc"
+        transform = "create_navigation_catalog"
+        params = {"scope": "all"}
+        art_hash = "art_hash_123"
+        cid = candidate_identity(parent_hash, transform, params, art_hash)
+        cand_dict = {
+            "candidate_id": cid,
+            "parent_hash": parent_hash,
+            "transform": transform,
+            "parameters": params,
+            "artifact_hash": art_hash,
+        }
+        report = build_valid_report(
+            selected_decision="candidate",
+            selected_candidate=cand_dict,
+        )
+        export_evidence_bundle(report, self.bundle_dir)
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, f"Expected valid, got errors: {result.errors}")
+        self.assertTrue(result.checks["check_claim_validity"])
+
+
+class PrivacyAndRedactionAuditTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def _rehash_bundle(self) -> None:
+        manifest_path = self.bundle_dir / MANIFEST_FILENAME
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_data["file_manifest"] = {
+            METHODOLOGY_FILENAME: compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME),
+            RUNS_FILENAME: compute_file_sha256(self.bundle_dir / RUNS_FILENAME),
+            SUMMARY_FILENAME: compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME),
+        }
+        manifest_path.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        chk_lines = [
+            f"{compute_file_sha256(manifest_path)}  {MANIFEST_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / METHODOLOGY_FILENAME)}  {METHODOLOGY_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / RUNS_FILENAME)}  {RUNS_FILENAME}",
+            f"{compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME)}  {SUMMARY_FILENAME}",
+        ]
+        (self.bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+    def test_privacy_leak_private_thinking_field_fails(self) -> None:
+        """Leaked thinking field in runs.jsonl fails check_privacy_audit."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        runs_lines = runs_path.read_text(encoding="utf-8").strip().splitlines()
+        first_run = json.loads(runs_lines[0])
+        first_run["thinking"] = "Secret inner chain of thought"
+        runs_path.write_text(json.dumps(first_run) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_privacy_audit"])
+        self.assertTrue(any("private reasoning or thinking leaked" in e for e in result.errors))
+
+    def test_privacy_leak_think_tag_fails(self) -> None:
+        """Leaked <think> tag in runs.jsonl fails check_privacy_audit."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        runs_lines = runs_path.read_text(encoding="utf-8").strip().splitlines()
+        first_run = json.loads(runs_lines[0])
+        first_run["turn_diagnostics"] = [{"notes": "<think>private internal reasoning</think>"}]
+        runs_path.write_text(json.dumps(first_run) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_privacy_audit"])
+        self.assertTrue(any("raw <think> tags found" in e for e in result.errors))
+
+    def test_privacy_leak_api_credential_fails(self) -> None:
+        """Leaked API key pattern in runs.jsonl fails check_privacy_audit."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        runs_path = self.bundle_dir / RUNS_FILENAME
+        runs_lines = runs_path.read_text(encoding="utf-8").strip().splitlines()
+        first_run = json.loads(runs_lines[0])
+        first_run["failure_reason"] = "Unauthorized: sk-ant-api03-abcdef1234567890"
+        runs_path.write_text(json.dumps(first_run) + "\n", encoding="utf-8")
+
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.valid)
+        self.assertFalse(result.checks["check_privacy_audit"])
+        self.assertTrue(any("potential API credential leaked" in e for e in result.errors))
+
+
+class CLIVerificationCommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.bundle_dir = Path(self.temp_dir.name) / "bundle"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def test_cli_verify_evidence_human_report(self) -> None:
+        """CLI verify-evidence outputs human-readable report and exits 0 on valid bundle."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir, bundle_id="cli-test-bundle")
+
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            main(["verify-evidence", str(self.bundle_dir)])
+
+        output = stdout.getvalue()
+        self.assertIn("TOKENPILOT EVIDENCE BUNDLE VERIFICATION REPORT", output)
+        self.assertIn("Bundle ID:      cli-test-bundle", output)
+        self.assertIn("PASSED (VALID AUDIT TRAIL)", output)
+        self.assertIn("[✓] check_checksums_sha256", output)
+        self.assertIn("[✓] check_privacy_audit", output)
+
+    def test_cli_verify_evidence_json(self) -> None:
+        """CLI verify-evidence --json outputs valid JSON structure and exits 0."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir, bundle_id="cli-json-bundle")
+
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            main(["verify-evidence", str(self.bundle_dir), "--json"])
+
+        output = stdout.getvalue()
+        data = json.loads(output)
+        self.assertEqual(data["bundle_id"], "cli-json-bundle")
+        self.assertEqual(data["schema_version"], EVIDENCE_SCHEMA_VERSION)
+        self.assertTrue(data["valid"])
+        self.assertEqual(data["errors"], [])
+        self.assertTrue(data["checks"]["check_economic_recalculation"])
+
+    def test_cli_verify_evidence_failure_exit_code(self) -> None:
+        """CLI verify-evidence raises SystemExit(1) on invalid or tampered bundle."""
+        report = build_valid_report()
+        export_evidence_bundle(report, self.bundle_dir)
+
+        # Corrupt summary file
+        (self.bundle_dir / SUMMARY_FILENAME).write_text("corrupted", encoding="utf-8")
+
+        stderr = io.StringIO()
+        stdout = io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["verify-evidence", str(self.bundle_dir)])
+            self.assertEqual(ctx.exception.code, 1)
+
+        output = stdout.getvalue()
+        self.assertIn("FAILED (VERIFICATION REJECTED)", output)
