@@ -1,0 +1,104 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+      "condition": "active_static",
+      "effective_treatment": "active_static",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "rsa-int2bytes-fill-size"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_estimated_compute_usd": "0.133333",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 120.0,
+    "max_total_tokens": 50000,
+    "max_total_turns": 12,
+    "max_total_wall_clock_seconds": 240.0,
+    "max_turns_per_attempt": 6,
+    "total_attempts": 2
+  },
+  "canonical_prompts": {
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nWorkflow:\n1. Discover the relevant file using search_code, list_files, or repository navigation guides if present, then inspect with read_file.\n2. Locate the bug and call apply_patch with exact unique target and replacement strings.\n3. Call run_tests to verify the fix passes.\n4. When tests pass, summarize the solution.\n\nRules:\n- Always invoke a tool in every turn until tests pass.\n- In apply_patch, the target must be an exact unique line or code block from the file.\n- In Python, bool is a subclass of int. To reject bool instances in type validation, check: 'and not isinstance(var, bool)'.\n- Keep internal reasoning concise (under 50 words). Immediately output the tool call.",
+    "system_prompt_sha256": "2a8d38c335fce02e2d29febb65ef8959638e15d875a4673b238198a626ae31f0",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests.",
+    "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
+  },
+  "conditions": [
+    "baseline",
+    "active_static"
+  ],
+  "created_at": "2026-11-16T12:00:00Z",
+  "execution_order": [
+    [
+      "rsa-int2bytes-fill-size",
+      "baseline",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "active_static",
+      1
+    ]
+  ],
+  "model_digest": null,
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "dc21585cdecad6b3ec66f11e22951ed1a9eaba092313391e0a34cf2cf61a6433",
+  "protocol_id": "protocol-stage7-active-static-pilot-rsa-int2bytes-fill-size-rep1",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 6,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 120.0
+  },
+  "target_model": "qwen3:4b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "holdout",
+      "target_file": "rsa/transform.py",
+      "task_id": "rsa-int2bytes-fill-size",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_transform",
+        "-k",
+        "test_raises_ValueError_when_negative_fill_size"
+      ],
+      "trusted_test_relpath": "tests/test_transform.py",
+      "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
+      "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    }
+  ]
+}

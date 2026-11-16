@@ -484,7 +484,11 @@ def build_experiment_protocol(
             for t_spec in frozen_tasks:
                 execution_order.append((t_spec.task_id, cond, rep))
                 aid = f"run-{cond}-{t_spec.task_id}-{rep}"
-                eff_treat = "static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond)
+                eff_treat = (
+                    "active_static"
+                    if cond in ("active_static", "active_static_catalog")
+                    else ("static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond))
+                )
                 attempt_matrix.append(
                     FrozenAttemptSpec(
                         attempt_id=aid,
@@ -544,6 +548,14 @@ def build_experiment_protocol(
             "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
         ),
     }
+    if any(c in ("active_static", "active_static_catalog") for c in cond_list):
+        canonical_prompts["active_static_user_prompt_template"] = (
+            "Bug Report for Task {task_id}:\n"
+            "{issue_description}\n\n"
+            "Failing Test Command:\n{test_command}\n\n"
+            "A repository navigation catalog is available at CATALOG.md. "
+            "Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
+        )
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -606,4 +618,31 @@ def create_stage7_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-15T12:00:00Z",
+    )
+
+
+def create_stage7_active_static_pilot_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 6,
+    timeout_seconds: float = 120.0,
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.2 active-static bounded pilot protocol.
+
+    Compares Baseline vs Active STATIC on one navigation-sensitive task
+    with strictly bounded turns, wall time, and zero paid API calls.
+    """
+    target_task = task or TASK_INT2BYTES
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-active-static-pilot-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-16T12:00:00Z",
     )

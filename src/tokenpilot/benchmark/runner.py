@@ -102,7 +102,7 @@ def prepare_benchmark_workspace(
         # Pure repo environment; no navigation index files added
         return None
 
-    if condition in ("static", "static_catalog"):
+    if condition in ("static", "static_catalog", "active_static", "active_static_catalog"):
         catalog_md = render_catalog_markdown(snapshot)
         rendered_hash = hashlib.sha256(catalog_md.encode("utf-8")).hexdigest()
         catalog_path = target_workspace / "CATALOG.md"
@@ -123,9 +123,9 @@ def prepare_benchmark_workspace(
             "rendered_markdown_sha256": rendered_hash,
             "file_name": "CATALOG.md",
             "source": (
-                "selected_static_catalog"
-                if condition == "static_catalog"
-                else "deterministic_static_baseline"
+                "deterministic_active_static_baseline"
+                if "active_static" in condition
+                else ("selected_static_catalog" if condition == "static_catalog" else "deterministic_static_baseline")
             ),
             "target_artifact_validated": True,
         }
@@ -904,7 +904,14 @@ class BenchmarkRunner:
         # 3. Scientific split isolation check and benchmark mode determination
         is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
         protocol_holdout_ids = {t.task_id for t in protocol.tasks if t.split == "holdout"}
-        if len(protocol_holdout_ids) <= 1:
+        if "active_static" in protocol.conditions:
+            is_sealed = False
+            unsealed_reason = (
+                "exploratory_task_adaptation: ACTIVE_STATIC was motivated by prior inspection of this task; "
+                "classified as exploratory smoke_only, not an independent generalization holdout"
+            )
+            benchmark_mode = "smoke_only"
+        elif len(protocol_holdout_ids) <= 1:
             is_sealed = False
             unsealed_reason = "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"
             benchmark_mode = "smoke_only"
@@ -933,9 +940,9 @@ class BenchmarkRunner:
             t_spec = next(t for t in protocol.tasks if t.task_id == task_id)
             aid = f"run-{condition}-{task_id}-{rep}"
             eff_treat = (
-                "static"
-                if condition in ("static", "static_catalog")
-                else ("baseline" if condition == "baseline" else condition)
+                "active_static"
+                if condition in ("active_static", "active_static_catalog")
+                else ("static" if condition in ("static", "static_catalog") else ("baseline" if condition == "baseline" else condition))
             )
 
             # Check if budgets are already exhausted before starting this attempt
@@ -1104,7 +1111,11 @@ class BenchmarkRunner:
 
         # 7. Delta vs Baseline
         base_summary = summaries.get("baseline")
-        treatment_cond = "static" if "static" in summaries else next((c for c in protocol.conditions if c != "baseline"), "static")
+        treatment_cond = (
+            "active_static"
+            if "active_static" in summaries
+            else ("static" if "static" in summaries else next((c for c in protocol.conditions if c != "baseline"), "static"))
+        )
         tp_summary = summaries.get(treatment_cond)
 
         delta_vs_base: dict[str, Any] = {}
@@ -1311,8 +1322,12 @@ class BenchmarkRunner:
             optimization_overhead=overhead_info,
             tokenpilot_delta_vs_baseline=delta_vs_base,
             tokenpilot_delta_vs_static=delta_vs_static,
-            selected_decision="static",
-            selection_rationale="Frozen experiment protocol deterministic STATIC navigation strategy",
+            selected_decision="active_static" if "active_static" in protocol.conditions else "static",
+            selection_rationale=(
+                "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy"
+                if "active_static" in protocol.conditions
+                else "Frozen experiment protocol deterministic STATIC navigation strategy"
+            ),
             validation_evaluations={},
             selected_candidate=None,
             measurable_run=measurable_run,
