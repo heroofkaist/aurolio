@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
@@ -26,6 +27,7 @@ from ..optimization.researcher import (
 from ..optimization.trace_analysis import diagnose_traces
 from ..optimization.workspace import WorkspaceSnapshot
 from ..tools import ToolEvent
+from .protocol import ExperimentProtocol
 from .tasks import (
     BENCHMARK_TASKS,
     DEFAULT_HOLDOUT_TASKS,
@@ -33,6 +35,7 @@ from .tasks import (
     DEFAULT_TRAIN_TASKS,
     DEFAULT_VALIDATION_TASKS,
     CodingTask,
+    get_task_by_id,
 )
 
 LOCAL_COMPUTE_USD_PER_HOUR = Decimal("2.00")
@@ -279,6 +282,8 @@ class BenchmarkReport:
     materialized_artifacts: dict[str, Any] = field(default_factory=dict)
     runtime_configuration: dict[str, Any] = field(default_factory=dict)
     gate_decision: dict[str, Any] | None = None
+    protocol: dict[str, Any] | None = None
+    protocol_hash: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -301,6 +306,8 @@ class BenchmarkReport:
             "materialized_artifacts": self.materialized_artifacts,
             "runtime_configuration": self.runtime_configuration,
             "gate_decision": self.gate_decision,
+            "protocol": self.protocol,
+            "protocol_hash": self.protocol_hash,
         }
 
     @classmethod
@@ -329,6 +336,8 @@ class BenchmarkReport:
             materialized_artifacts=data.get("materialized_artifacts", {}),
             runtime_configuration=data.get("runtime_configuration", {}),
             gate_decision=data.get("gate_decision"),
+            protocol=data.get("protocol"),
+            protocol_hash=data.get("protocol_hash"),
         )
 
 
@@ -451,6 +460,9 @@ class BenchmarkRunner:
         split: str = "holdout",
         authorize_prefix_expansion: bool = False,
         task_treatments: Mapping[str, str] | None = None,
+        max_tokens_budget: int | None = None,
+        max_compute_cost_usd: Decimal | None = None,
+        max_turns_budget: int | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -511,6 +523,10 @@ class BenchmarkRunner:
                         attempt_id=aid,
                         split=split,
                         effective_treatment=effective_task_condition,
+                        max_tokens_budget=max_tokens_budget,
+                        max_compute_cost_usd=max_compute_cost_usd,
+                        compute_rate=self.compute_rate,
+                        max_turns_budget=max_turns_budget,
                     )
                     runs.append(run_result)
         return runs
@@ -840,6 +856,475 @@ class BenchmarkRunner:
 
         return selected_candidate, decision, rationale, validation_records, overhead_info
 
+    def run_protocol(
+        self,
+        protocol: ExperimentProtocol,
+        *,
+        deadline: float | None = None,
+    ) -> BenchmarkReport:
+        """Execute a frozen, reproducible benchmark protocol strictly according to commitments.
+
+        Enforces pre-registration constraints:
+        - Validates active runner configuration matches frozen protocol parameters.
+        - Validates ground-truth test file hashes match frozen hashes.
+        - Executes strictly in the frozen alternating execution order.
+        - Enforces total turn and wall-clock safety budgets.
+        - Independently grades actual source-code repairs outside the agent turn loop.
+        - Verifies whether the agent actually accessed the intended navigation artifact.
+        - Disallows false or unearned savings claims.
+        """
+        # 1. Pre-flight verification
+        cfg_mismatches = protocol.validate_runtime_config(self.config)
+        if cfg_mismatches:
+            raise ValueError(
+                f"Active runner configuration does not match frozen protocol: {'; '.join(cfg_mismatches)}"
+            )
+
+        # 2. Resolve tasks and validate against frozen specifications
+        task_map: dict[str, CodingTask] = {}
+        for t_spec in protocol.tasks:
+            try:
+                task_map[t_spec.task_id] = get_task_by_id(t_spec.task_id)
+            except KeyError:
+                raise ValueError(f"Task '{t_spec.task_id}' in protocol is not recognized in BENCHMARK_TASKS")
+
+        task_violations: list[str] = []
+        for t_spec in protocol.tasks:
+            task_obj = task_map[t_spec.task_id]
+            t_repo = getattr(task_obj, "repo_source", None) or self.repo_source
+            task_violations.extend(
+                protocol.validate_task_spec(task_obj, repo_sources={task_obj.repo_name: t_repo})
+            )
+
+        if task_violations:
+            raise ValueError(
+                f"Task specification integrity check failed against frozen protocol: {'; '.join(task_violations)}"
+            )
+
+        # 3. Scientific split isolation check and benchmark mode determination
+        is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
+        protocol_holdout_ids = {t.task_id for t in protocol.tasks if t.split == "holdout"}
+        if len(protocol_holdout_ids) <= 1:
+            is_sealed = False
+            unsealed_reason = "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"
+            benchmark_mode = "smoke_only"
+
+        # 4. Budget limits and monotonic deadline
+        max_total_turns = protocol.budgets.get("max_total_turns")
+        max_total_wall_sec = protocol.budgets.get("max_total_wall_clock_seconds")
+        max_total_tokens = protocol.budgets.get("max_total_tokens")
+        max_compute_usd_val = protocol.budgets.get("max_estimated_compute_usd")
+        max_compute_usd = Decimal(str(max_compute_usd_val)) if max_compute_usd_val else None
+
+        start_monotonic = time.perf_counter()
+        protocol_deadline = start_monotonic + float(max_total_wall_sec) if max_total_wall_sec is not None else None
+        effective_deadline = min(deadline, protocol_deadline) if (deadline and protocol_deadline) else (deadline or protocol_deadline)
+
+        # 5. Execute strictly according to protocol.execution_order with hard intra-attempt budget enforcement
+        all_runs: list[CodingAgentRun] = []
+        condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in protocol.conditions}
+        cumulative_turns = 0
+        cumulative_tokens = 0
+        cumulative_wall_ms = 0.0
+        cumulative_compute_usd = Decimal("0.0")
+
+        for task_id, condition, rep in protocol.execution_order:
+            task_obj = task_map[task_id]
+            t_spec = next(t for t in protocol.tasks if t.task_id == task_id)
+            aid = f"run-{condition}-{task_id}-{rep}"
+            eff_treat = (
+                "static"
+                if condition in ("static", "static_catalog")
+                else ("baseline" if condition == "baseline" else condition)
+            )
+
+            # Check if budgets are already exhausted before starting this attempt
+            deadline_hit = effective_deadline is not None and time.perf_counter() >= effective_deadline
+            tokens_hit = max_total_tokens is not None and cumulative_tokens >= max_total_tokens
+            turns_hit = max_total_turns is not None and cumulative_turns >= max_total_turns
+            compute_hit = max_compute_usd is not None and cumulative_compute_usd >= max_compute_usd
+
+            if deadline_hit or tokens_hit or turns_hit or compute_hit:
+                fail_reason = (
+                    "deadline_exceeded"
+                    if deadline_hit
+                    else (
+                        "token_budget_exceeded"
+                        if tokens_hit
+                        else (
+                            "turn_budget_exceeded"
+                            if turns_hit
+                            else "compute_budget_exceeded"
+                        )
+                    )
+                )
+                aborted_run = CodingAgentRun(
+                    task_id=task_id,
+                    condition=condition,
+                    success=False,
+                    turns=0,
+                    tool_calls=0,
+                    failed_tool_calls=0,
+                    modified_files=(),
+                    input_tokens=0,
+                    cached_tokens=None,
+                    uncached_tokens=None,
+                    output_tokens=0,
+                    model_duration_ms=0.0,
+                    wall_clock_ms=0.0,
+                    tool_time_ms=0.0,
+                    tool_events=(),
+                    turn_diagnostics=(),
+                    failure_reason=fail_reason,
+                    task_output=f"Attempt aborted: protocol budget exhausted ({fail_reason})",
+                    integrity_verified=True,
+                    telemetry_complete=True,
+                    cache_telemetry_complete=True,
+                    accessed_navigation_artifact=False,
+                    navigation_artifact_access_count=0,
+                    navigation_artifact_paths=(),
+                    repetition=rep,
+                    attempt_id=aid,
+                    split=t_spec.split,
+                    effective_treatment=eff_treat,
+                )
+                all_runs.append(aborted_run)
+                condition_runs.setdefault(condition, []).append(aborted_run)
+                continue
+
+            remaining_tokens = (max_total_tokens - cumulative_tokens) if max_total_tokens is not None else None
+            remaining_turns = (max_total_turns - cumulative_turns) if max_total_turns is not None else None
+            remaining_compute = (max_compute_usd - cumulative_compute_usd) if max_compute_usd is not None else None
+
+            arm_runs = self.run_arm(
+                condition,
+                tasks=[task_obj],
+                repetition=rep,
+                split=t_spec.split,
+                deadline=effective_deadline,
+                max_tokens_budget=remaining_tokens,
+                max_compute_cost_usd=remaining_compute,
+                max_turns_budget=remaining_turns,
+            )
+            for r in arm_runs:
+                cumulative_turns += r.turns
+                cumulative_tokens += r.input_tokens + r.output_tokens
+                cumulative_wall_ms += r.wall_clock_ms
+                cumulative_compute_usd += (Decimal(str(r.wall_clock_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
+                all_runs.append(r)
+                condition_runs.setdefault(condition, []).append(r)
+
+        # 5. Summaries
+        summaries: dict[str, ConditionSummary] = {}
+        for cond, runs in condition_runs.items():
+            attempted = len(runs)
+            passed = sum(1 for r in runs if r.success)
+            input_tokens = sum(r.input_tokens for r in runs)
+            output_tokens = sum(r.output_tokens for r in runs)
+            cache_telemetry_complete = (
+                attempted > 0
+                and all(r.cache_telemetry_complete and r.cached_tokens is not None for r in runs)
+            )
+            if cache_telemetry_complete:
+                cached_tokens: int | None = sum(r.cached_tokens for r in runs if r.cached_tokens is not None)
+                uncached_tokens: int | None = max(0, input_tokens - cached_tokens)
+            else:
+                cached_tokens = None
+                uncached_tokens = None
+
+            tool_calls = sum(r.tool_calls for r in runs)
+            failed_tool_calls = sum(r.failed_tool_calls for r in runs)
+            turns = sum(r.turns for r in runs)
+            wall_sec = sum(r.wall_clock_ms for r in runs) / 1000.0
+            model_sec = sum(r.model_duration_ms for r in runs) / 1000.0
+            compute_usd = (Decimal(str(wall_sec)) / Decimal(3600)) * self.compute_rate
+            telemetry_complete = (
+                attempted > 0 and all(r.telemetry_complete and r.input_tokens >= 0 and r.output_tokens >= 0 for r in runs)
+            )
+            nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
+            nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+
+            summaries[cond] = ConditionSummary(
+                condition=cond,
+                tasks_attempted=attempted,
+                tasks_passed=passed,
+                success_rate=passed / attempted if attempted else 0.0,
+                total_input_tokens=input_tokens,
+                total_cached_tokens=cached_tokens,
+                total_uncached_tokens=uncached_tokens,
+                total_output_tokens=output_tokens,
+                total_tool_calls=tool_calls,
+                failed_tool_calls=failed_tool_calls,
+                total_turns=turns,
+                wall_clock_seconds=round(wall_sec, 2),
+                model_duration_seconds=round(model_sec, 2),
+                estimated_local_compute_usd=f"{compute_usd:.6f}",
+                external_api_billing_usd="0.00",
+                telemetry_complete=telemetry_complete,
+                cache_telemetry_complete=cache_telemetry_complete,
+                cache_dependent_cost_complete=cache_telemetry_complete,
+                estimated_cache_adjusted_cost_usd=None,
+                navigation_artifacts_accessed=nav_accessed,
+                total_navigation_artifact_reads=nav_reads,
+            )
+
+        # 6. Per-task results
+        per_task: dict[str, dict[str, Any]] = {}
+        for t_spec in protocol.tasks:
+            per_task[t_spec.task_id] = {}
+            for cond in protocol.conditions:
+                matching = [r for r in condition_runs.get(cond, []) if r.task_id == t_spec.task_id]
+                t_att = len(matching)
+                t_pass = sum(1 for r in matching if r.success)
+                t_in = sum(r.input_tokens for r in matching)
+                t_out = sum(r.output_tokens for r in matching)
+                t_tools = sum(r.tool_calls for r in matching)
+                t_cache_complete = t_att > 0 and all(
+                    r.cache_telemetry_complete and r.cached_tokens is not None for r in matching
+                )
+                if t_cache_complete:
+                    t_cache: int | None = sum(r.cached_tokens for r in matching if r.cached_tokens is not None)
+                    t_uncached: int | None = max(0, t_in - t_cache)
+                else:
+                    t_cache = None
+                    t_uncached = None
+                per_task[t_spec.task_id][cond] = {
+                    "attempts": t_att,
+                    "passed": t_pass,
+                    "success_rate": t_pass / t_att if t_att else 0.0,
+                    "input_tokens": t_in,
+                    "cached_tokens": t_cache,
+                    "uncached_tokens": t_uncached,
+                    "output_tokens": t_out,
+                    "tool_calls": t_tools,
+                    "cache_telemetry_complete": t_cache_complete,
+                }
+
+        measurable_run = len(all_runs) > 0 and all(r.telemetry_complete for r in all_runs)
+
+        # 7. Delta vs Baseline
+        base_summary = summaries.get("baseline")
+        treatment_cond = "static" if "static" in summaries else next((c for c in protocol.conditions if c != "baseline"), "static")
+        tp_summary = summaries.get(treatment_cond)
+
+        delta_vs_base: dict[str, Any] = {}
+        delta_vs_static: dict[str, Any] = {}
+        comparison_eligible = False
+
+        overhead_info = {
+            "candidate_selected": None,
+            "optimization_measured": True,
+            "overhead_elapsed_ms": 0.0,
+            "overhead_local_compute_usd": "0.000000",
+            "research_trace_collection": {"compute_usd": "0.000000", "elapsed_ms": 0.0, "tokens": 0},
+            "researcher_and_screening_tokens": 0,
+            "researcher_inference": {
+                "calls": 0,
+                "compute_usd": "0.000000",
+                "elapsed_ms": 0.0,
+                "external_api_billing_usd": "0.00",
+                "tokens": 0,
+            },
+            "strategy": "deterministic_static_catalog",
+            "total_overhead_compute_usd": "0.000000",
+            "total_overhead_elapsed_ms": 0.0,
+            "total_overhead_tokens": 0,
+            "validation_evaluations": {
+                "compute_usd": "0.000000",
+                "evaluations_count": 0,
+                "rejected_candidates": [],
+                "tokens": 0,
+            },
+        }
+
+        if base_summary and tp_summary:
+            input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
+            output_diff = tp_summary.total_output_tokens - base_summary.total_output_tokens
+            total_tokens_diff = (tp_summary.total_input_tokens + tp_summary.total_output_tokens) - (
+                base_summary.total_input_tokens + base_summary.total_output_tokens
+            )
+            tasks_passed_diff = tp_summary.tasks_passed - base_summary.tasks_passed
+            tasks_attempted_diff = tp_summary.tasks_attempted - base_summary.tasks_attempted
+            tools_diff = tp_summary.total_tool_calls - base_summary.total_tool_calls
+            turns_diff = tp_summary.total_turns - base_summary.total_turns
+            input_pct = (
+                (input_diff / base_summary.total_input_tokens) * 100.0
+                if base_summary.total_input_tokens > 0
+                else 0.0
+            )
+            total_tokens_pct = (
+                (total_tokens_diff / (base_summary.total_input_tokens + base_summary.total_output_tokens)) * 100.0
+                if (base_summary.total_input_tokens + base_summary.total_output_tokens) > 0
+                else 0.0
+            )
+            success_diff = tp_summary.success_rate - base_summary.success_rate
+
+            gross_input_token_savings = max(0, -input_diff)
+            gross_output_token_savings = max(0, -output_diff)
+            gross_total_token_savings = max(0, -total_tokens_diff)
+
+            base_compute_usd = Decimal(base_summary.estimated_local_compute_usd)
+            tp_compute_usd = Decimal(tp_summary.estimated_local_compute_usd)
+            overhead_compute_usd = Decimal("0.000000")
+            gross_economic_savings_usd = max(Decimal("0.000000"), base_compute_usd - tp_compute_usd)
+            net_economic_savings_usd = base_compute_usd - tp_compute_usd
+
+            cache_complete_both = base_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
+
+            savings_eligible = True
+            ineligible_reasons = []
+
+            if benchmark_mode == "smoke_only":
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings"
+                )
+            if not measurable_run:
+                savings_eligible = False
+                ineligible_reasons.append("Incomplete provider token telemetry")
+            if base_summary.tasks_passed == 0 and tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in both baseline and treatment arms")
+            elif tp_summary.tasks_passed == 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero tasks passed in treatment arm")
+            if success_diff < 0:
+                savings_eligible = False
+                ineligible_reasons.append("Quality regression: treatment success rate is lower than baseline")
+
+            # Check acceptance criterion: require artifact access for advantage
+            acc_crit = protocol.acceptance_criteria
+            if (
+                acc_crit.get("require_artifact_access_for_advantage", True)
+                and tp_summary.condition in ("static", "static_catalog")
+                and tp_summary.navigation_artifacts_accessed == 0
+            ):
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Optimization artifact was not accessed by the agent: zero navigation artifact reads recorded"
+                )
+
+            if total_tokens_diff >= 0 and input_diff >= 0:
+                savings_eligible = False
+                ineligible_reasons.append("Zero or negative token reduction over baseline")
+
+            comparison_eligible = (
+                benchmark_mode == "independent_benchmark"
+                and measurable_run
+                and base_summary.tasks_attempted > 0
+                and tp_summary.tasks_attempted > 0
+                and success_diff >= 0
+                and tp_summary.tasks_passed > 0
+            )
+            positive_net_savings = comparison_eligible and savings_eligible and (gross_total_token_savings > 0)
+
+            delta_vs_base = {
+                "base_compute_usd": f"{base_compute_usd:.6f}",
+                "cache_dependent_cost_complete": cache_complete_both,
+                "cache_telemetry_complete": cache_complete_both,
+                "economic_cost_accounting": (
+                    "Token reduction is a physical proxy; economic savings reflects local compute duration "
+                    "minus total researcher, screening, and validation overhead in USD."
+                ),
+                "gross_economic_savings_usd": f"{gross_economic_savings_usd:.6f}",
+                "gross_input_token_savings": gross_input_token_savings,
+                "gross_output_token_savings": gross_output_token_savings,
+                "gross_token_savings": gross_input_token_savings,
+                "gross_total_token_savings": gross_total_token_savings,
+                "input_tokens_diff": input_diff,
+                "input_tokens_pct_change": round(input_pct, 2),
+                "net_economic_savings_usd": f"{net_economic_savings_usd:.6f}",
+                "net_input_token_savings": gross_input_token_savings,
+                "net_token_savings": gross_input_token_savings,
+                "net_total_token_savings": gross_total_token_savings,
+                "output_tokens_diff": output_diff,
+                "overhead_compute_usd": f"{overhead_compute_usd:.6f}",
+                "positive_net_savings": positive_net_savings,
+                "savings_eligible": savings_eligible,
+                "savings_ineligible_reasons": ineligible_reasons,
+                "significance_note": "insufficient sample size (N < 30) for statistical hypothesis testing",
+                "statistically_significant": False,
+                "success_rate_diff": round(success_diff, 4),
+                "tasks_attempted_diff": tasks_attempted_diff,
+                "tasks_passed_diff": tasks_passed_diff,
+                "tool_calls_diff": tools_diff,
+                "total_tokens_diff": total_tokens_diff,
+                "total_tokens_pct_change": round(total_tokens_pct, 2),
+                "treatment_compute_usd": f"{tp_compute_usd:.6f}",
+                "turns_diff": turns_diff,
+            }
+
+        serialized_runs = [
+            {
+                "accessed_navigation_artifact": r.accessed_navigation_artifact,
+                "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
+                "cache_telemetry_complete": r.cache_telemetry_complete,
+                "cached_tokens": r.cached_tokens,
+                "condition": r.condition,
+                "effective_treatment": r.effective_treatment or r.condition,
+                "failed_tool_calls": r.failed_tool_calls,
+                "failure_reason": r.failure_reason,
+                "input_tokens": r.input_tokens,
+                "integrity_verified": r.integrity_verified,
+                "model_duration_ms": r.model_duration_ms,
+                "modified_files": list(r.modified_files),
+                "navigation_artifact_access_count": r.navigation_artifact_access_count,
+                "navigation_artifact_paths": list(r.navigation_artifact_paths),
+                "output_tokens": r.output_tokens,
+                "repetition": r.repetition,
+                "split": r.split,
+                "success": r.success,
+                "task_id": r.task_id,
+                "telemetry_complete": r.telemetry_complete,
+                "tool_calls": r.tool_calls,
+                "turn_diagnostics": [asdict(d) for d in r.turn_diagnostics],
+                "turns": r.turns,
+                "uncached_tokens": r.uncached_tokens,
+                "wall_clock_ms": r.wall_clock_ms,
+            }
+            for r in all_runs
+        ]
+
+        splits_meta = {
+            "benchmark_mode": benchmark_mode,
+            "holdout": [t.task_id for t in protocol.tasks if t.split == "holdout"],
+            "holdout_sealed": is_sealed,
+            "holdout_unsealed_reason": unsealed_reason,
+            "model_digest_status": "unpinned" if protocol.model_digest is None else "pinned",
+            "model_digest": protocol.model_digest,
+            "preregistration_commitment_sha256": protocol.protocol_hash,
+            "preregistration_type": "internal_canonical_protocol_hash",
+            "protocol_id": protocol.protocol_id,
+            "train": [t.task_id for t in self.train_tasks],
+            "validation": [t.task_id for t in self.validation_tasks],
+        }
+
+        runtime_config = dict(protocol.runtime_config)
+
+        return BenchmarkReport(
+            model=protocol.target_model,
+            tasks=tuple(t.task_id for t in protocol.tasks),
+            splits=splits_meta,
+            conditions=summaries,
+            runs=serialized_runs,
+            per_task_results=per_task,
+            optimization_overhead=overhead_info,
+            tokenpilot_delta_vs_baseline=delta_vs_base,
+            tokenpilot_delta_vs_static=delta_vs_static,
+            selected_decision="static",
+            selection_rationale="Frozen experiment protocol deterministic STATIC navigation strategy",
+            validation_evaluations={},
+            selected_candidate=None,
+            measurable_run=measurable_run,
+            comparison_eligible=comparison_eligible,
+            benchmark_mode=benchmark_mode,
+            materialized_artifacts=dict(self.materialized_artifacts),
+            runtime_configuration=runtime_config,
+            gate_decision=None,
+            protocol=protocol.to_dict(),
+            protocol_hash=protocol.protocol_hash,
+        )
+
     def run_comparison(
         self,
         *,
@@ -852,7 +1337,11 @@ class BenchmarkRunner:
         require_sealed_holdout: bool = False,
         use_adaptive_gate: bool | None = None,
         target_reuse_n: int | None = None,
+        protocol: ExperimentProtocol | None = None,
+        deadline: float | None = None,
     ) -> BenchmarkReport:
+        if protocol is not None:
+            return self.run_protocol(protocol, deadline=deadline)
         effective_conditions = list(conditions)
         active_candidate = selected_candidate
         overhead_info: dict[str, Any] = {}
@@ -1314,6 +1803,11 @@ class BenchmarkRunner:
             if not overhead_info.get("optimization_measured", False):
                 savings_eligible = False
                 ineligible_reasons.append("Optimization overhead was not measured")
+            if tp_summary.condition in ("static", "static_catalog") and tp_summary.navigation_artifacts_accessed == 0:
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Optimization artifact was not accessed by the agent: zero navigation artifact reads recorded"
+                )
             if active_candidate is None and "tokenpilot" in conditions:
                 savings_eligible = False
                 ineligible_reasons.append(f"Researcher candidate not selected (decision: {selected_decision})")
@@ -1428,6 +1922,11 @@ class BenchmarkRunner:
             if not overhead_info.get("optimization_measured", False):
                 savings_eligible = False
                 ineligible_reasons.append("Optimization overhead was not measured")
+            if tp_summary.condition in ("static", "static_catalog") and tp_summary.navigation_artifacts_accessed == 0:
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Optimization artifact was not accessed by the agent: zero navigation artifact reads recorded"
+                )
             if active_candidate is None and "tokenpilot" in conditions:
                 savings_eligible = False
                 ineligible_reasons.append(f"Researcher candidate not selected (decision: {selected_decision})")
