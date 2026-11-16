@@ -15,9 +15,11 @@ Tests verify:
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx2
 
@@ -31,7 +33,9 @@ from tokenpilot.benchmark.runner import BenchmarkRunner
 from tokenpilot.benchmark.tasks import (
     TASK_INT2BYTES,
     TASK_TINYDB_STORAGE_READONLY_WRITE,
+    CodingTask,
 )
+from tokenpilot.cli import main
 from tokenpilot.evidence import (
     CHECKSUMS_FILENAME,
     MANIFEST_FILENAME,
@@ -42,7 +46,7 @@ from tokenpilot.evidence import (
     export_evidence_bundle,
     verify_evidence_bundle,
 )
-from tokenpilot.ollama_agent import OllamaAgentConfig
+from tokenpilot.ollama_agent import OllamaAgentConfig, OllamaTargetAgent
 
 
 def rehash_bundle(bundle_dir: Path) -> None:
@@ -277,9 +281,15 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
         budgets_clamped["max_total_turns"] = 3
         object.__setattr__(proto, "budgets", budgets_clamped)
 
-        with self.assertRaises(RuntimeError) as ctx:
-            runner.run_protocol(proto)
-        self.assertIn("Protocol budget exceeded: cumulative turns", str(ctx.exception))
+        report = runner.run_protocol(proto)
+        self.assertEqual(len(report.runs), 2)
+        # First attempt ran up to the clamped turn budget (3 turns)
+        self.assertEqual(report.runs[0]["turns"], 3)
+        # Second attempt was aborted due to turn budget exhaustion with full failure accounting
+        self.assertEqual(report.runs[1]["turns"], 0)
+        self.assertFalse(report.runs[1]["success"])
+        self.assertEqual(report.runs[1]["failure_reason"], "turn_budget_exceeded")
+        self.assertEqual(report.runs[1]["attempt_id"], "run-static-rsa-int2bytes-fill-size-1")
         client.close()
 
     def test_savings_refused_when_artifact_is_never_accessed(self) -> None:
@@ -639,6 +649,260 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
         methodology_text = (bundle_path / METHODOLOGY_FILENAME).read_text(encoding="utf-8")
         self.assertIn("tinydb upstream commit `429b27a513f0`", methodology_text)
         self.assertNotIn("Python-RSA upstream commit", methodology_text)
+
+
+class CliAuthorizationAndOptInTests(unittest.TestCase):
+    def test_cli_omitted_allow_local_inference_makes_zero_network_calls(self) -> None:
+        """Benchmark invocation without explicit --allow-local-inference flag fails closed with PermissionError."""
+        # 1. Preset path
+        with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+            with self.assertRaises(PermissionError) as ctx:
+                main(["benchmark", "--protocol-preset", "stage7-pilot"])
+            self.assertIn("allow-local-inference", str(ctx.exception))
+
+        # 2. File path
+        pilot_json = Path("benchmarks/protocols/stage7_pilot.json")
+        with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+            with self.assertRaises(PermissionError) as ctx:
+                main(["benchmark", "--protocol", str(pilot_json)])
+            self.assertIn("allow-local-inference", str(ctx.exception))
+
+        # 3. Standard non-protocol path
+        with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+            with self.assertRaises(PermissionError) as ctx:
+                main(["benchmark", "--task", "rsa-int2bytes-fill-size"])
+            self.assertIn("allow-local-inference", str(ctx.exception))
+
+
+class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
+    def test_intra_attempt_token_budget_crossing_halts_immediately(self) -> None:
+        """When token consumption inside an attempt breaches the token budget, the agent halts before next tool/turn."""
+        call_count = 0
+
+        def token_overflow_responder(req: httpx2.Request) -> httpx2.Response:
+            nonlocal call_count
+            call_count += 1
+            return httpx2.Response(
+                200,
+                request=req,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call-1",
+                                "function": {"name": "read_file", "arguments": {"path": "rsa/transform.py"}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 500,
+                    "eval_count": 100,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(token_overflow_responder))
+        config = OllamaAgentConfig(max_turns=6, allow_local_inference=True)
+        agent = OllamaTargetAgent(config, http_client=client)
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            shutil.copytree(TASK_INT2BYTES.repo_source, ws, dirs_exist_ok=True)
+            # Budget set to 400 tokens; responder returns 600 total tokens on turn 1
+            run = agent.run_task(
+                task_id=TASK_INT2BYTES.task_id,
+                issue_description=TASK_INT2BYTES.description,
+                test_command=TASK_INT2BYTES.test_command,
+                workspace=ws,
+                max_tokens_budget=400,
+            )
+            # Must halt immediately
+            self.assertFalse(run.success)
+            self.assertEqual(run.failure_reason, "token_budget_exceeded")
+            self.assertEqual(run.turns, 1)
+            # Proves it halted before tool execution
+            self.assertEqual(run.tool_calls, 0)
+            self.assertEqual(call_count, 1)
+            self.assertEqual(run.turn_diagnostics[0].stop_reason, "token_budget_exceeded")
+        client.close()
+
+    def test_intra_attempt_deadline_and_per_request_timeout_enforcement(self) -> None:
+        """When deadline expires or per-request timeout expires, attempt halts cleanly with explicit failure reason."""
+        def slow_responder(req: httpx2.Request) -> httpx2.Response:
+            raise httpx2.TimeoutException("HTTP socket timeout expired")
+
+        client = httpx2.Client(transport=httpx2.MockTransport(slow_responder))
+        config = OllamaAgentConfig(max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        agent = OllamaTargetAgent(config, http_client=client)
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            shutil.copytree(TASK_INT2BYTES.repo_source, ws, dirs_exist_ok=True)
+            run = agent.run_task(
+                task_id=TASK_INT2BYTES.task_id,
+                issue_description=TASK_INT2BYTES.description,
+                test_command=TASK_INT2BYTES.test_command,
+                workspace=ws,
+                deadline=0.001,  # Expired deadline
+            )
+            self.assertFalse(run.success)
+            self.assertEqual(run.failure_reason, "deadline_exceeded")
+            self.assertEqual(run.turns, 0)
+        client.close()
+
+    def test_verifier_catches_token_budget_overflow_in_evidence_bundle(self) -> None:
+        """Verifier strictly rejects bundles where cumulative tokens exceed max_total_tokens budget."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def dummy_resp(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}, "prompt_eval_count": 50, "eval_count": 20})
+
+        client = httpx2.Client(transport=httpx2.MockTransport(dummy_resp))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        with tempfile.TemporaryDirectory() as td:
+            bundle_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, bundle_dir, config=config)
+
+            # Deliberately clamp max_total_tokens to less than actual tokens used
+            manifest = json.loads((bundle_dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+            manifest["protocol"]["budgets"]["max_total_tokens"] = 10
+            tampered_proto = ExperimentProtocol.from_dict(manifest["protocol"])
+            new_hash = tampered_proto.compute_protocol_hash()
+            manifest["protocol"]["protocol_hash"] = new_hash
+            manifest["preregistration_commitment_sha256"] = new_hash
+            (bundle_dir / MANIFEST_FILENAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+            rehash_bundle(bundle_dir)
+            result = verify_evidence_bundle(bundle_dir)
+            self.assertFalse(result.valid)
+            self.assertTrue(
+                any("Protocol budget exceeded: total tokens" in e for e in result.errors),
+                f"Expected budget exceeded error in: {result.errors}",
+            )
+        client.close()
+
+    def test_frozen_task_conditions_integrity_checks(self) -> None:
+        """Runner strictly verifies executed task matches frozen spec (command, description, allowlist)."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        dummy_client = httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, request=r, json={"model": "qwen3:4b", "message": {"content": "ok"}})))
+
+        # 1. Modified description / prompt hash
+        altered_task = CodingTask(
+            task_id=TASK_INT2BYTES.task_id,
+            title=TASK_INT2BYTES.title,
+            description="Altered description that changes the prompt content.",
+            target_file=TASK_INT2BYTES.target_file,
+            test_command=TASK_INT2BYTES.test_command,
+            failing_test_name=TASK_INT2BYTES.failing_test_name,
+            repo_name=TASK_INT2BYTES.repo_name,
+            repo_commit=TASK_INT2BYTES.repo_commit,
+            allowed_source_prefixes=TASK_INT2BYTES.allowed_source_prefixes,
+            repo_source=TASK_INT2BYTES.repo_source,
+        )
+        violations = proto.validate_task_spec(altered_task)
+        self.assertTrue(any("description SHA-256 hash mismatch" in v for v in violations))
+
+        # 2. Modified test command
+        altered_cmd_task = CodingTask(
+            task_id=TASK_INT2BYTES.task_id,
+            title=TASK_INT2BYTES.title,
+            description=TASK_INT2BYTES.description,
+            target_file=TASK_INT2BYTES.target_file,
+            test_command=("pytest", "tests/"),
+            failing_test_name=TASK_INT2BYTES.failing_test_name,
+            repo_name=TASK_INT2BYTES.repo_name,
+            repo_commit=TASK_INT2BYTES.repo_commit,
+            allowed_source_prefixes=TASK_INT2BYTES.allowed_source_prefixes,
+            repo_source=TASK_INT2BYTES.repo_source,
+        )
+        violations = proto.validate_task_spec(altered_cmd_task)
+        self.assertTrue(any("test_command mismatch" in v for v in violations))
+
+        # 3. Modified allowed_source_prefixes
+        altered_pfx_task = CodingTask(
+            task_id=TASK_INT2BYTES.task_id,
+            title=TASK_INT2BYTES.title,
+            description=TASK_INT2BYTES.description,
+            target_file=TASK_INT2BYTES.target_file,
+            test_command=TASK_INT2BYTES.test_command,
+            failing_test_name=TASK_INT2BYTES.failing_test_name,
+            repo_name=TASK_INT2BYTES.repo_name,
+            repo_commit=TASK_INT2BYTES.repo_commit,
+            allowed_source_prefixes=("rsa", "unauthorized_dir"),
+            repo_source=TASK_INT2BYTES.repo_source,
+        )
+        violations = proto.validate_task_spec(altered_pfx_task)
+        self.assertTrue(any("allowed_source_prefixes mismatch" in v for v in violations))
+
+        # 4. Runner fails closed when run_protocol is called with mismatched task
+        runner = BenchmarkRunner(config, http_client=dummy_client)
+        with patch("tokenpilot.benchmark.runner.get_task_by_id", return_value=altered_task):
+            with self.assertRaises(ValueError) as ctx:
+                runner.run_protocol(proto)
+            self.assertIn("Task specification integrity check failed", str(ctx.exception))
+        dummy_client.close()
+
+    def test_single_task_pilot_classified_smoke_only_and_refuses_generalizable_savings(self) -> None:
+        """Single-task pilot is scientifically classified as smoke_only and refuses generalizable savings."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def passing_responder(req: httpx2.Request) -> httpx2.Response:
+            body = json.loads(req.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_role = msgs[-1].get("role") if msgs else ""
+            if last_role == "tool":
+                return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "Tests pass."}, "prompt_eval_count": 20, "eval_count": 10})
+            return httpx2.Response(
+                200,
+                request=req,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "c1",
+                                "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 50,
+                    "prompt_eval_cached_count": 10,
+                    "eval_count": 15,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(passing_responder))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        # 1. Scientific mode classification
+        self.assertEqual(report.benchmark_mode, "smoke_only")
+        self.assertEqual(report.splits["benchmark_mode"], "smoke_only")
+        self.assertFalse(report.splits["holdout_sealed"])
+        self.assertIn("single_task_run", report.splits["holdout_unsealed_reason"])
+
+        # 2. Savings eligibility strictly false
+        delta = report.tokenpilot_delta_vs_baseline
+        self.assertFalse(delta["savings_eligible"])
+        self.assertFalse(report.comparison_eligible)
+        self.assertFalse(delta["positive_net_savings"])
+        self.assertTrue(
+            any("Smoke-only run or overlapping splits cannot be reported" in r for r in delta["savings_ineligible_reasons"])
+        )
+
+        # 3. Distinguish internal hash from external preregistration
+        self.assertEqual(report.splits["preregistration_type"], "internal_canonical_protocol_hash")
+        self.assertEqual(report.splits["preregistration_commitment_sha256"], proto.protocol_hash)
+
+        client.close()
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
@@ -459,6 +460,9 @@ class BenchmarkRunner:
         split: str = "holdout",
         authorize_prefix_expansion: bool = False,
         task_treatments: Mapping[str, str] | None = None,
+        max_tokens_budget: int | None = None,
+        max_compute_cost_usd: Decimal | None = None,
+        max_turns_budget: int | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -519,6 +523,10 @@ class BenchmarkRunner:
                         attempt_id=aid,
                         split=split,
                         effective_treatment=effective_task_condition,
+                        max_tokens_budget=max_tokens_budget,
+                        max_compute_cost_usd=max_compute_cost_usd,
+                        compute_rate=self.compute_rate,
+                        max_turns_budget=max_turns_budget,
                     )
                     runs.append(run_result)
         return runs
@@ -872,13 +880,7 @@ class BenchmarkRunner:
                 f"Active runner configuration does not match frozen protocol: {'; '.join(cfg_mismatches)}"
             )
 
-        test_violations = protocol.validate_test_integrity()
-        if test_violations:
-            raise ValueError(
-                f"Test suite integrity check failed against frozen protocol: {'; '.join(test_violations)}"
-            )
-
-        # 2. Resolve tasks
+        # 2. Resolve tasks and validate against frozen specifications
         task_map: dict[str, CodingTask] = {}
         for t_spec in protocol.tasks:
             try:
@@ -886,39 +888,126 @@ class BenchmarkRunner:
             except KeyError:
                 raise ValueError(f"Task '{t_spec.task_id}' in protocol is not recognized in BENCHMARK_TASKS")
 
-        # 3. Budget limits
+        task_violations: list[str] = []
+        for t_spec in protocol.tasks:
+            task_obj = task_map[t_spec.task_id]
+            task_violations.extend(protocol.validate_task_spec(task_obj))
+
+        if task_violations:
+            raise ValueError(
+                f"Task specification integrity check failed against frozen protocol: {'; '.join(task_violations)}"
+            )
+
+        # 3. Scientific split isolation check and benchmark mode determination
+        is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
+        protocol_holdout_ids = {t.task_id for t in protocol.tasks if t.split == "holdout"}
+        if len(protocol_holdout_ids) <= 1:
+            is_sealed = False
+            unsealed_reason = "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"
+            benchmark_mode = "smoke_only"
+
+        # 4. Budget limits and monotonic deadline
         max_total_turns = protocol.budgets.get("max_total_turns")
         max_total_wall_sec = protocol.budgets.get("max_total_wall_clock_seconds")
+        max_total_tokens = protocol.budgets.get("max_total_tokens")
+        max_compute_usd_val = protocol.budgets.get("max_estimated_compute_usd")
+        max_compute_usd = Decimal(str(max_compute_usd_val)) if max_compute_usd_val else None
 
-        # 4. Execute strictly according to protocol.execution_order
+        start_monotonic = time.perf_counter()
+        protocol_deadline = start_monotonic + float(max_total_wall_sec) if max_total_wall_sec is not None else None
+        effective_deadline = min(deadline, protocol_deadline) if (deadline and protocol_deadline) else (deadline or protocol_deadline)
+
+        # 5. Execute strictly according to protocol.execution_order with hard intra-attempt budget enforcement
         all_runs: list[CodingAgentRun] = []
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in protocol.conditions}
         cumulative_turns = 0
+        cumulative_tokens = 0
         cumulative_wall_ms = 0.0
+        cumulative_compute_usd = Decimal("0.0")
 
         for task_id, condition, rep in protocol.execution_order:
-            if max_total_turns is not None and cumulative_turns >= max_total_turns:
-                raise RuntimeError(
-                    f"Protocol budget exceeded: cumulative turns {cumulative_turns} reached limit of {max_total_turns}"
-                )
-            if max_total_wall_sec is not None and (cumulative_wall_ms / 1000.0) >= max_total_wall_sec:
-                raise RuntimeError(
-                    f"Protocol budget exceeded: cumulative wall time {cumulative_wall_ms/1000.0:.1f}s reached limit of {max_total_wall_sec}s"
-                )
-
             task_obj = task_map[task_id]
             t_spec = next(t for t in protocol.tasks if t.task_id == task_id)
+            aid = f"run-{condition}-{task_id}-{rep}"
+            eff_treat = (
+                "static"
+                if condition in ("static", "static_catalog")
+                else ("baseline" if condition == "baseline" else condition)
+            )
+
+            # Check if budgets are already exhausted before starting this attempt
+            deadline_hit = effective_deadline is not None and time.perf_counter() >= effective_deadline
+            tokens_hit = max_total_tokens is not None and cumulative_tokens >= max_total_tokens
+            turns_hit = max_total_turns is not None and cumulative_turns >= max_total_turns
+            compute_hit = max_compute_usd is not None and cumulative_compute_usd >= max_compute_usd
+
+            if deadline_hit or tokens_hit or turns_hit or compute_hit:
+                fail_reason = (
+                    "deadline_exceeded"
+                    if deadline_hit
+                    else (
+                        "token_budget_exceeded"
+                        if tokens_hit
+                        else (
+                            "turn_budget_exceeded"
+                            if turns_hit
+                            else "compute_budget_exceeded"
+                        )
+                    )
+                )
+                aborted_run = CodingAgentRun(
+                    task_id=task_id,
+                    condition=condition,
+                    success=False,
+                    turns=0,
+                    tool_calls=0,
+                    failed_tool_calls=0,
+                    modified_files=(),
+                    input_tokens=0,
+                    cached_tokens=None,
+                    uncached_tokens=None,
+                    output_tokens=0,
+                    model_duration_ms=0.0,
+                    wall_clock_ms=0.0,
+                    tool_time_ms=0.0,
+                    tool_events=(),
+                    turn_diagnostics=(),
+                    failure_reason=fail_reason,
+                    task_output=f"Attempt aborted: protocol budget exhausted ({fail_reason})",
+                    integrity_verified=True,
+                    telemetry_complete=True,
+                    cache_telemetry_complete=True,
+                    accessed_navigation_artifact=False,
+                    navigation_artifact_access_count=0,
+                    navigation_artifact_paths=(),
+                    repetition=rep,
+                    attempt_id=aid,
+                    split=t_spec.split,
+                    effective_treatment=eff_treat,
+                )
+                all_runs.append(aborted_run)
+                condition_runs.setdefault(condition, []).append(aborted_run)
+                continue
+
+            remaining_tokens = (max_total_tokens - cumulative_tokens) if max_total_tokens is not None else None
+            remaining_turns = (max_total_turns - cumulative_turns) if max_total_turns is not None else None
+            remaining_compute = (max_compute_usd - cumulative_compute_usd) if max_compute_usd is not None else None
 
             arm_runs = self.run_arm(
                 condition,
                 tasks=[task_obj],
                 repetition=rep,
                 split=t_spec.split,
-                deadline=deadline,
+                deadline=effective_deadline,
+                max_tokens_budget=remaining_tokens,
+                max_compute_cost_usd=remaining_compute,
+                max_turns_budget=remaining_turns,
             )
             for r in arm_runs:
                 cumulative_turns += r.turns
+                cumulative_tokens += r.input_tokens + r.output_tokens
                 cumulative_wall_ms += r.wall_clock_ms
+                cumulative_compute_usd += (Decimal(str(r.wall_clock_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
                 all_runs.append(r)
                 condition_runs.setdefault(condition, []).append(r)
 
@@ -1082,6 +1171,11 @@ class BenchmarkRunner:
             savings_eligible = True
             ineligible_reasons = []
 
+            if benchmark_mode == "smoke_only":
+                savings_eligible = False
+                ineligible_reasons.append(
+                    "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings"
+                )
             if not measurable_run:
                 savings_eligible = False
                 ineligible_reasons.append("Incomplete provider token telemetry")
@@ -1112,7 +1206,8 @@ class BenchmarkRunner:
                 ineligible_reasons.append("Zero or negative token reduction over baseline")
 
             comparison_eligible = (
-                measurable_run
+                benchmark_mode == "independent_benchmark"
+                and measurable_run
                 and base_summary.tasks_attempted > 0
                 and tp_summary.tasks_attempted > 0
                 and success_diff >= 0
@@ -1188,11 +1283,12 @@ class BenchmarkRunner:
         ]
 
         splits_meta = {
-            "benchmark_mode": "independent_benchmark",
+            "benchmark_mode": benchmark_mode,
             "holdout": [t.task_id for t in protocol.tasks if t.split == "holdout"],
-            "holdout_sealed": True,
-            "holdout_unsealed_reason": None,
+            "holdout_sealed": is_sealed,
+            "holdout_unsealed_reason": unsealed_reason,
             "preregistration_commitment_sha256": protocol.protocol_hash,
+            "preregistration_type": "internal_canonical_protocol_hash",
             "protocol_id": protocol.protocol_id,
             "train": [t.task_id for t in self.train_tasks],
             "validation": [t.task_id for t in self.validation_tasks],
@@ -1216,7 +1312,7 @@ class BenchmarkRunner:
             selected_candidate=None,
             measurable_run=measurable_run,
             comparison_eligible=comparison_eligible,
-            benchmark_mode="independent_benchmark",
+            benchmark_mode=benchmark_mode,
             materialized_artifacts=dict(self.materialized_artifacts),
             runtime_configuration=runtime_config,
             gate_decision=None,

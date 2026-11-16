@@ -854,6 +854,7 @@ def export_evidence_bundle(
             "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
             "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
             "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+            "Protocol pre-registration hash represents an internal canonical SHA-256 integrity hash of protocol commitments, not external registration on an independent registry.",
         ],
     }
     if report_proto:
@@ -2102,8 +2103,12 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 budgets = proto_data.get("budgets", {})
                 max_total_turns = budgets.get("max_total_turns")
                 max_total_wall = budgets.get("max_total_wall_clock_seconds")
+                max_total_tokens = budgets.get("max_total_tokens")
+                max_compute_usd_val = budgets.get("max_estimated_compute_usd")
+
                 actual_turns = sum(r.get("turns", 0) for r in runs)
                 actual_wall_sec = sum(r.get("wall_clock_ms", 0.0) for r in runs) / 1000.0
+                actual_tokens = sum(r.get("input_tokens", 0) + r.get("output_tokens", 0) for r in runs)
 
                 if max_total_turns is not None and actual_turns > max_total_turns:
                     claims_ok = False
@@ -2116,6 +2121,21 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                         f"Protocol budget exceeded: total wall-clock duration {actual_wall_sec:.1f}s "
                         f"exceeds max_total_wall_clock_seconds {max_total_wall}s"
                     )
+                if max_total_tokens is not None and actual_tokens > max_total_tokens:
+                    claims_ok = False
+                    errors.append(
+                        f"Protocol budget exceeded: total tokens {actual_tokens} exceeds max_total_tokens {max_total_tokens}"
+                    )
+                if max_compute_usd_val is not None:
+                    compute_rate_str = budgets.get("compute_rate_usd_per_hour", "2.00")
+                    compute_rate = Decimal(str(compute_rate_str))
+                    actual_compute_usd = (Decimal(str(actual_wall_sec)) / Decimal(3600)) * compute_rate
+                    if actual_compute_usd > Decimal(str(max_compute_usd_val)):
+                        claims_ok = False
+                        errors.append(
+                            f"Protocol budget exceeded: estimated compute cost ${actual_compute_usd:.6f} "
+                            f"exceeds max_estimated_compute_usd ${Decimal(str(max_compute_usd_val)):.6f}"
+                        )
 
                 # Verify acceptance criteria
                 acc_crit = proto_data.get("acceptance_criteria", {})

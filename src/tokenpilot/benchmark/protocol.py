@@ -44,11 +44,12 @@ class FrozenTaskSpec:
     trusted_test_relpath: str
     trusted_test_sha256: str
     allowed_source_prefixes: tuple[str, ...]
+    description_sha256: str = ""
     task_type: str = "navigation_sensitive"
     split: str = "holdout"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "allowed_source_prefixes": list(self.allowed_source_prefixes),
             "failing_test_name": self.failing_test_name,
             "repo_commit": self.repo_commit,
@@ -61,6 +62,9 @@ class FrozenTaskSpec:
             "trusted_test_relpath": self.trusted_test_relpath,
             "trusted_test_sha256": self.trusted_test_sha256,
         }
+        if self.description_sha256:
+            d["description_sha256"] = self.description_sha256
+        return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FrozenTaskSpec:
@@ -74,6 +78,7 @@ class FrozenTaskSpec:
             trusted_test_relpath=str(data["trusted_test_relpath"]),
             trusted_test_sha256=str(data["trusted_test_sha256"]),
             allowed_source_prefixes=tuple(str(x) for x in data["allowed_source_prefixes"]),
+            description_sha256=str(data.get("description_sha256", "")),
             task_type=str(data.get("task_type", "navigation_sensitive")),
             split=str(data.get("split", "holdout")),
         )
@@ -126,6 +131,7 @@ def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
 def freeze_task(task: CodingTask) -> FrozenTaskSpec:
     """Freeze a CodingTask into an immutable FrozenTaskSpec with ground-truth test hash."""
     test_rel, test_hash = compute_task_test_sha256(task)
+    desc_hash = hashlib.sha256(task.description.encode("utf-8")).hexdigest()
     return FrozenTaskSpec(
         task_id=task.task_id,
         repo_name=task.repo_name,
@@ -136,6 +142,7 @@ def freeze_task(task: CodingTask) -> FrozenTaskSpec:
         trusted_test_relpath=test_rel,
         trusted_test_sha256=test_hash,
         allowed_source_prefixes=task.allowed_source_prefixes,
+        description_sha256=desc_hash,
         task_type=task.task_type,
         split=task.split,
     )
@@ -295,6 +302,110 @@ class ExperimentProtocol:
                     f"computed {cur_hash!r} at {test_path}"
                 )
         return violations
+
+    def validate_task_spec(
+        self,
+        task: CodingTask,
+        repo_sources: Mapping[str, Path] | None = None,
+    ) -> list[str]:
+        """Verify that an active CodingTask strictly matches the frozen task specification."""
+        violations: list[str] = []
+        matching_spec = next((t for t in self.tasks if t.task_id == task.task_id), None)
+        if matching_spec is None:
+            violations.append(f"Task '{task.task_id}' is not in protocol task specifications")
+            return violations
+
+        if tuple(task.test_command) != matching_spec.test_command:
+            violations.append(
+                f"Task '{task.task_id}' test_command mismatch: expected {list(matching_spec.test_command)}, "
+                f"got {list(task.test_command)}"
+            )
+        if tuple(task.allowed_source_prefixes) != matching_spec.allowed_source_prefixes:
+            violations.append(
+                f"Task '{task.task_id}' allowed_source_prefixes mismatch: "
+                f"expected {list(matching_spec.allowed_source_prefixes)}, got {list(task.allowed_source_prefixes)}"
+            )
+        if task.target_file != matching_spec.target_file:
+            violations.append(
+                f"Task '{task.task_id}' target_file mismatch: expected {matching_spec.target_file!r}, "
+                f"got {task.target_file!r}"
+            )
+        if task.failing_test_name != matching_spec.failing_test_name:
+            violations.append(
+                f"Task '{task.task_id}' failing_test_name mismatch: expected {matching_spec.failing_test_name!r}, "
+                f"got {task.failing_test_name!r}"
+            )
+        if task.repo_name != matching_spec.repo_name:
+            violations.append(
+                f"Task '{task.task_id}' repo_name mismatch: expected {matching_spec.repo_name!r}, "
+                f"got {task.repo_name!r}"
+            )
+        if task.repo_commit != matching_spec.repo_commit:
+            violations.append(
+                f"Task '{task.task_id}' repo_commit mismatch: expected {matching_spec.repo_commit!r}, "
+                f"got {task.repo_commit!r}"
+            )
+        if task.task_type != matching_spec.task_type:
+            violations.append(
+                f"Task '{task.task_id}' task_type mismatch: expected {matching_spec.task_type!r}, "
+                f"got {task.task_type!r}"
+            )
+        if task.split != matching_spec.split:
+            violations.append(
+                f"Task '{task.task_id}' split mismatch: expected {matching_spec.split!r}, "
+                f"got {task.split!r}"
+            )
+        if matching_spec.description_sha256:
+            desc_hash = hashlib.sha256(task.description.encode("utf-8")).hexdigest()
+            if desc_hash != matching_spec.description_sha256:
+                violations.append(
+                    f"Task '{task.task_id}' description SHA-256 hash mismatch: "
+                    f"expected {matching_spec.description_sha256!r}, computed {desc_hash!r}"
+                )
+
+        repo_dir = None
+        if repo_sources and matching_spec.repo_name in repo_sources:
+            repo_dir = repo_sources[matching_spec.repo_name]
+        elif getattr(task, "repo_source", None):
+            repo_dir = task.repo_source
+        elif matching_spec.repo_name == "tinydb":
+            repo_dir = TINYDB_REPO_SOURCE
+        else:
+            repo_dir = RSA_REPO_SOURCE
+
+        test_path = repo_dir / matching_spec.trusted_test_relpath
+        if not test_path.is_file():
+            violations.append(f"Task '{task.task_id}' test file missing at {test_path}")
+        else:
+            cur_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
+            if cur_hash != matching_spec.trusted_test_sha256:
+                violations.append(
+                    f"Task '{task.task_id}' test file hash mismatch: "
+                    f"expected {matching_spec.trusted_test_sha256!r}, computed {cur_hash!r}"
+                )
+
+        target_path = repo_dir / matching_spec.target_file
+        if not target_path.is_file():
+            violations.append(f"Task '{task.task_id}' target source file missing at {target_path}")
+
+        return violations
+
+    def validate_all_task_specs(
+        self,
+        task_map: Mapping[str, CodingTask] | None = None,
+        repo_sources: Mapping[str, Path] | None = None,
+    ) -> list[str]:
+        """Verify all tasks declared in protocol against benchmark task implementations."""
+        from .tasks import BENCHMARK_TASKS
+
+        available = task_map or {t.task_id: t for t in BENCHMARK_TASKS}
+        all_violations: list[str] = []
+        for t_spec in self.tasks:
+            if t_spec.task_id not in available:
+                all_violations.append(f"Task '{t_spec.task_id}' not found in benchmark tasks registry")
+                continue
+            all_violations.extend(self.validate_task_spec(available[t_spec.task_id], repo_sources=repo_sources))
+        return all_violations
 
 
 def build_experiment_protocol(

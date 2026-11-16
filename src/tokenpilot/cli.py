@@ -291,23 +291,39 @@ def main(argv: list[str] | None = None) -> None:
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
         if getattr(args, "protocol_preset", None) == "stage7-pilot":
-            target_task = get_task_by_id(args.task) if args.task != "all" else None
-            protocol = create_stage7_pilot_protocol(
-                task=target_task,
-                repetitions=args.repetitions,
-                max_turns=args.max_turns if args.max_turns != 8 else 6,
-                timeout_seconds=args.timeout if args.timeout != 180.0 else 120.0,
-            )
+            pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / "stage7_pilot.json"
+            if (
+                pilot_json.is_file()
+                and args.task in ("all", "rsa-int2bytes-fill-size")
+                and args.repetitions == 1
+                and args.max_turns in (6, 8)
+                and args.timeout in (120.0, 180.0)
+            ):
+                protocol = ExperimentProtocol.load(pilot_json)
+            else:
+                target_task = get_task_by_id(args.task) if args.task != "all" else None
+                protocol = create_stage7_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns if args.max_turns != 8 else 6,
+                    timeout_seconds=args.timeout if args.timeout != 180.0 else 120.0,
+                )
         elif getattr(args, "protocol", None) is not None:
-            protocol = ExperimentProtocol.load(args.protocol)
+            protocol = ExperimentProtocol.load(args.protocol.resolve())
 
         if protocol is not None:
+            allow_local_inference = bool(args.allow_local_inference)
+            if not allow_local_inference and not args.dry_run:
+                raise PermissionError(
+                    "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
+                )
+
             agent_config = OllamaAgentConfig(
                 model=protocol.target_model,
                 endpoint=protocol.ollama_endpoint,
                 max_turns=int(protocol.runtime_config.get("max_turns", args.max_turns)),
                 timeout_seconds=float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
-                allow_local_inference=bool(args.allow_local_inference or protocol.runtime_config.get("allow_local_inference", False)),
+                allow_local_inference=allow_local_inference,
                 temperature=float(protocol.runtime_config.get("temperature", 0.0)),
                 max_tokens=int(protocol.runtime_config.get("max_tokens", 4096)),
                 think=bool(protocol.runtime_config.get("think", False)),
@@ -399,6 +415,11 @@ def main(argv: list[str] | None = None) -> None:
                 )
             )
             return
+
+        if not args.allow_local_inference and not args.dry_run:
+            raise PermissionError(
+                "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
+            )
 
         agent_config = OllamaAgentConfig(
             model=args.model,
