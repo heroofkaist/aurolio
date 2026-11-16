@@ -266,13 +266,15 @@ def main(argv: list[str] | None = None) -> None:
 
             proto = ExperimentProtocol.load(args.path)
             violations = proto.validate_test_integrity()
-            if violations:
-                print(f"Validation failed with {len(violations)} errors:")
-                for v in violations:
+            prompt_violations = proto.validate_prompt_integrity()
+            all_violations = violations + prompt_violations
+            if all_violations:
+                print(f"Validation failed with {len(all_violations)} errors:")
+                for v in all_violations:
                     print(f"  [ERROR] {v}")
                 raise SystemExit(1)
             print(
-                f"Protocol '{proto.protocol_id}' test integrity validated successfully (hash: {proto.protocol_hash})."
+                f"Protocol '{proto.protocol_id}' test and prompt integrity validated successfully (hash: {proto.protocol_hash})."
             )
             return
 
@@ -360,6 +362,7 @@ def main(argv: list[str] | None = None) -> None:
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
             test_violations = protocol.validate_test_integrity()
+            prompt_violations = protocol.validate_prompt_integrity()
 
             if args.dry_run:
                 print(
@@ -376,6 +379,8 @@ def main(argv: list[str] | None = None) -> None:
                                 "config_valid": len(cfg_mismatches) == 0,
                                 "test_violations": test_violations,
                                 "tests_valid": len(test_violations) == 0,
+                                "prompt_violations": prompt_violations,
+                                "prompts_valid": len(prompt_violations) == 0,
                             },
                             "protocol_hash": protocol.protocol_hash,
                             "protocol_id": protocol.protocol_id,

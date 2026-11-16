@@ -18,6 +18,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1168,6 +1169,144 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             b_dir = Path(td) / "active_static_bundle"
+            export_evidence_bundle(report, b_dir, config=config)
+            res = verify_evidence_bundle(b_dir)
+            self.assertTrue(res.valid, f"Verification failed with: {res.errors}")
+        client.close()
+
+    def test_active_static_refuses_savings_if_catalog_not_read_even_if_tests_pass(self) -> None:
+        """active_static arm is strictly ineligible for savings if it passes tests but never reads CATALOG.md."""
+        proto = create_stage7_active_static_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def responder_without_reading_catalog(req: httpx2.Request) -> httpx2.Response:
+            body = json.loads(req.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_role = msgs[-1].get("role") if msgs else ""
+            if last_role == "tool":
+                return httpx2.Response(
+                    200,
+                    request=req,
+                    json={"model": "qwen3:4b", "message": {"content": "Resolved."}, "prompt_eval_count": 20, "eval_count": 10},
+                )
+            # Directly execute run_tests without reading CATALOG.md
+            return httpx2.Response(
+                200,
+                request=req,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "t1",
+                                "function": {"name": "run_tests", "arguments": {}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 30,
+                    "prompt_eval_cached_count": 5,
+                    "eval_count": 10,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(responder_without_reading_catalog))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        act_summary = report.conditions["active_static"]
+        self.assertEqual(act_summary.navigation_artifacts_accessed, 0)
+        self.assertEqual(act_summary.total_navigation_artifact_reads, 0)
+
+        delta = report.tokenpilot_delta_vs_baseline
+        self.assertFalse(delta["savings_eligible"])
+        self.assertFalse(delta["positive_net_savings"])
+        self.assertTrue(
+            any("Optimization artifact was not accessed by the agent" in r for r in delta["savings_ineligible_reasons"])
+        )
+
+        # Verifier also rejects if savings_eligible is tampered
+        with tempfile.TemporaryDirectory() as td:
+            b_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, b_dir, config=config)
+            s_file = b_dir / SUMMARY_FILENAME
+            s_data = json.loads(s_file.read_text(encoding="utf-8"))
+            s_data["tokenpilot_delta_vs_baseline"]["savings_eligible"] = True
+            s_file.write_text(json.dumps(s_data, indent=2), encoding="utf-8")
+            rehash_bundle(b_dir)
+            res = verify_evidence_bundle(b_dir)
+            self.assertFalse(res.valid)
+            self.assertTrue(
+                any("require_artifact_access_for_advantage failed" in e for e in res.errors)
+            )
+        client.close()
+
+    def test_prompt_integrity_preflight_fails_on_rehashed_mismatch(self) -> None:
+        """Preflight fails closed if user prompt template differs from canonical, even with valid protocol hash."""
+        proto = create_stage7_active_static_pilot_protocol()
+        # Mutate the active_static prompt template and rehash
+        proto_dict = proto.to_dict()
+        proto_dict["canonical_prompts"]["active_static_user_prompt_template"] = (
+            "TAMPERED PROMPT: Solve task {task_id} with cheat hints."
+        )
+        proto_dict["protocol_hash"] = ""
+        rehashed_proto = ExperimentProtocol.from_dict(proto_dict)
+        self.assertEqual(rehashed_proto.protocol_hash, rehashed_proto.compute_protocol_hash())
+
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        runner = BenchmarkRunner(config)
+        with self.assertRaises(ValueError) as ctx:
+            runner.run_protocol(rehashed_proto)
+        self.assertIn("Prompt specification integrity check failed", str(ctx.exception))
+        self.assertIn("active_static_user_prompt_template mismatch", str(ctx.exception))
+
+    def test_catalog_materialization_overhead_measured_and_deducted_in_economics(self) -> None:
+        """CATALOG.md materialization overhead is measured, included in accounting, and deducted from net savings."""
+        proto = create_stage7_active_static_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def mock_responder(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=req,
+                json={"model": "qwen3:4b", "message": {"content": "done"}, "prompt_eval_count": 25, "eval_count": 10},
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        # 1. Materialized artifacts contain materialization_elapsed_ms
+        self.assertIn("active_static:rsa-int2bytes-fill-size:1", report.materialized_artifacts)
+        meta = report.materialized_artifacts["active_static:rsa-int2bytes-fill-size:1"]
+        self.assertIn("materialization_elapsed_ms", meta)
+        mat_ms = meta["materialization_elapsed_ms"]
+        self.assertIsInstance(mat_ms, float)
+        self.assertGreater(mat_ms, 0.0)
+
+        # 2. Optimization overhead contains measured values
+        overhead = report.optimization_overhead
+        self.assertTrue(overhead["optimization_measured"])
+        self.assertEqual(overhead["overhead_elapsed_ms"], round(mat_ms, 2))
+        self.assertGreater(overhead["overhead_wall_clock_seconds"], 0.0)
+        self.assertEqual(overhead["strategy"], "deterministic_active_static_catalog")
+
+        # 3. Treatment economic accounting deducts overhead
+        delta = report.tokenpilot_delta_vs_baseline
+        overhead_compute_usd = Decimal(delta["overhead_compute_usd"])
+        self.assertEqual(overhead_compute_usd, Decimal(overhead["total_overhead_compute_usd"]))
+
+        base_compute = Decimal(delta["base_compute_usd"])
+        treatment_compute = Decimal(delta["treatment_compute_usd"])
+        net_compute = Decimal(delta["net_economic_savings_usd"])
+        # net_economic_savings_usd == (base - treatment) - overhead
+        expected_net = (base_compute - treatment_compute) - overhead_compute_usd
+        self.assertEqual(net_compute, expected_net)
+
+        # 4. Verify evidence export accepts bundle with measured materialization overhead
+        with tempfile.TemporaryDirectory() as td:
+            b_dir = Path(td) / "bundle"
             export_evidence_bundle(report, b_dir, config=config)
             res = verify_evidence_bundle(b_dir)
             self.assertTrue(res.valid, f"Verification failed with: {res.errors}")

@@ -103,11 +103,13 @@ def prepare_benchmark_workspace(
         return None
 
     if condition in ("static", "static_catalog", "active_static", "active_static_catalog"):
+        t0 = time.perf_counter()
         catalog_md = render_catalog_markdown(snapshot)
         rendered_hash = hashlib.sha256(catalog_md.encode("utf-8")).hexdigest()
         catalog_path = target_workspace / "CATALOG.md"
         catalog_path.write_text(catalog_md, encoding="utf-8")
         raw_catalog = build_metadata_catalog(snapshot)
+        mat_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
         # Validate materialized artifact independently
         if not catalog_path.is_file() or catalog_path.stat().st_size == 0:
@@ -128,6 +130,7 @@ def prepare_benchmark_workspace(
                 else ("selected_static_catalog" if condition == "static_catalog" else "deterministic_static_baseline")
             ),
             "target_artifact_validated": True,
+            "materialization_elapsed_ms": mat_ms,
         }
 
     if condition == "tokenpilot":
@@ -161,6 +164,7 @@ def prepare_benchmark_workspace(
                 f"Unsupported candidate transform: {selected_candidate.transform!r}"
             )
 
+        t0 = time.perf_counter()
         if selected_candidate.transform == "navigation_map":
             match_policy = selected_candidate.parameters.get("match_policy", "all")
             content_md = render_navigation_map_markdown(snapshot, match_policy=match_policy)
@@ -182,6 +186,7 @@ def prepare_benchmark_workspace(
         rendered_hash = hashlib.sha256(content_md.encode("utf-8")).hexdigest()
         file_path = target_workspace / file_name
         file_path.write_text(content_md, encoding="utf-8")
+        mat_ms = round((time.perf_counter() - t0) * 1000.0, 3)
 
         # Validate materialized target artifact independently
         if not file_path.is_file() or file_path.stat().st_size == 0:
@@ -217,20 +222,25 @@ def prepare_benchmark_workspace(
             "source_strategy": source_strategy,
             "is_cross_repo_adaptation": not is_exact_repo,
             "target_artifact_validated": True,
+            "materialization_elapsed_ms": mat_ms,
         }
 
     if condition == "static_navigation_map":
+        t0 = time.perf_counter()
         content_md = render_navigation_map_markdown(snapshot, match_policy="all")
         rendered_hash = hashlib.sha256(content_md.encode("utf-8")).hexdigest()
         file_path = target_workspace / "NAVIGATION.md"
         file_path.write_text(content_md, encoding="utf-8")
         raw_nav = build_navigation_map(snapshot, match_policy="all")
+        mat_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "artifact_type": "navigation_map",
             "artifact_hash": raw_nav.artifact_hash,
             "rendered_markdown_sha256": rendered_hash,
             "file_name": "NAVIGATION.md",
-            "source": "fallback_static_navigation_map",
+            "source": "deterministic_static_navigation_map",
+            "target_artifact_validated": True,
+            "materialization_elapsed_ms": mat_ms,
         }
 
     raise ValueError(f"Unknown condition: {condition}")
@@ -880,6 +890,12 @@ class BenchmarkRunner:
                 f"Active runner configuration does not match frozen protocol: {'; '.join(cfg_mismatches)}"
             )
 
+        prompt_violations = protocol.validate_prompt_integrity()
+        if prompt_violations:
+            raise ValueError(
+                f"Prompt specification integrity check failed against frozen protocol: {'; '.join(prompt_violations)}"
+            )
+
         # 2. Resolve tasks and validate against frozen specifications
         task_map: dict[str, CodingTask] = {}
         for t_spec in protocol.tasks:
@@ -928,6 +944,7 @@ class BenchmarkRunner:
         effective_deadline = min(deadline, protocol_deadline) if (deadline and protocol_deadline) else (deadline or protocol_deadline)
 
         # 5. Execute strictly according to protocol.execution_order with hard intra-attempt budget enforcement
+        self.materialized_artifacts.clear()
         all_runs: list[CodingAgentRun] = []
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in protocol.conditions}
         cumulative_turns = 0
@@ -1122,11 +1139,21 @@ class BenchmarkRunner:
         delta_vs_static: dict[str, Any] = {}
         comparison_eligible = False
 
+        treatment_mat_ms = sum(
+            float(meta.get("materialization_elapsed_ms", 0.0))
+            for k, meta in self.materialized_artifacts.items()
+            if k.startswith(f"{treatment_cond}:")
+        )
+        treatment_mat_sec = round(treatment_mat_ms / 1000.0, 4)
+        overhead_compute_usd = (Decimal(str(treatment_mat_sec)) / Decimal(3600)) * self.compute_rate
+
         overhead_info = {
             "candidate_selected": None,
             "optimization_measured": True,
-            "overhead_elapsed_ms": 0.0,
-            "overhead_local_compute_usd": "0.000000",
+            "overhead_elapsed_ms": round(treatment_mat_ms, 2),
+            "overhead_wall_clock_seconds": treatment_mat_sec,
+            "overhead_compute_cost_usd": f"{overhead_compute_usd:.6f}",
+            "overhead_local_compute_usd": f"{overhead_compute_usd:.6f}",
             "research_trace_collection": {"compute_usd": "0.000000", "elapsed_ms": 0.0, "tokens": 0},
             "researcher_and_screening_tokens": 0,
             "researcher_inference": {
@@ -1136,9 +1163,13 @@ class BenchmarkRunner:
                 "external_api_billing_usd": "0.00",
                 "tokens": 0,
             },
-            "strategy": "deterministic_static_catalog",
-            "total_overhead_compute_usd": "0.000000",
-            "total_overhead_elapsed_ms": 0.0,
+            "strategy": (
+                "deterministic_active_static_catalog"
+                if "active_static" in treatment_cond
+                else "deterministic_static_catalog"
+            ),
+            "total_overhead_compute_usd": f"{overhead_compute_usd:.6f}",
+            "total_overhead_elapsed_ms": round(treatment_mat_ms, 2),
             "total_overhead_tokens": 0,
             "validation_evaluations": {
                 "compute_usd": "0.000000",
@@ -1176,9 +1207,8 @@ class BenchmarkRunner:
 
             base_compute_usd = Decimal(base_summary.estimated_local_compute_usd)
             tp_compute_usd = Decimal(tp_summary.estimated_local_compute_usd)
-            overhead_compute_usd = Decimal("0.000000")
             gross_economic_savings_usd = max(Decimal("0.000000"), base_compute_usd - tp_compute_usd)
-            net_economic_savings_usd = base_compute_usd - tp_compute_usd
+            net_economic_savings_usd = (base_compute_usd - tp_compute_usd) - overhead_compute_usd
 
             cache_complete_both = base_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
 
@@ -1207,7 +1237,7 @@ class BenchmarkRunner:
             acc_crit = protocol.acceptance_criteria
             if (
                 acc_crit.get("require_artifact_access_for_advantage", True)
-                and tp_summary.condition in ("static", "static_catalog")
+                and tp_summary.condition in ("static", "static_catalog", "active_static", "active_static_catalog")
                 and tp_summary.navigation_artifacts_accessed == 0
             ):
                 savings_eligible = False
