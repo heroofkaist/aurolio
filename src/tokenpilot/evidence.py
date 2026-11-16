@@ -99,6 +99,8 @@ MANIFEST_ALLOWED_KEYS = frozenset({
     "data_origin",
     "environment",
     "file_manifest",
+    "preregistration_commitment_sha256",
+    "protocol",
     "schema_version",
     "selected_candidate",
     "selected_decision",
@@ -123,6 +125,13 @@ SUMMARY_ALLOWED_KEYS = frozenset({
     "tokenpilot_delta_vs_baseline",
     "tokenpilot_delta_vs_static",
     "validation_evaluations",
+})
+
+VALID_CONFIGURATION_PROVENANCES = frozenset({
+    "authenticated_runtime",
+    "reconstructed_posthoc",
+    "supplied_config",
+    "unverified_default",
 })
 
 RUN_ALLOWED_KEYS = frozenset({
@@ -379,7 +388,7 @@ def render_methodology_markdown(
         "",
         "## 4. Benchmark Task & Test Provenance",
         "",
-        "- **Upstream Baseline**: Python-RSA upstream commit `42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea`.",
+        f"- **Upstream Baseline**: {benchmark_repo_name} upstream commit `{benchmark_repo_commit[:12] if len(benchmark_repo_commit) >= 12 else benchmark_repo_commit}`.",
         "- **Evaluation Test Scope**: Benchmark evaluation tests contain targeted regression assertions and defect reproductions that may extend or differ from the raw upstream checkout to ensure automated, reproducible grading.",
         "",
         "## 5. Economic Accounting & Denominator Integrity",
@@ -767,27 +776,40 @@ def export_evidence_bundle(
 
     gate_decision_obj = getattr(report, "gate_decision", None)
     task_treatments = gate_decision_obj.get("task_treatments", {}) if isinstance(gate_decision_obj, dict) else {}
+    report_proto = getattr(report, "protocol", None)
 
-    expected_attempts = []
-    for c in conditions_list:
-        for t in holdout_tasks:
-            for rep in range(1, max_reps + 1):
-                exp_treatment = task_treatments.get(t, c) if c == "tokenpilot" else c
-                expected_attempts.append({
-                    "attempt_id": f"run-{c}-{t}-{rep}",
-                    "condition": c,
-                    "effective_treatment": exp_treatment,
-                    "repetition": rep,
-                    "split": "holdout",
-                    "task_id": t,
-                })
-
-    manifest_data = {
-        "attempt_matrix": {
+    if report_proto and "attempt_matrix" in report_proto:
+        proto_attempts = [
+            a if isinstance(a, dict) else a.to_dict()
+            for a in report_proto["attempt_matrix"]
+        ]
+        manifest_attempt_matrix = {
+            "conditions": list(report_proto.get("conditions", conditions_list)),
+            "expected_attempts": proto_attempts,
+            "repetitions": int(report_proto.get("repetitions", max_reps)),
+        }
+    else:
+        expected_attempts = []
+        for c in conditions_list:
+            for t in holdout_tasks:
+                for rep in range(1, max_reps + 1):
+                    exp_treatment = task_treatments.get(t, c) if c == "tokenpilot" else c
+                    expected_attempts.append({
+                        "attempt_id": f"run-{c}-{t}-{rep}",
+                        "condition": c,
+                        "effective_treatment": exp_treatment,
+                        "repetition": rep,
+                        "split": "holdout",
+                        "task_id": t,
+                    })
+        manifest_attempt_matrix = {
             "conditions": conditions_list,
             "expected_attempts": expected_attempts,
             "repetitions": max_reps,
-        },
+        }
+
+    manifest_data = {
+        "attempt_matrix": manifest_attempt_matrix,
         "benchmark_repo": b_repo_dict,
         "bundle_id": b_id,
         "candidate_provenance": {
@@ -827,13 +849,25 @@ def export_evidence_bundle(
         "uncertainty_and_limitations": [
             "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
             "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
-            "Timeout configuration specifies per-request HTTP socket timeout for model invocation, not cumulative task wall-clock timeout.",
+            "Token and estimated compute limits are evaluated at request and turn boundaries; because inference is non-streaming, a single oversized response can exceed the declared token budget before execution halts. Any threshold breach marks the attempt failed and prohibits savings claims.",
+            "Final independent test suite grading occurs after turn loop conclusion and may extend beyond the inference wall-clock deadline.",
+            "When model_digest is null, model build identity is unpinned and local model execution authenticity cannot be cryptographically verified.",
             "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
             "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
             "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
             "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+            "Protocol pre-registration hash represents an internal canonical SHA-256 integrity hash of protocol commitments, not external registration on an independent registry.",
         ],
     }
+    if report_proto:
+        manifest_data["protocol"] = report_proto
+    proto_commitment = (
+        getattr(report, "protocol_hash", None)
+        or (report_proto.get("protocol_hash") if report_proto else None)
+        or report.splits.get("preregistration_commitment_sha256")
+    )
+    if proto_commitment:
+        manifest_data["preregistration_commitment_sha256"] = proto_commitment
     filtered_manifest = {k: v for k, v in manifest_data.items() if k in MANIFEST_ALLOWED_KEYS}
     manifest_path = output_dir / MANIFEST_FILENAME
     manifest_path.write_text(json.dumps(filtered_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -1133,6 +1167,18 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         if model_digest is None:
             warnings.append(
                 "Model digest is unverified (null); execution authenticated by model identifier string only"
+            )
+
+    cfg_prov = manifest.get("configuration_provenance")
+    if cfg_prov is not None:
+        if cfg_prov not in VALID_CONFIGURATION_PROVENANCES:
+            provenance_ok = False
+            errors.append(
+                f"Invalid configuration_provenance: {cfg_prov!r}; expected one of {sorted(VALID_CONFIGURATION_PROVENANCES)}"
+            )
+        elif cfg_prov == "reconstructed_posthoc":
+            warnings.append(
+                "Configuration was reconstructed post-hoc from CLI invocation parameters; does not independently prove contemporaneous runtime registration"
             )
 
     checks["check_provenance_metadata"] = provenance_ok
@@ -1592,8 +1638,11 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             recalc_ok = False
             errors.append(f"Selected decision is {decision!r} but treatment arm 'tokenpilot' is missing from holdout execution records")
     elif decision == "static":
-        treatment_cond = "static_catalog"
-        if "static_catalog" in cond_recomputed_stats:
+        if "static" in cond_recomputed_stats:
+            treatment_cond = "static"
+            tp_stats = cond_recomputed_stats["static"]
+        elif "static_catalog" in cond_recomputed_stats:
+            treatment_cond = "static_catalog"
             tp_stats = cond_recomputed_stats["static_catalog"]
         else:
             recalc_ok = False
@@ -2011,23 +2060,143 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             claims_ok = False
             errors.append("Split isolation violation: gate features extracted trace telemetry from a holdout task")
 
+    # Gate E: Experiment protocol and pre-registration commitment audit (when present)
+    proto_data = manifest.get("protocol")
+    proto_commitment = (
+        manifest.get("preregistration_commitment_sha256")
+        or manifest.get("splits", {}).get("preregistration_commitment_sha256")
+    )
+
+    if proto_data is not None:
+        if not isinstance(proto_data, dict):
+            claims_ok = False
+            errors.append("Invalid protocol format in manifest: expected dictionary")
+        else:
+            from .benchmark.protocol import ExperimentProtocol
+
+            try:
+                reconstructed_proto = ExperimentProtocol.from_dict(proto_data)
+                recomputed_hash = reconstructed_proto.compute_protocol_hash()
+                declared_hash = proto_data.get("protocol_hash")
+                if declared_hash and declared_hash != recomputed_hash:
+                    claims_ok = False
+                    errors.append(
+                        f"Protocol hash mismatch: declared {declared_hash!r}, "
+                        f"independently recomputed {recomputed_hash!r}"
+                    )
+                if proto_commitment and proto_commitment != recomputed_hash:
+                    claims_ok = False
+                    errors.append(
+                        f"Pre-registration commitment hash mismatch: manifest commitment {proto_commitment!r}, "
+                        f"independently recomputed {recomputed_hash!r}"
+                    )
+
+                # Verify runtime configuration matches protocol
+                proto_cfg = proto_data.get("runtime_config", {})
+                for k, v in proto_cfg.items():
+                    if k in cfg_meta and cfg_meta[k] != v:
+                        claims_ok = False
+                        errors.append(
+                            f"Protocol configuration mismatch: parameter '{k}' declared {v!r} in protocol, "
+                            f"got {cfg_meta[k]!r} in manifest configuration"
+                        )
+
+                # Verify budgets
+                budgets = proto_data.get("budgets", {})
+                max_total_turns = budgets.get("max_total_turns")
+                max_total_wall = budgets.get("max_total_wall_clock_seconds")
+                max_total_tokens = budgets.get("max_total_tokens")
+                max_compute_usd_val = budgets.get("max_estimated_compute_usd")
+
+                actual_turns = sum(r.get("turns", 0) for r in runs)
+                actual_wall_sec = sum(r.get("wall_clock_ms", 0.0) for r in runs) / 1000.0
+                actual_tokens = sum(r.get("input_tokens", 0) + r.get("output_tokens", 0) for r in runs)
+
+                if max_total_turns is not None and actual_turns > max_total_turns:
+                    claims_ok = False
+                    errors.append(
+                        f"Protocol budget exceeded: total turns {actual_turns} exceeds max_total_turns {max_total_turns}"
+                    )
+                if max_total_wall is not None and actual_wall_sec > max_total_wall:
+                    claims_ok = False
+                    errors.append(
+                        f"Protocol budget exceeded: total wall-clock duration {actual_wall_sec:.1f}s "
+                        f"exceeds max_total_wall_clock_seconds {max_total_wall}s"
+                    )
+                if max_total_tokens is not None and actual_tokens > max_total_tokens:
+                    claims_ok = False
+                    errors.append(
+                        f"Protocol budget exceeded: total tokens {actual_tokens} exceeds max_total_tokens {max_total_tokens}"
+                    )
+                if max_compute_usd_val is not None:
+                    compute_rate_str = budgets.get("compute_rate_usd_per_hour", "2.00")
+                    compute_rate = Decimal(str(compute_rate_str))
+                    actual_compute_usd = (Decimal(str(actual_wall_sec)) / Decimal(3600)) * compute_rate
+                    if actual_compute_usd > Decimal(str(max_compute_usd_val)):
+                        claims_ok = False
+                        errors.append(
+                            f"Protocol budget exceeded: estimated compute cost ${actual_compute_usd:.6f} "
+                            f"exceeds max_estimated_compute_usd ${Decimal(str(max_compute_usd_val)):.6f}"
+                        )
+
+                # Verify acceptance criteria
+                acc_crit = proto_data.get("acceptance_criteria", {})
+                if acc_crit.get("require_artifact_access_for_advantage", True):
+                    # Check if static arm claimed savings
+                    for cond_name, c_dict in summary.get("conditions", {}).items():
+                        if cond_name in ("static", "static_catalog"):
+                            c_accessed = c_dict.get("navigation_artifacts_accessed", 0)
+                            delta_base = summary.get("tokenpilot_delta_vs_baseline", {})
+                            if (
+                                (delta_base.get("savings_eligible") is True or delta_base.get("positive_net_savings") is True)
+                                and c_accessed == 0
+                            ):
+                                claims_ok = False
+                                errors.append(
+                                    "Protocol acceptance criteria violation: require_artifact_access_for_advantage failed; "
+                                    "static condition claimed savings without accessing the navigation artifact"
+                                )
+
+                if acc_crit.get("forbid_cloud_billing_claims", True):
+                    for cond_name, c_dict in summary.get("conditions", {}).items():
+                        billing = c_dict.get("external_api_billing_usd")
+                        if billing is not None and billing != "0.00":
+                            claims_ok = False
+                            errors.append(
+                                f"Protocol acceptance criteria violation: forbid_cloud_billing_claims failed; "
+                                f"condition '{cond_name}' recorded external_api_billing_usd {billing!r} for local inference"
+                            )
+
+            except (ValueError, KeyError, TypeError, AttributeError, RuntimeError) as err:
+                claims_ok = False
+                errors.append(f"Failed to independently verify experiment protocol in manifest: {err}")
+    elif proto_commitment:
+        claims_ok = False
+        errors.append("Manifest declares preregistration_commitment_sha256 but omits protocol definition")
+
     checks["check_claim_validity"] = claims_ok
 
     valid = all(checks.values()) and len(errors) == 0
+
+    summary_info = {
+        "benchmark_mode": mode,
+        "conditions": list(summary_conditions.keys()),
+        "configuration_provenance": cfg_prov,
+        "data_origin": data_origin,
+        "holdout_sealed": is_sealed,
+        "model_id": env_meta.get("model_id"),
+        "total_runs": len(runs),
+    }
+    if proto_data is not None:
+        summary_info["protocol_id"] = proto_data.get("protocol_id")
+        summary_info["protocol_hash"] = proto_commitment or proto_data.get("protocol_hash")
 
     return VerificationResult(
         bundle_id=bundle_id,
         checks=checks,
         errors=tuple(errors),
         schema_version=schema_version,
-        summary={
-            "benchmark_mode": mode,
-            "conditions": list(summary_conditions.keys()),
-            "data_origin": data_origin,
-            "holdout_sealed": is_sealed,
-            "model_id": env_meta.get("model_id"),
-            "total_runs": len(runs),
-        },
+        summary=summary_info,
         valid=valid,
         warnings=tuple(warnings),
     )

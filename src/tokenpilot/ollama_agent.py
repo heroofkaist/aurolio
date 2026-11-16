@@ -11,6 +11,7 @@ import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Self
 from urllib.parse import urlparse
@@ -714,6 +715,10 @@ class OllamaTargetAgent:
         attempt_id: str | None = None,
         split: str = "holdout",
         effective_treatment: str | None = None,
+        max_tokens_budget: int | None = None,
+        max_compute_cost_usd: Decimal | None = None,
+        compute_rate: Decimal | None = None,
+        max_turns_budget: int | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -759,13 +764,22 @@ class OllamaTargetAgent:
         navigation_artifact_access_count = 0
         navigation_artifact_paths: set[str] = set()
 
-        while turn < self.config.max_turns and not concluded:
+        effective_max_turns = self.config.max_turns
+        if max_turns_budget is not None and max_turns_budget < effective_max_turns:
+            effective_max_turns = max(1, max_turns_budget)
+
+        while turn < effective_max_turns and not concluded:
+            if deadline is not None:
+                remaining_sec = deadline - time.perf_counter()
+                if remaining_sec <= 0:
+                    failure_reason = "deadline_exceeded"
+                    break
+                call_timeout = min(self.config.timeout_seconds, remaining_sec)
+            else:
+                call_timeout = self.config.timeout_seconds
+
             turn += 1
             executor.set_turn(turn)
-
-            if deadline is not None and time.perf_counter() >= deadline:
-                failure_reason = "deadline_exceeded"
-                break
 
             payload: dict[str, Any] = {
                 "model": self.config.model,
@@ -782,7 +796,7 @@ class OllamaTargetAgent:
 
             call_start = time.perf_counter()
             try:
-                resp = self.client.post("/api/chat", json=payload)
+                resp = self.client.post("/api/chat", json=payload, timeout=call_timeout)
                 if resp.status_code != 200:
                     failure_reason = f"ollama_http_{resp.status_code}"
                     turn_diagnostics.append(
@@ -803,7 +817,15 @@ class OllamaTargetAgent:
                     break
                 data = resp.json()
             except (httpx2.HTTPError, OSError, ValueError) as err:
-                failure_reason = f"ollama_request_failed:{type(err).__name__}"
+                if deadline is not None and time.perf_counter() >= deadline:
+                    failure_reason = "deadline_exceeded"
+                    stop_reason = "deadline_exceeded"
+                elif isinstance(err, httpx2.TimeoutException):
+                    failure_reason = "timeout_exceeded"
+                    stop_reason = "timeout_exceeded"
+                else:
+                    failure_reason = f"ollama_request_failed:{type(err).__name__}"
+                    stop_reason = "network_or_io_error"
                 turn_diagnostics.append(
                     TurnDiagnostic(
                         turn_index=turn,
@@ -816,7 +838,7 @@ class OllamaTargetAgent:
                         output_tokens=None,
                         response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
                         has_thinking=False,
-                        stop_reason="network_or_io_error",
+                        stop_reason=stop_reason,
                     )
                 )
                 break
@@ -865,6 +887,49 @@ class OllamaTargetAgent:
             tool_calls = _extract_tool_calls(msg, default_path=last_read_path)
             tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
             has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
+
+            # Enforce intra-attempt cumulative token budget
+            if max_tokens_budget is not None and (total_input_tokens + total_output_tokens) > max_tokens_budget:
+                failure_reason = "token_budget_exceeded"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn,
+                        done_reason=done_reason,
+                        has_tool_call=bool(tool_calls),
+                        tool_names=tool_names,
+                        prompt_tokens=prompt_eval,
+                        cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval,
+                        output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2),
+                        has_thinking=has_thinking,
+                        stop_reason="token_budget_exceeded",
+                    )
+                )
+                break
+
+            # Enforce intra-attempt cumulative compute cost budget
+            if max_compute_cost_usd is not None and compute_rate is not None:
+                elapsed_sec = time.perf_counter() - start_wall
+                current_cost = (Decimal(str(elapsed_sec)) / Decimal(3600)) * compute_rate
+                if current_cost > max_compute_cost_usd:
+                    failure_reason = "compute_budget_exceeded"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=bool(tool_calls),
+                            tool_names=tool_names,
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="compute_budget_exceeded",
+                        )
+                    )
+                    break
 
             # Append assistant message to history (preserving thinking if present)
             assistant_record: dict[str, Any] = {
@@ -1000,6 +1065,10 @@ class OllamaTargetAgent:
                     tests_passed = True
                     concluded = True
 
+            if deadline is not None and time.perf_counter() >= deadline:
+                failure_reason = "deadline_exceeded"
+                concluded = True
+
             turn_diagnostics.append(
                 TurnDiagnostic(
                     turn_index=turn,
@@ -1066,7 +1135,9 @@ class OllamaTargetAgent:
                 timeout=15.0,
             )
             task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
-            if grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
+            if failure_reason is not None:
+                success = False
+            elif grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
                 success = True
                 failure_reason = None
             else:

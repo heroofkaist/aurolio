@@ -40,7 +40,7 @@
     "think": false,
     "timeout_seconds": 120.0
   },
-  "configuration_provenance": "authenticated_runtime",
+  "configuration_provenance": "reconstructed_posthoc",
   "created_at": "2026-11-15T11:49:20.971839+00:00",
   "data_origin": "observed_local",
   "environment": {
@@ -58,7 +58,7 @@
     "python_version": "3.14.7"
   },
   "file_manifest": {
-    "methodology.md": "1a79c2121accf004006322bf57335796664ef39646312f4c4ffcb9de8ca1faf6",
+    "methodology.md": "30bce84ed16db1a1faf6354c40202c2bb352d20930b1f49de7d666b68d3d7289",
     "runs.jsonl": "601bfa1b5c342848a73d4ab93e396c82469d6fbd863333348945fcfb891b843f",
     "summary.json": "60de25708d0e8457528416eb6bda21fb38fda27d60b402e2014766cc589891b1"
   },
@@ -80,6 +80,7 @@
   "tokenpilot_dirty_working_tree": true,
   "tokenpilot_git_commit": "46a0a89a0d43bbe5c3a23e48b3191172eca9038b",
   "uncertainty_and_limitations": [
+    "Historical evidence configuration was reconstructed post-hoc from the CLI command line invocation (--allow-local-inference, --max-turns 6, --timeout 120); the original raw benchmark report did not contemporaneously record complete runtime settings or cryptographically pin the model digest at execution time.",
     "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
     "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
     "Timeout configuration specifies per-request HTTP socket timeout for model invocation, not cumulative task wall-clock timeout.",
