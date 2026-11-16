@@ -891,7 +891,10 @@ class BenchmarkRunner:
         task_violations: list[str] = []
         for t_spec in protocol.tasks:
             task_obj = task_map[t_spec.task_id]
-            task_violations.extend(protocol.validate_task_spec(task_obj))
+            t_repo = getattr(task_obj, "repo_source", None) or self.repo_source
+            task_violations.extend(
+                protocol.validate_task_spec(task_obj, repo_sources={task_obj.repo_name: t_repo})
+            )
 
         if task_violations:
             raise ValueError(
@@ -1287,6 +1290,8 @@ class BenchmarkRunner:
             "holdout": [t.task_id for t in protocol.tasks if t.split == "holdout"],
             "holdout_sealed": is_sealed,
             "holdout_unsealed_reason": unsealed_reason,
+            "model_digest_status": "unpinned" if protocol.model_digest is None else "pinned",
+            "model_digest": protocol.model_digest,
             "preregistration_commitment_sha256": protocol.protocol_hash,
             "preregistration_type": "internal_canonical_protocol_hash",
             "protocol_id": protocol.protocol_id,

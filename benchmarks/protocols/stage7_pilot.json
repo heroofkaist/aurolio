@@ -59,7 +59,7 @@
   ],
   "model_digest": null,
   "ollama_endpoint": "http://127.0.0.1:11434",
-  "protocol_hash": "e08c6c0b44943815d0e5930ea2b0eb84468f9aa9752af22042660da2db9685b6",
+  "protocol_hash": "70c73cc5d2c63918fa3ef3ac450cd0a8ef1bdc26197536469a8ecea3ef027a52",
   "protocol_id": "protocol-stage7-pilot-rsa-int2bytes-fill-size-rep1",
   "protocol_version": "tokenpilot-protocol-v1",
   "repetitions": 1,
@@ -96,7 +96,8 @@
       ],
       "trusted_test_relpath": "tests/test_transform.py",
       "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
-      "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178"
+      "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
     }
   ]
 }

@@ -45,6 +45,7 @@ class FrozenTaskSpec:
     trusted_test_sha256: str
     allowed_source_prefixes: tuple[str, ...]
     description_sha256: str = ""
+    source_tree_sha256: str = ""
     task_type: str = "navigation_sensitive"
     split: str = "holdout"
 
@@ -64,6 +65,8 @@ class FrozenTaskSpec:
         }
         if self.description_sha256:
             d["description_sha256"] = self.description_sha256
+        if self.source_tree_sha256:
+            d["source_tree_sha256"] = self.source_tree_sha256
         return d
 
     @classmethod
@@ -79,6 +82,7 @@ class FrozenTaskSpec:
             trusted_test_sha256=str(data["trusted_test_sha256"]),
             allowed_source_prefixes=tuple(str(x) for x in data["allowed_source_prefixes"]),
             description_sha256=str(data.get("description_sha256", "")),
+            source_tree_sha256=str(data.get("source_tree_sha256", "")),
             task_type=str(data.get("task_type", "navigation_sensitive")),
             split=str(data.get("split", "holdout")),
         )
@@ -128,10 +132,34 @@ def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
     return test_rel, test_hash
 
 
+def compute_source_tree_sha256(
+    repo_source: Path,
+    allowed_prefixes: Sequence[str] = ("rsa", "tinydb"),
+) -> str:
+    """Compute deterministic canonical SHA-256 hash covering all source files under allowed prefixes."""
+    entries: list[tuple[str, str]] = []
+    if not repo_source.is_dir():
+        return ""
+    for path in sorted(repo_source.rglob("*")):
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and "__pycache__" not in path.parts
+            and not path.name.endswith(".pyc")
+        ):
+            rel = path.relative_to(repo_source).as_posix()
+            if any(rel == pfx.rstrip("/") or rel.startswith(pfx.rstrip("/") + "/") for pfx in allowed_prefixes):
+                f_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+                entries.append((rel, f_hash))
+    encoded = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def freeze_task(task: CodingTask) -> FrozenTaskSpec:
-    """Freeze a CodingTask into an immutable FrozenTaskSpec with ground-truth test hash."""
+    """Freeze a CodingTask into an immutable FrozenTaskSpec with ground-truth test and source hashes."""
     test_rel, test_hash = compute_task_test_sha256(task)
     desc_hash = hashlib.sha256(task.description.encode("utf-8")).hexdigest()
+    source_tree_hash = compute_source_tree_sha256(task.repo_source, task.allowed_source_prefixes)
     return FrozenTaskSpec(
         task_id=task.task_id,
         repo_name=task.repo_name,
@@ -143,6 +171,7 @@ def freeze_task(task: CodingTask) -> FrozenTaskSpec:
         trusted_test_sha256=test_hash,
         allowed_source_prefixes=task.allowed_source_prefixes,
         description_sha256=desc_hash,
+        source_tree_sha256=source_tree_hash,
         task_type=task.task_type,
         split=task.split,
     )
@@ -387,6 +416,21 @@ class ExperimentProtocol:
         target_path = repo_dir / matching_spec.target_file
         if not target_path.is_file():
             violations.append(f"Task '{task.task_id}' target source file missing at {target_path}")
+
+        # Verify cryptographic source tree integrity
+        if not repo_dir.is_dir():
+            violations.append(f"Task '{task.task_id}' repository source directory missing at {repo_dir}")
+        elif matching_spec.source_tree_sha256:
+            cur_source_tree_hash = compute_source_tree_sha256(repo_dir, matching_spec.allowed_source_prefixes)
+            if cur_source_tree_hash != matching_spec.source_tree_sha256:
+                violations.append(
+                    f"Task '{task.task_id}' source tree hash mismatch: "
+                    f"expected {matching_spec.source_tree_sha256!r}, computed {cur_source_tree_hash!r} at {repo_dir}"
+                )
+        else:
+            violations.append(
+                f"Task '{task.task_id}' baseline source tree is unverified: source_tree_sha256 is not pinned"
+            )
 
         return violations
 

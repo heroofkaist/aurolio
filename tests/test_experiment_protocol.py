@@ -673,6 +673,22 @@ class CliAuthorizationAndOptInTests(unittest.TestCase):
                 main(["benchmark", "--task", "rsa-int2bytes-fill-size"])
             self.assertIn("allow-local-inference", str(ctx.exception))
 
+    def test_cli_preset_rejects_conflicting_cli_parameters_without_network_calls(self) -> None:
+        """Invoking --protocol-preset stage7-pilot with conflicting CLI overrides fails closed without network calls."""
+        conflicting_invocations = [
+            ["benchmark", "--protocol-preset", "stage7-pilot", "--repetitions", "2", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-pilot", "--max-turns", "4", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-pilot", "--timeout", "60", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-pilot", "--task", "tinydb-storage-readonly-write", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-pilot", "--condition", "baseline", "--allow-local-inference"],
+        ]
+
+        for args in conflicting_invocations:
+            with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+                with self.assertRaises(ValueError) as ctx:
+                    main(args)
+                self.assertIn("Conflicting options for --protocol-preset stage7-pilot", str(ctx.exception))
+
 
 class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_intra_attempt_token_budget_crossing_halts_immediately(self) -> None:
@@ -845,6 +861,55 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 runner.run_protocol(proto)
             self.assertIn("Task specification integrity check failed", str(ctx.exception))
+        dummy_client.close()
+
+    def test_source_code_modification_fails_preflight(self) -> None:
+        """Modifying source code under allowed_source_prefixes without modifying tests fails preflight verification."""
+        proto = create_stage7_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        dummy_client = httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, request=r, json={"model": "qwen3:4b", "message": {"content": "ok"}})))
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_copy = Path(td) / "python_rsa"
+            shutil.copytree(TASK_INT2BYTES.repo_source, repo_copy)
+
+            # Modify a source file under allowed_source_prefixes ('rsa/') without altering tests
+            target_source_file = repo_copy / "rsa" / "transform.py"
+            original_content = target_source_file.read_text(encoding="utf-8")
+            target_source_file.write_text(original_content + "\n# Modified source code line\n", encoding="utf-8")
+
+            # Tests are completely untouched:
+            test_file = repo_copy / "tests" / "test_transform.py"
+            self.assertTrue(test_file.is_file())
+
+            modified_task = CodingTask(
+                task_id=TASK_INT2BYTES.task_id,
+                title=TASK_INT2BYTES.title,
+                description=TASK_INT2BYTES.description,
+                target_file=TASK_INT2BYTES.target_file,
+                test_command=TASK_INT2BYTES.test_command,
+                failing_test_name=TASK_INT2BYTES.failing_test_name,
+                repo_name=TASK_INT2BYTES.repo_name,
+                repo_commit=TASK_INT2BYTES.repo_commit,
+                allowed_source_prefixes=TASK_INT2BYTES.allowed_source_prefixes,
+                repo_source=repo_copy,
+            )
+
+            # 1. Direct task spec validation reports source tree hash mismatch
+            violations = proto.validate_task_spec(modified_task)
+            self.assertTrue(
+                any("source tree hash mismatch" in v for v in violations),
+                f"Expected source tree hash mismatch, got {violations}",
+            )
+
+            # 2. BenchmarkRunner.run_protocol fails closed during preflight
+            runner = BenchmarkRunner(config, http_client=dummy_client, repo_source=repo_copy)
+            with patch("tokenpilot.benchmark.runner.get_task_by_id", return_value=modified_task):
+                with self.assertRaises(ValueError) as ctx:
+                    runner.run_protocol(proto)
+                self.assertIn("Task specification integrity check failed", str(ctx.exception))
+                self.assertIn("source tree hash mismatch", str(ctx.exception))
+
         dummy_client.close()
 
     def test_single_task_pilot_classified_smoke_only_and_refuses_generalizable_savings(self) -> None:

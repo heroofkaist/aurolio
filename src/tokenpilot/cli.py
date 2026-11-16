@@ -292,22 +292,48 @@ def main(argv: list[str] | None = None) -> None:
         protocol: ExperimentProtocol | None = None
         if getattr(args, "protocol_preset", None) == "stage7-pilot":
             pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / "stage7_pilot.json"
-            if (
-                pilot_json.is_file()
-                and args.task in ("all", "rsa-int2bytes-fill-size")
-                and args.repetitions == 1
-                and args.max_turns in (6, 8)
-                and args.timeout in (120.0, 180.0)
-            ):
-                protocol = ExperimentProtocol.load(pilot_json)
-            else:
-                target_task = get_task_by_id(args.task) if args.task != "all" else None
-                protocol = create_stage7_pilot_protocol(
-                    task=target_task,
-                    repetitions=args.repetitions,
-                    max_turns=args.max_turns if args.max_turns != 8 else 6,
-                    timeout_seconds=args.timeout if args.timeout != 180.0 else 120.0,
+            if not pilot_json.is_file():
+                raise FileNotFoundError(f"Checked-in protocol preset file missing at: {pilot_json}")
+
+            raw_args = list(sys.argv[1:] if argv is None else argv)
+            conflicts: list[str] = []
+
+            def _get_flag(flag: str) -> str | None:
+                for i, a in enumerate(raw_args):
+                    if a == flag and i + 1 < len(raw_args):
+                        return raw_args[i + 1]
+                    if a.startswith(f"{flag}="):
+                        return a.split("=", 1)[1]
+                return None
+
+            user_task = _get_flag("--task")
+            if user_task is not None and user_task not in ("all", "rsa-int2bytes-fill-size"):
+                conflicts.append(f"--task '{user_task}' (preset pins 'rsa-int2bytes-fill-size')")
+
+            user_rep = _get_flag("--repetitions")
+            if user_rep is not None and user_rep != "1":
+                conflicts.append(f"--repetitions {user_rep} (preset pins 1)")
+
+            user_turns = _get_flag("--max-turns")
+            if user_turns is not None and user_turns != "6":
+                conflicts.append(f"--max-turns {user_turns} (preset pins 6)")
+
+            user_timeout = _get_flag("--timeout")
+            if user_timeout is not None and user_timeout not in ("120", "120.0"):
+                conflicts.append(f"--timeout {user_timeout} (preset pins 120.0)")
+
+            user_cond = _get_flag("--condition")
+            if user_cond is not None and user_cond != "all":
+                conflicts.append(f"--condition '{user_cond}' (preset evaluates ('baseline', 'static'))")
+
+            if conflicts:
+                raise ValueError(
+                    f"Conflicting options for --protocol-preset stage7-pilot: {'; '.join(conflicts)}. "
+                    "The named preset loads only the exact checked-in protocol. To execute a modified or newly "
+                    "generated protocol, use 'tokenpilot protocol export' followed by '--protocol <path>'."
                 )
+
+            protocol = ExperimentProtocol.load(pilot_json)
         elif getattr(args, "protocol", None) is not None:
             protocol = ExperimentProtocol.load(args.protocol.resolve())
 
