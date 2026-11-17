@@ -1,6 +1,7 @@
 """Real local coding-agent adapter using Ollama multi-turn tool calling."""
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
@@ -130,7 +131,7 @@ CODING_TOOL_SCHEMAS = (
     },
 )
 
-CODING_AGENT_SYSTEM_PROMPT = (
+CODING_AGENT_SYSTEM_PROMPT_V1 = (
     "You are an automated Python software repair agent fixing bugs in a repository.\n"
     "You must interact with the codebase exclusively through tool calls.\n\n"
     "Workflow:\n"
@@ -144,6 +145,22 @@ CODING_AGENT_SYSTEM_PROMPT = (
     "- In Python, bool is a subclass of int. To reject bool instances in type validation, check: 'and not isinstance(var, bool)'.\n"
     "- Keep internal reasoning concise (under 50 words). Immediately output the tool call."
 )
+
+RELIABLE_CODING_AGENT_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file (or CATALOG.md if available).\n"
+    "2. Apply fix with apply_patch using exact unique target and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- In every turn, output ONLY the tool call. Do NOT output explanations, conversational prose, or lengthy thoughts.\n"
+    "- In Python, bool is a subclass of int. To reject bool instances, use: 'and not isinstance(var, bool)'.\n"
+    "- In apply_patch, target must be exact verbatim text from the file.\n"
+    "- Immediately invoke run_tests after apply_patch."
+)
+
+CODING_AGENT_SYSTEM_PROMPT = RELIABLE_CODING_AGENT_SYSTEM_PROMPT
 
 BASELINE_USER_PROMPT_TEMPLATE = (
     "Bug Report for Task {task_id}:\n"
@@ -171,6 +188,10 @@ class OllamaAgentConfig:
     timeout_seconds: float = 180.0
     allow_local_inference: bool = False
     think: bool = False
+    max_truncation_recoveries: int = 1
+    max_no_tool_recoveries: int = 1
+    max_invalid_arg_recoveries: int = 2
+    system_prompt: str | None = None
 
     def __post_init__(self) -> None:
         if not self.model or not self.model.strip():
@@ -189,6 +210,12 @@ class OllamaAgentConfig:
             raise ValueError("max_turns must be a positive integer")
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if type(self.max_truncation_recoveries) is not int or self.max_truncation_recoveries < 0:
+            raise ValueError("max_truncation_recoveries must be a non-negative integer")
+        if type(self.max_no_tool_recoveries) is not int or self.max_no_tool_recoveries < 0:
+            raise ValueError("max_no_tool_recoveries must be a non-negative integer")
+        if type(self.max_invalid_arg_recoveries) is not int or self.max_invalid_arg_recoveries < 0:
+            raise ValueError("max_invalid_arg_recoveries must be a non-negative integer")
 
 
 def compute_workspace_manifest(root: Path) -> dict[str, str]:
@@ -525,6 +552,8 @@ class TurnDiagnostic:
     response_duration_ms: float
     has_thinking: bool
     stop_reason: str | None = None
+    is_recovery: bool = False
+    recovery_for: str | None = None
 
 
 @dataclass(frozen=True)
@@ -557,6 +586,92 @@ class CodingAgentRun:
     attempt_id: str | None = None
     split: str = "holdout"
     effective_treatment: str | None = None
+    recovery_attempts: int = 0
+
+
+def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[dict[str, Any]]:
+    """Extract Python function call syntax for allowlisted tools."""
+    tool_params = {
+        "apply_patch": ("path", "target", "replacement"),
+        "read_file": ("path", "start_line", "end_line"),
+        "search_code": ("query", "path"),
+        "list_files": ("directory",),
+        "run_tests": (),
+    }
+    calls: list[dict[str, Any]] = []
+    tool_pattern = re.compile(r"\b(apply_patch|read_file|search_code|list_files|run_tests)\s*\(")
+    for m in tool_pattern.finditer(text):
+        start_idx = m.start()
+        open_paren_idx = m.end() - 1
+        depth = 0
+        in_quote: str | None = None
+        escape = False
+        end_idx: int | None = None
+        i = open_paren_idx
+        text_len = len(text)
+        while i < text_len:
+            ch = text[i]
+            if escape:
+                escape = False
+                i += 1
+                continue
+            if ch == "\\" and in_quote:
+                escape = True
+                i += 1
+                continue
+            if in_quote:
+                if in_quote in ('"""', "'''"):
+                    if text[i : i + 3] == in_quote:
+                        in_quote = None
+                        i += 3
+                        continue
+                elif ch == in_quote:
+                    in_quote = None
+                    i += 1
+                    continue
+                i += 1
+                continue
+            else:
+                if text[i : i + 3] in ('"""', "'''"):
+                    in_quote = text[i : i + 3]
+                    i += 3
+                    continue
+                elif ch in ('"', "'"):
+                    in_quote = ch
+                    i += 1
+                    continue
+                elif ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = i + 1
+                        break
+            i += 1
+
+        if end_idx is None:
+            continue
+        call_expr = text[start_idx:end_idx]
+        try:
+            parsed = ast.parse(call_expr, mode="eval")
+            if isinstance(parsed.body, ast.Call) and isinstance(parsed.body.func, ast.Name):
+                name = parsed.body.func.id
+                if name in tool_params:
+                    param_names = tool_params[name]
+                    args: dict[str, Any] = {}
+                    for idx, arg_node in enumerate(parsed.body.args):
+                        if idx < len(param_names):
+                            args[param_names[idx]] = ast.literal_eval(arg_node)
+                    for kw in parsed.body.keywords:
+                        if kw.arg:
+                            args[kw.arg] = ast.literal_eval(kw.value)
+                    if name == "apply_patch" and "path" not in args and default_path:
+                        args["path"] = default_path
+                    calls.append({"function": {"name": name, "arguments": args}})
+        except (SyntaxError, ValueError, TypeError, AttributeError) as err:
+            logger.debug("Failed parsing pythonic call %s: %s", call_expr, err)
+            continue
+    return calls
 
 
 def _extract_tool_calls(
@@ -597,17 +712,55 @@ def _extract_tool_calls(
     if "</think>" in content:
         parseable = content.split("</think>", 1)[1].strip()
 
-    # 1. Look for <tool_call> tags
-    for match in re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", content, re.DOTALL):
+    # 1. Look for <tool_call> tags (both closed and unclosed/truncated)
+    for match in re.findall(r"<tool_call>\s*(.*?)(?:</tool_call>|$)", content, re.DOTALL):
+        clean_match = match.strip()
+        if not clean_match:
+            continue
         try:
-            data = json.loads(match)
+            data = json.loads(clean_match)
             if isinstance(data, dict) and "name" in data:
                 args = data.get("arguments", {})
                 if data["name"] == "apply_patch" and "path" not in args and default_path:
                     args["path"] = default_path
                 extracted.append({"function": {"name": data["name"], "arguments": args}})
         except (json.JSONDecodeError, TypeError):
-            continue
+            try:
+                start = clean_match.find("{")
+                if start >= 0:
+                    depth = 0
+                    in_q = False
+                    esc = False
+                    end = -1
+                    for idx, c in enumerate(clean_match[start:], start=start):
+                        if esc:
+                            esc = False
+                            continue
+                        if c == "\\" and in_q:
+                            esc = True
+                            continue
+                        if c == '"':
+                            in_q = not in_q
+                            continue
+                        if in_q:
+                            continue
+                        if c == "{":
+                            depth += 1
+                        elif c == "}":
+                            depth -= 1
+                            if depth == 0:
+                                end = idx + 1
+                                break
+                    if end > 0:
+                        data = json.loads(clean_match[start:end])
+                        if isinstance(data, dict) and "name" in data:
+                            args = data.get("arguments", {})
+                            if data["name"] == "apply_patch" and "path" not in args and default_path:
+                                args["path"] = default_path
+                            extracted.append({"function": {"name": data["name"], "arguments": args}})
+            except (json.JSONDecodeError, ValueError, TypeError) as err:
+                logger.debug("Failed extracting unclosed tool call JSON: %s", err)
+                continue
 
     if extracted:
         return extracted
@@ -677,6 +830,18 @@ def _extract_tool_calls(
         except (json.JSONDecodeError, TypeError):
             continue
 
+    if extracted:
+        return extracted
+
+    # 6. Look for pythonic function calls
+    py_calls = _extract_pythonic_calls(parseable, default_path=default_path)
+    if py_calls:
+        return py_calls
+    if parseable != content:
+        py_calls = _extract_pythonic_calls(content, default_path=default_path)
+        if py_calls:
+            return py_calls
+
     return extracted
 
 
@@ -734,6 +899,9 @@ class OllamaTargetAgent:
         max_compute_cost_usd: Decimal | None = None,
         compute_rate: Decimal | None = None,
         max_turns_budget: int | None = None,
+        system_prompt: str | None = None,
+        user_prompt_template: str | None = None,
+        active_static_user_prompt_template: str | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -749,21 +917,24 @@ class OllamaTargetAgent:
             trusted_test_source=trusted_test_source,
         )
 
+        active_sys_prompt = system_prompt or self.config.system_prompt or CODING_AGENT_SYSTEM_PROMPT
         if condition in ("active_static", "active_static_catalog"):
-            user_prompt = ACTIVE_STATIC_USER_PROMPT_TEMPLATE.format(
+            tmpl = active_static_user_prompt_template or ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
                 task_id=task_id,
                 issue_description=issue_description,
                 test_command=" ".join(test_command),
             )
         else:
-            user_prompt = BASELINE_USER_PROMPT_TEMPLATE.format(
+            tmpl = user_prompt_template or BASELINE_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
                 task_id=task_id,
                 issue_description=issue_description,
                 test_command=" ".join(test_command),
             )
 
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": CODING_AGENT_SYSTEM_PROMPT},
+            {"role": "system", "content": active_sys_prompt},
             {"role": "user", "content": user_prompt},
         ]
 
@@ -776,7 +947,10 @@ class OllamaTargetAgent:
         turn = 0
         concluded = False
         tests_passed = False
-        consecutive_no_tools = 0
+        total_recovery_attempts = 0
+        truncation_recovery_count = 0
+        no_tool_recovery_count = 0
+        consecutive_invalid_tool_calls = 0
         failure_reason: str | None = None
         last_read_path: str | None = None
         telemetry_complete = True
@@ -984,28 +1158,63 @@ class OllamaTargetAgent:
                 break
 
             # Handle done_reason == "length" explicitly as truncated generation
-            if done_reason == "length":
-                failure_reason = "generation_truncated"
-                turn_diagnostics.append(
-                    TurnDiagnostic(
-                        turn_index=turn,
-                        done_reason=done_reason,
-                        has_tool_call=bool(tool_calls),
-                        tool_names=tool_names,
-                        prompt_tokens=prompt_eval,
-                        cached_tokens=cached_eval,
-                        uncached_tokens=uncached_eval,
-                        output_tokens=eval_count,
-                        response_duration_ms=round(call_dur_ms, 2),
-                        has_thinking=has_thinking,
-                        stop_reason="truncated_generation",
+            if not tool_calls and done_reason == "length":
+                if (
+                    truncation_recovery_count < self.config.max_truncation_recoveries
+                    and turn < effective_max_turns
+                ):
+                    truncation_recovery_count += 1
+                    total_recovery_attempts += 1
+                    recovery_prompt = (
+                        "Your previous response was truncated by the token limit without invoking a tool call. "
+                        "Do not generate explanations or thought blocks. "
+                        "Immediately output ONLY the required tool call (apply_patch or run_tests)."
                     )
-                )
-                break
+                    messages.append({"role": "user", "content": recovery_prompt})
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="recovering_from_truncation",
+                            is_recovery=True,
+                            recovery_for="generation_truncated",
+                        )
+                    )
+                    continue
+                else:
+                    failure_reason = "generation_truncated"
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=done_reason,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=prompt_eval,
+                            cached_tokens=cached_eval,
+                            uncached_tokens=uncached_eval,
+                            output_tokens=eval_count,
+                            response_duration_ms=round(call_dur_ms, 2),
+                            has_thinking=has_thinking,
+                            stop_reason="truncated_generation",
+                        )
+                    )
+                    break
 
             if not tool_calls:
-                if consecutive_no_tools == 0 and turn < self.config.max_turns:
-                    consecutive_no_tools += 1
+                if (
+                    no_tool_recovery_count < self.config.max_no_tool_recoveries
+                    and turn < effective_max_turns
+                ):
+                    no_tool_recovery_count += 1
+                    total_recovery_attempts += 1
                     messages.append(
                         {
                             "role": "user",
@@ -1027,7 +1236,9 @@ class OllamaTargetAgent:
                             output_tokens=eval_count,
                             response_duration_ms=round(call_dur_ms, 2),
                             has_thinking=has_thinking,
-                            stop_reason="prompted_for_tool",
+                            stop_reason="recovering_from_no_tool",
+                            is_recovery=True,
+                            recovery_for="no_tool_called",
                         )
                     )
                     continue
@@ -1050,8 +1261,6 @@ class OllamaTargetAgent:
                     )
                     break
 
-            consecutive_no_tools = 0
-
             for tc in tool_calls:
                 total_tool_calls += 1
                 func = tc.get("function", {})
@@ -1067,9 +1276,18 @@ class OllamaTargetAgent:
                     last_read_path = str(args["path"])
 
                 tool_result = executor.execute(name, args)
-                if tool_result.get("status") in ("error", "failed"):
+                if tool_result.get("status") == "error":
                     failed_tool_calls += 1
+                    consecutive_invalid_tool_calls += 1
+                    total_recovery_attempts += 1
+                    if consecutive_invalid_tool_calls >= self.config.max_invalid_arg_recoveries:
+                        failure_reason = "invalid_tool_arguments"
+                        concluded = True
+                elif tool_result.get("status") == "failed":
+                    failed_tool_calls += 1
+                    consecutive_invalid_tool_calls = 0
                 else:
+                    consecutive_invalid_tool_calls = 0
                     if name == "read_file" and isinstance(args, dict) and "path" in args:
                         raw_p = str(args["path"]).strip().lstrip("/")
                         if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
@@ -1219,4 +1437,5 @@ class OllamaTargetAgent:
             attempt_id=attempt_id or f"run-{condition}-{task_id}-{repetition}",
             split=split,
             effective_treatment=effective_treatment or condition,
+            recovery_attempts=total_recovery_attempts,
         )

@@ -1325,6 +1325,21 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
                     main(args)
                 self.assertIn("Conflicting options for --protocol-preset stage7-active-static-pilot", str(ctx.exception))
 
+    def test_cli_preset_stage7_reliable_pilot_conflicts_fail_closed(self) -> None:
+        """Conflicting CLI options with --protocol-preset stage7-reliable-pilot fail closed without network calls."""
+        conflicts = [
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--repetitions", "2", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--condition", "baseline", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--max-turns", "4", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--timeout", "60", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--task", "tinydb-storage-readonly-write", "--allow-local-inference"],
+        ]
+        for args in conflicts:
+            with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+                with self.assertRaises(ValueError) as ctx:
+                    main(args)
+                self.assertIn("Conflicting options for --protocol-preset stage7-reliable-pilot", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

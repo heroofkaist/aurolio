@@ -335,7 +335,7 @@ class OllamaTargetAgentTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(truncated_responder))
-        config = OllamaAgentConfig(max_turns=3, allow_local_inference=True)
+        config = OllamaAgentConfig(max_turns=3, max_truncation_recoveries=0, allow_local_inference=True)
         agent = OllamaTargetAgent(config, http_client=client)
 
         run_result = agent.run_task(

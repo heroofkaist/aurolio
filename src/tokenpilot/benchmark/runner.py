@@ -473,6 +473,9 @@ class BenchmarkRunner:
         max_tokens_budget: int | None = None,
         max_compute_cost_usd: Decimal | None = None,
         max_turns_budget: int | None = None,
+        system_prompt: str | None = None,
+        user_prompt_template: str | None = None,
+        active_static_user_prompt_template: str | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -537,6 +540,9 @@ class BenchmarkRunner:
                         max_compute_cost_usd=max_compute_cost_usd,
                         compute_rate=self.compute_rate,
                         max_turns_budget=max_turns_budget,
+                        system_prompt=system_prompt,
+                        user_prompt_template=user_prompt_template,
+                        active_static_user_prompt_template=active_static_user_prompt_template,
                     )
                     runs.append(run_result)
         return runs
@@ -1020,6 +1026,10 @@ class BenchmarkRunner:
             remaining_turns = (max_total_turns - cumulative_turns) if max_total_turns is not None else None
             remaining_compute = (max_compute_usd - cumulative_compute_usd) if max_compute_usd is not None else None
 
+            proto_sys_prompt = protocol.canonical_prompts.get("system_prompt")
+            proto_user_template = protocol.canonical_prompts.get("user_prompt_template")
+            proto_act_template = protocol.canonical_prompts.get("active_static_user_prompt_template")
+
             arm_runs = self.run_arm(
                 condition,
                 tasks=[task_obj],
@@ -1029,6 +1039,9 @@ class BenchmarkRunner:
                 max_tokens_budget=remaining_tokens,
                 max_compute_cost_usd=remaining_compute,
                 max_turns_budget=remaining_turns,
+                system_prompt=proto_sys_prompt,
+                user_prompt_template=proto_user_template,
+                active_static_user_prompt_template=proto_act_template,
             )
             for r in arm_runs:
                 cumulative_turns += r.turns
@@ -1312,6 +1325,7 @@ class BenchmarkRunner:
                 "navigation_artifact_access_count": r.navigation_artifact_access_count,
                 "navigation_artifact_paths": list(r.navigation_artifact_paths),
                 "output_tokens": r.output_tokens,
+                "recovery_attempts": getattr(r, "recovery_attempts", 0),
                 "repetition": r.repetition,
                 "split": r.split,
                 "success": r.success,

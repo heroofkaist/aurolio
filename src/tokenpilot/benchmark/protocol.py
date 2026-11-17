@@ -22,12 +22,15 @@ from ..ollama_agent import (
     ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
     BASELINE_USER_PROMPT_TEMPLATE,
     CODING_AGENT_SYSTEM_PROMPT,
+    CODING_AGENT_SYSTEM_PROMPT_V1,
+    RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     OllamaAgentConfig,
 )
 from .tasks import (
     BENCHMARK_REPO_COMMIT,
     BENCHMARK_REPO_NAME,
     RSA_REPO_SOURCE,
+    TASK_ASSERT_INT,
     TASK_INT2BYTES,
     TINYDB_REPO_SOURCE,
     CodingTask,
@@ -318,14 +321,19 @@ class ExperimentProtocol:
         violations: list[str] = []
         c_prompts = self.canonical_prompts or {}
 
-        # 1. System prompt check
+        # 1. System prompt check: accept either historical V1 or RELIABLE prompt
         sys_prompt = c_prompts.get("system_prompt", "")
-        if sys_prompt != CODING_AGENT_SYSTEM_PROMPT:
+        allowed_sys_prompts = (
+            CODING_AGENT_SYSTEM_PROMPT,
+            CODING_AGENT_SYSTEM_PROMPT_V1,
+            RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+        )
+        if sys_prompt not in allowed_sys_prompts:
             violations.append(
                 "canonical_prompts.system_prompt mismatch: protocol system prompt does not match active agent execution prompt"
             )
         sys_sha = c_prompts.get("system_prompt_sha256", "")
-        expected_sys_sha = hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
+        expected_sys_sha = hashlib.sha256(sys_prompt.encode("utf-8")).hexdigest()
         if sys_sha != expected_sys_sha:
             violations.append(
                 f"canonical_prompts.system_prompt_sha256 mismatch: expected {expected_sys_sha!r}, got {sys_sha!r}"
@@ -512,6 +520,7 @@ def build_experiment_protocol(
     think: bool = False,
     compute_rate: Decimal = Decimal("2.00"),
     created_at: str = "2026-11-15T00:00:00Z",
+    system_prompt: str | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
@@ -581,9 +590,10 @@ def build_experiment_protocol(
         "timeout_seconds": timeout_seconds,
     }
 
+    active_sys_prompt = system_prompt or CODING_AGENT_SYSTEM_PROMPT
     canonical_prompts = {
-        "system_prompt": CODING_AGENT_SYSTEM_PROMPT,
-        "system_prompt_sha256": hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "system_prompt": active_sys_prompt,
+        "system_prompt_sha256": hashlib.sha256(active_sys_prompt.encode("utf-8")).hexdigest(),
         "user_prompt_template": BASELINE_USER_PROMPT_TEMPLATE,
     }
     if any(c in ("active_static", "active_static_catalog") for c in cond_list):
@@ -650,6 +660,7 @@ def create_stage7_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-15T12:00:00Z",
+        system_prompt=CODING_AGENT_SYSTEM_PROMPT_V1,
     )
 
 
@@ -677,4 +688,33 @@ def create_stage7_active_static_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-16T12:00:00Z",
+        system_prompt=CODING_AGENT_SYSTEM_PROMPT_V1,
+    )
+
+
+def create_stage7_reliable_pilot_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.3 reliability pilot protocol.
+
+    Compares Baseline vs Active STATIC with reliable coding agent harness
+    (tool discipline, pythonic call parsing, bounded recovery) on training task.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-reliable-pilot-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-17T12:00:00Z",
+        system_prompt=RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     )
