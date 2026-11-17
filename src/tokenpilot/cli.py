@@ -169,9 +169,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot"],
+        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot)",
     )
     benchmark_parser.add_argument(
         "--export-evidence",
@@ -195,7 +195,11 @@ def main(argv: list[str] | None = None) -> None:
     proto_inspect.add_argument("path", type=Path, help="Path to protocol JSON file")
 
     proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
-    proto_export.add_argument("--preset", choices=["stage7-pilot"], default="stage7-pilot")
+    proto_export.add_argument(
+        "--preset",
+        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"],
+        default="stage7-pilot",
+    )
     proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
     proto_export.add_argument("--task", type=str, default="rsa-int2bytes-fill-size")
     proto_export.add_argument("--repetitions", type=int, default=1)
@@ -230,16 +234,35 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "protocol":
         if args.protocol_action == "export":
-            from .benchmark.protocol import create_stage7_pilot_protocol
+            from .benchmark.protocol import (
+                create_stage7_active_static_pilot_protocol,
+                create_stage7_pilot_protocol,
+                create_stage7_reliable_pilot_protocol,
+            )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task)
-            proto = create_stage7_pilot_protocol(
-                task=target_task,
-                repetitions=args.repetitions,
-                max_turns=args.max_turns,
-                timeout_seconds=args.timeout,
-            )
+            if args.preset == "stage7-reliable-pilot":
+                proto = create_stage7_reliable_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-active-static-pilot":
+                proto = create_stage7_active_static_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            else:
+                proto = create_stage7_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
             out_p = proto.save(args.output)
             print(
                 json.dumps(
@@ -293,8 +316,26 @@ def main(argv: list[str] | None = None) -> None:
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
         preset_name = getattr(args, "protocol_preset", None)
-        if preset_name in ("stage7-pilot", "stage7-active-static-pilot"):
-            preset_filename = "stage7_pilot.json" if preset_name == "stage7-pilot" else "stage7_active_static_pilot.json"
+        if preset_name in ("stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"):
+            if preset_name == "stage7-pilot":
+                preset_filename = "stage7_pilot.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                pinned_turns = "6"
+                pinned_timeouts = ("120", "120.0")
+                expected_conds = "('baseline', 'static')"
+            elif preset_name == "stage7-active-static-pilot":
+                preset_filename = "stage7_active_static_pilot.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                pinned_turns = "6"
+                pinned_timeouts = ("120", "120.0")
+                expected_conds = "('baseline', 'active_static')"
+            else:  # stage7-reliable-pilot
+                preset_filename = "stage7_reliable_pilot.json"
+                pinned_task = "rsa-assert-int-bool"
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'active_static')"
+
             pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / preset_filename
             if not pilot_json.is_file():
                 raise FileNotFoundError(f"Checked-in protocol preset file missing at: {pilot_json}")
@@ -311,24 +352,23 @@ def main(argv: list[str] | None = None) -> None:
                 return None
 
             user_task = _get_flag("--task")
-            if user_task is not None and user_task not in ("all", "rsa-int2bytes-fill-size"):
-                conflicts.append(f"--task '{user_task}' (preset pins 'rsa-int2bytes-fill-size')")
+            if user_task is not None and user_task not in ("all", pinned_task):
+                conflicts.append(f"--task '{user_task}' (preset pins '{pinned_task}')")
 
             user_rep = _get_flag("--repetitions")
             if user_rep is not None and user_rep != "1":
                 conflicts.append(f"--repetitions {user_rep} (preset pins 1)")
 
             user_turns = _get_flag("--max-turns")
-            if user_turns is not None and user_turns != "6":
-                conflicts.append(f"--max-turns {user_turns} (preset pins 6)")
+            if user_turns is not None and user_turns != pinned_turns:
+                conflicts.append(f"--max-turns {user_turns} (preset pins {pinned_turns})")
 
             user_timeout = _get_flag("--timeout")
-            if user_timeout is not None and user_timeout not in ("120", "120.0"):
-                conflicts.append(f"--timeout {user_timeout} (preset pins 120.0)")
+            if user_timeout is not None and user_timeout not in pinned_timeouts:
+                conflicts.append(f"--timeout {user_timeout} (preset pins {pinned_timeouts[0]})")
 
             user_cond = _get_flag("--condition")
             if user_cond is not None and user_cond != "all":
-                expected_conds = "('baseline', 'static')" if preset_name == "stage7-pilot" else "('baseline', 'active_static')"
                 conflicts.append(f"--condition '{user_cond}' (preset evaluates {expected_conds})")
 
             if conflicts:
