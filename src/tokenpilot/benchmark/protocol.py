@@ -18,7 +18,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from ..ollama_agent import CODING_AGENT_SYSTEM_PROMPT, OllamaAgentConfig
+from ..ollama_agent import (
+    ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+    BASELINE_USER_PROMPT_TEMPLATE,
+    CODING_AGENT_SYSTEM_PROMPT,
+    OllamaAgentConfig,
+)
 from .tasks import (
     BENCHMARK_REPO_COMMIT,
     BENCHMARK_REPO_NAME,
@@ -308,6 +313,44 @@ class ExperimentProtocol:
                 mismatches.append(f"configuration.{k}: expected {v!r}, got {cfg_map[k]!r}")
         return mismatches
 
+    def validate_prompt_integrity(self) -> list[str]:
+        """Verify that protocol canonical prompt templates match active agent execution prompts."""
+        violations: list[str] = []
+        c_prompts = self.canonical_prompts or {}
+
+        # 1. System prompt check
+        sys_prompt = c_prompts.get("system_prompt", "")
+        if sys_prompt != CODING_AGENT_SYSTEM_PROMPT:
+            violations.append(
+                "canonical_prompts.system_prompt mismatch: protocol system prompt does not match active agent execution prompt"
+            )
+        sys_sha = c_prompts.get("system_prompt_sha256", "")
+        expected_sys_sha = hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
+        if sys_sha != expected_sys_sha:
+            violations.append(
+                f"canonical_prompts.system_prompt_sha256 mismatch: expected {expected_sys_sha!r}, got {sys_sha!r}"
+            )
+
+        # 2. Baseline user prompt template check
+        user_template = c_prompts.get("user_prompt_template", "")
+        if user_template != BASELINE_USER_PROMPT_TEMPLATE:
+            violations.append(
+                "canonical_prompts.user_prompt_template mismatch: protocol template does not match active agent execution template"
+            )
+
+        # 3. Active static user prompt template check
+        if (
+            any(c in ("active_static", "active_static_catalog") for c in self.conditions)
+            or "active_static_user_prompt_template" in c_prompts
+        ):
+            act_template = c_prompts.get("active_static_user_prompt_template", "")
+            if act_template != ACTIVE_STATIC_USER_PROMPT_TEMPLATE:
+                violations.append(
+                    "canonical_prompts.active_static_user_prompt_template mismatch: protocol template does not match active agent execution template"
+                )
+
+        return violations
+
     def validate_test_integrity(self, repo_sources: Mapping[str, Path] | None = None) -> list[str]:
         """Verify ground-truth test files on disk match frozen cryptographic hashes."""
         violations: list[str] = []
@@ -484,7 +527,11 @@ def build_experiment_protocol(
             for t_spec in frozen_tasks:
                 execution_order.append((t_spec.task_id, cond, rep))
                 aid = f"run-{cond}-{t_spec.task_id}-{rep}"
-                eff_treat = "static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond)
+                eff_treat = (
+                    "active_static"
+                    if cond in ("active_static", "active_static_catalog")
+                    else ("static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond))
+                )
                 attempt_matrix.append(
                     FrozenAttemptSpec(
                         attempt_id=aid,
@@ -537,13 +584,10 @@ def build_experiment_protocol(
     canonical_prompts = {
         "system_prompt": CODING_AGENT_SYSTEM_PROMPT,
         "system_prompt_sha256": hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
-        "user_prompt_template": (
-            "Bug Report for Task {task_id}:\n"
-            "{issue_description}\n\n"
-            "Failing Test Command:\n{test_command}\n\n"
-            "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
-        ),
+        "user_prompt_template": BASELINE_USER_PROMPT_TEMPLATE,
     }
+    if any(c in ("active_static", "active_static_catalog") for c in cond_list):
+        canonical_prompts["active_static_user_prompt_template"] = ACTIVE_STATIC_USER_PROMPT_TEMPLATE
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -606,4 +650,31 @@ def create_stage7_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-15T12:00:00Z",
+    )
+
+
+def create_stage7_active_static_pilot_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 6,
+    timeout_seconds: float = 120.0,
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.2 active-static bounded pilot protocol.
+
+    Compares Baseline vs Active STATIC on one navigation-sensitive task
+    with strictly bounded turns, wall time, and zero paid API calls.
+    """
+    target_task = task or TASK_INT2BYTES
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-active-static-pilot-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-16T12:00:00Z",
     )

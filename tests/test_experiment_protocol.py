@@ -18,6 +18,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,10 +28,12 @@ from tokenpilot.benchmark.protocol import (
     ExperimentProtocol,
     FrozenTaskSpec,
     build_experiment_protocol,
+    create_stage7_active_static_pilot_protocol,
     create_stage7_pilot_protocol,
 )
-from tokenpilot.benchmark.runner import BenchmarkRunner
+from tokenpilot.benchmark.runner import BenchmarkRunner, prepare_benchmark_workspace
 from tokenpilot.benchmark.tasks import (
+    TASK_ASSERT_INT,
     TASK_INT2BYTES,
     TASK_TINYDB_STORAGE_READONLY_WRITE,
     CodingTask,
@@ -968,6 +971,359 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
         self.assertEqual(report.splits["preregistration_commitment_sha256"], proto.protocol_hash)
 
         client.close()
+
+    def test_active_static_prompt_and_catalog_access_on_training_task(self) -> None:
+        """On training task, active_static materializes CATALOG.md, injects prompt hint, and tracks catalog access."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            artifact_meta = prepare_benchmark_workspace(
+                TASK_ASSERT_INT.repo_source,
+                ws,
+                condition="active_static",
+            )
+            self.assertIsNotNone(artifact_meta)
+            self.assertEqual(artifact_meta["file_name"], "CATALOG.md")
+            self.assertEqual(artifact_meta["source"], "deterministic_active_static_baseline")
+            self.assertTrue((ws / "CATALOG.md").is_file())
+
+            captured_user_prompt = ""
+
+            def mock_responder(req: httpx2.Request) -> httpx2.Response:
+                nonlocal captured_user_prompt
+                body = json.loads(req.read().decode("utf-8"))
+                for msg in body.get("messages", []):
+                    if msg.get("role") == "user":
+                        captured_user_prompt = msg.get("content", "")
+                        break
+                # Turn 1: call read_file on CATALOG.md
+                msgs = body.get("messages", [])
+                last_role = msgs[-1].get("role") if msgs else ""
+                if last_role == "tool":
+                    return httpx2.Response(
+                        200,
+                        request=req,
+                        json={
+                            "model": "qwen3:4b",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "c2",
+                                        "function": {"name": "run_tests", "arguments": {}},
+                                    }
+                                ],
+                            },
+                            "prompt_eval_count": 20,
+                            "eval_count": 10,
+                        },
+                    )
+                return httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c1",
+                                    "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}},
+                                }
+                            ],
+                        },
+                        "prompt_eval_count": 50,
+                        "eval_count": 15,
+                    },
+                )
+
+            client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+            config = OllamaAgentConfig(max_turns=3, allow_local_inference=True)
+            agent = OllamaTargetAgent(config, http_client=client)
+
+            run = agent.run_task(
+                task_id=TASK_ASSERT_INT.task_id,
+                issue_description=TASK_ASSERT_INT.description,
+                test_command=TASK_ASSERT_INT.test_command,
+                workspace=ws,
+                condition="active_static",
+            )
+
+            # 1. User prompt must include active navigation catalog notice
+            self.assertIn("A repository navigation catalog is available at CATALOG.md", captured_user_prompt)
+            self.assertIn("Please inspect CATALOG.md with read_file", captured_user_prompt)
+
+            # 2. Agent catalog access is accurately recorded
+            self.assertTrue(run.accessed_navigation_artifact)
+            self.assertEqual(run.navigation_artifact_access_count, 1)
+            self.assertEqual(run.navigation_artifact_paths, ("CATALOG.md",))
+            client.close()
+
+    def test_failed_catalog_read_does_not_count_as_access(self) -> None:
+        """When read_file('CATALOG.md') returns an error, it does not count as navigation artifact access."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)  # No CATALOG.md in ws
+
+            def fail_responder(req: httpx2.Request) -> httpx2.Response:
+                msgs = json.loads(req.read().decode("utf-8")).get("messages", [])
+                last_role = msgs[-1].get("role") if msgs else ""
+                if last_role == "tool":
+                    return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "done"}, "prompt_eval_count": 10, "eval_count": 5})
+                return httpx2.Response(
+                    200,
+                    request=req,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [{"id": "c1", "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}}}],
+                        },
+                        "prompt_eval_count": 50,
+                        "eval_count": 10,
+                    },
+                )
+
+            client = httpx2.Client(transport=httpx2.MockTransport(fail_responder))
+            config = OllamaAgentConfig(max_turns=2, allow_local_inference=True)
+            agent = OllamaTargetAgent(config, http_client=client)
+
+            run = agent.run_task(
+                task_id=TASK_ASSERT_INT.task_id,
+                issue_description=TASK_ASSERT_INT.description,
+                test_command=TASK_ASSERT_INT.test_command,
+                workspace=ws,
+                condition="baseline",
+            )
+            self.assertFalse(run.accessed_navigation_artifact)
+            self.assertEqual(run.navigation_artifact_access_count, 0)
+            self.assertEqual(run.failed_tool_calls, 1)
+            client.close()
+
+    def test_active_static_protocol_determinism_and_preflight(self) -> None:
+        """Stage 7.2 active-static pilot protocol is immutable, deterministic, and passes preflight."""
+        proto = create_stage7_active_static_pilot_protocol()
+        self.assertEqual(proto.conditions, ("baseline", "active_static"))
+        self.assertEqual(proto.target_model, "qwen3:4b")
+        self.assertEqual(proto.repetitions, 1)
+        self.assertEqual(proto.budgets["total_attempts"], 2)
+        self.assertEqual(proto.budgets["max_total_turns"], 12)
+        self.assertEqual(proto.budgets["max_total_tokens"], 50000)
+        self.assertEqual(proto.budgets["max_total_wall_clock_seconds"], 240.0)
+
+        # Preflight test integrity must pass
+        violations = proto.validate_test_integrity()
+        self.assertEqual(violations, [])
+
+        # Protocol hash matches checked-in file
+        active_preset = Path("benchmarks/protocols/stage7_active_static_pilot.json")
+        self.assertTrue(active_preset.is_file())
+        loaded_proto = ExperimentProtocol.load(active_preset)
+        self.assertEqual(loaded_proto.protocol_hash, proto.protocol_hash)
+        self.assertEqual(loaded_proto.protocol_hash, "dc21585cdecad6b3ec66f11e22951ed1a9eaba092313391e0a34cf2cf61a6433")
+
+    def test_active_static_offline_evidence_verification_and_claim_enforcement(self) -> None:
+        """When active_static executes, reads CATALOG.md, and exports evidence, bundle passes audit."""
+        proto = create_stage7_active_static_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def responder(req: httpx2.Request) -> httpx2.Response:
+            body = json.loads(req.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_role = msgs[-1].get("role") if msgs else ""
+            if last_role == "tool":
+                return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "Tests pass."}, "prompt_eval_count": 20, "eval_count": 10})
+            return httpx2.Response(
+                200,
+                request=req,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "c1",
+                                "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 50,
+                    "prompt_eval_cached_count": 10,
+                    "eval_count": 15,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(responder))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        self.assertEqual(report.selected_decision, "active_static")
+        self.assertIn("ACTIVE_STATIC", report.selection_rationale)
+        self.assertEqual(report.benchmark_mode, "smoke_only")
+        self.assertFalse(report.splits["holdout_sealed"])
+        self.assertIn("exploratory_task_adaptation", report.splits["holdout_unsealed_reason"])
+        self.assertFalse(report.tokenpilot_delta_vs_baseline["savings_eligible"])
+        self.assertFalse(report.comparison_eligible)
+
+        with tempfile.TemporaryDirectory() as td:
+            b_dir = Path(td) / "active_static_bundle"
+            export_evidence_bundle(report, b_dir, config=config)
+            res = verify_evidence_bundle(b_dir)
+            self.assertTrue(res.valid, f"Verification failed with: {res.errors}")
+        client.close()
+
+    def test_active_static_refuses_savings_if_catalog_not_read_even_if_tests_pass(self) -> None:
+        """active_static arm is strictly ineligible for savings if it passes tests but never reads CATALOG.md."""
+        proto = create_stage7_active_static_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def responder_without_reading_catalog(req: httpx2.Request) -> httpx2.Response:
+            body = json.loads(req.read().decode("utf-8"))
+            msgs = body.get("messages", [])
+            last_role = msgs[-1].get("role") if msgs else ""
+            if last_role == "tool":
+                return httpx2.Response(
+                    200,
+                    request=req,
+                    json={"model": "qwen3:4b", "message": {"content": "Resolved."}, "prompt_eval_count": 20, "eval_count": 10},
+                )
+            # Directly execute run_tests without reading CATALOG.md
+            return httpx2.Response(
+                200,
+                request=req,
+                json={
+                    "model": "qwen3:4b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "t1",
+                                "function": {"name": "run_tests", "arguments": {}},
+                            }
+                        ],
+                    },
+                    "prompt_eval_count": 30,
+                    "prompt_eval_cached_count": 5,
+                    "eval_count": 10,
+                },
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(responder_without_reading_catalog))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        act_summary = report.conditions["active_static"]
+        self.assertEqual(act_summary.navigation_artifacts_accessed, 0)
+        self.assertEqual(act_summary.total_navigation_artifact_reads, 0)
+
+        delta = report.tokenpilot_delta_vs_baseline
+        self.assertFalse(delta["savings_eligible"])
+        self.assertFalse(delta["positive_net_savings"])
+        self.assertTrue(
+            any("Optimization artifact was not accessed by the agent" in r for r in delta["savings_ineligible_reasons"])
+        )
+
+        # Verifier also rejects if savings_eligible is tampered
+        with tempfile.TemporaryDirectory() as td:
+            b_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, b_dir, config=config)
+            s_file = b_dir / SUMMARY_FILENAME
+            s_data = json.loads(s_file.read_text(encoding="utf-8"))
+            s_data["tokenpilot_delta_vs_baseline"]["savings_eligible"] = True
+            s_file.write_text(json.dumps(s_data, indent=2), encoding="utf-8")
+            rehash_bundle(b_dir)
+            res = verify_evidence_bundle(b_dir)
+            self.assertFalse(res.valid)
+            self.assertTrue(
+                any("require_artifact_access_for_advantage failed" in e for e in res.errors)
+            )
+        client.close()
+
+    def test_prompt_integrity_preflight_fails_on_rehashed_mismatch(self) -> None:
+        """Preflight fails closed if user prompt template differs from canonical, even with valid protocol hash."""
+        proto = create_stage7_active_static_pilot_protocol()
+        # Mutate the active_static prompt template and rehash
+        proto_dict = proto.to_dict()
+        proto_dict["canonical_prompts"]["active_static_user_prompt_template"] = (
+            "TAMPERED PROMPT: Solve task {task_id} with cheat hints."
+        )
+        proto_dict["protocol_hash"] = ""
+        rehashed_proto = ExperimentProtocol.from_dict(proto_dict)
+        self.assertEqual(rehashed_proto.protocol_hash, rehashed_proto.compute_protocol_hash())
+
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        runner = BenchmarkRunner(config)
+        with self.assertRaises(ValueError) as ctx:
+            runner.run_protocol(rehashed_proto)
+        self.assertIn("Prompt specification integrity check failed", str(ctx.exception))
+        self.assertIn("active_static_user_prompt_template mismatch", str(ctx.exception))
+
+    def test_catalog_materialization_overhead_measured_and_deducted_in_economics(self) -> None:
+        """CATALOG.md materialization overhead is measured, included in accounting, and deducted from net savings."""
+        proto = create_stage7_active_static_pilot_protocol()
+        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+
+        def mock_responder(req: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                200,
+                request=req,
+                json={"model": "qwen3:4b", "message": {"content": "done"}, "prompt_eval_count": 25, "eval_count": 10},
+            )
+
+        client = httpx2.Client(transport=httpx2.MockTransport(mock_responder))
+        runner = BenchmarkRunner(config, http_client=client)
+        report = runner.run_protocol(proto)
+
+        # 1. Materialized artifacts contain materialization_elapsed_ms
+        self.assertIn("active_static:rsa-int2bytes-fill-size:1", report.materialized_artifacts)
+        meta = report.materialized_artifacts["active_static:rsa-int2bytes-fill-size:1"]
+        self.assertIn("materialization_elapsed_ms", meta)
+        mat_ms = meta["materialization_elapsed_ms"]
+        self.assertIsInstance(mat_ms, float)
+        self.assertGreater(mat_ms, 0.0)
+
+        # 2. Optimization overhead contains measured values
+        overhead = report.optimization_overhead
+        self.assertTrue(overhead["optimization_measured"])
+        self.assertEqual(overhead["overhead_elapsed_ms"], round(mat_ms, 2))
+        self.assertGreater(overhead["overhead_wall_clock_seconds"], 0.0)
+        self.assertEqual(overhead["strategy"], "deterministic_active_static_catalog")
+
+        # 3. Treatment economic accounting deducts overhead
+        delta = report.tokenpilot_delta_vs_baseline
+        overhead_compute_usd = Decimal(delta["overhead_compute_usd"])
+        self.assertEqual(overhead_compute_usd, Decimal(overhead["total_overhead_compute_usd"]))
+
+        base_compute = Decimal(delta["base_compute_usd"])
+        treatment_compute = Decimal(delta["treatment_compute_usd"])
+        net_compute = Decimal(delta["net_economic_savings_usd"])
+        # net_economic_savings_usd == (base - treatment) - overhead
+        expected_net = (base_compute - treatment_compute) - overhead_compute_usd
+        self.assertEqual(net_compute, expected_net)
+
+        # 4. Verify evidence export accepts bundle with measured materialization overhead
+        with tempfile.TemporaryDirectory() as td:
+            b_dir = Path(td) / "bundle"
+            export_evidence_bundle(report, b_dir, config=config)
+            res = verify_evidence_bundle(b_dir)
+            self.assertTrue(res.valid, f"Verification failed with: {res.errors}")
+        client.close()
+
+    def test_cli_preset_stage7_active_static_pilot_conflicts_fail_closed(self) -> None:
+        """Conflicting CLI options with --protocol-preset stage7-active-static-pilot fail closed without network calls."""
+        conflicts = [
+            ["benchmark", "--protocol-preset", "stage7-active-static-pilot", "--repetitions", "2", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-active-static-pilot", "--condition", "baseline", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-active-static-pilot", "--max-turns", "4", "--allow-local-inference"],
+        ]
+        for args in conflicts:
+            with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+                with self.assertRaises(ValueError) as ctx:
+                    main(args)
+                self.assertIn("Conflicting options for --protocol-preset stage7-active-static-pilot", str(ctx.exception))
 
 
 if __name__ == "__main__":

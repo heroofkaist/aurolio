@@ -145,6 +145,21 @@ CODING_AGENT_SYSTEM_PROMPT = (
     "- Keep internal reasoning concise (under 50 words). Immediately output the tool call."
 )
 
+BASELINE_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Failing Test Command:\n{test_command}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+)
+
+ACTIVE_STATIC_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Failing Test Command:\n{test_command}\n\n"
+    "A repository navigation catalog is available at CATALOG.md. "
+    "Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
+)
+
 
 @dataclass(frozen=True)
 class OllamaAgentConfig:
@@ -734,12 +749,18 @@ class OllamaTargetAgent:
             trusted_test_source=trusted_test_source,
         )
 
-        user_prompt = (
-            f"Bug Report for Task {task_id}:\n"
-            f"{issue_description}\n\n"
-            f"Failing Test Command:\n{' '.join(test_command)}\n\n"
-            "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
-        )
+        if condition in ("active_static", "active_static_catalog"):
+            user_prompt = ACTIVE_STATIC_USER_PROMPT_TEMPLATE.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
+        else:
+            user_prompt = BASELINE_USER_PROMPT_TEMPLATE.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": CODING_AGENT_SYSTEM_PROMPT},
@@ -1043,16 +1064,18 @@ class OllamaTargetAgent:
                         args = {}
 
                 if name == "read_file" and isinstance(args, dict) and "path" in args:
-                    raw_p = str(args["path"]).strip().lstrip("/")
                     last_read_path = str(args["path"])
-                    if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
-                        accessed_navigation_artifact = True
-                        navigation_artifact_access_count += 1
-                        navigation_artifact_paths.add(raw_p)
 
                 tool_result = executor.execute(name, args)
-                if tool_result.get("status") == "error" or tool_result.get("status") == "failed":
+                if tool_result.get("status") in ("error", "failed"):
                     failed_tool_calls += 1
+                else:
+                    if name == "read_file" and isinstance(args, dict) and "path" in args:
+                        raw_p = str(args["path"]).strip().lstrip("/")
+                        if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
+                            accessed_navigation_artifact = True
+                            navigation_artifact_access_count += 1
+                            navigation_artifact_paths.add(raw_p)
 
                 messages.append(
                     {
