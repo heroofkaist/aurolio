@@ -169,9 +169,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
-        choices=["stage7-pilot"],
+        choices=["stage7-pilot", "stage7-active-static-pilot"],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot)",
     )
     benchmark_parser.add_argument(
         "--export-evidence",
@@ -266,13 +266,15 @@ def main(argv: list[str] | None = None) -> None:
 
             proto = ExperimentProtocol.load(args.path)
             violations = proto.validate_test_integrity()
-            if violations:
-                print(f"Validation failed with {len(violations)} errors:")
-                for v in violations:
+            prompt_violations = proto.validate_prompt_integrity()
+            all_violations = violations + prompt_violations
+            if all_violations:
+                print(f"Validation failed with {len(all_violations)} errors:")
+                for v in all_violations:
                     print(f"  [ERROR] {v}")
                 raise SystemExit(1)
             print(
-                f"Protocol '{proto.protocol_id}' test integrity validated successfully (hash: {proto.protocol_hash})."
+                f"Protocol '{proto.protocol_id}' test and prompt integrity validated successfully (hash: {proto.protocol_hash})."
             )
             return
 
@@ -290,8 +292,10 @@ def main(argv: list[str] | None = None) -> None:
 
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
-        if getattr(args, "protocol_preset", None) == "stage7-pilot":
-            pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / "stage7_pilot.json"
+        preset_name = getattr(args, "protocol_preset", None)
+        if preset_name in ("stage7-pilot", "stage7-active-static-pilot"):
+            preset_filename = "stage7_pilot.json" if preset_name == "stage7-pilot" else "stage7_active_static_pilot.json"
+            pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / preset_filename
             if not pilot_json.is_file():
                 raise FileNotFoundError(f"Checked-in protocol preset file missing at: {pilot_json}")
 
@@ -324,11 +328,12 @@ def main(argv: list[str] | None = None) -> None:
 
             user_cond = _get_flag("--condition")
             if user_cond is not None and user_cond != "all":
-                conflicts.append(f"--condition '{user_cond}' (preset evaluates ('baseline', 'static'))")
+                expected_conds = "('baseline', 'static')" if preset_name == "stage7-pilot" else "('baseline', 'active_static')"
+                conflicts.append(f"--condition '{user_cond}' (preset evaluates {expected_conds})")
 
             if conflicts:
                 raise ValueError(
-                    f"Conflicting options for --protocol-preset stage7-pilot: {'; '.join(conflicts)}. "
+                    f"Conflicting options for --protocol-preset {preset_name}: {'; '.join(conflicts)}. "
                     "The named preset loads only the exact checked-in protocol. To execute a modified or newly "
                     "generated protocol, use 'tokenpilot protocol export' followed by '--protocol <path>'."
                 )
@@ -357,6 +362,7 @@ def main(argv: list[str] | None = None) -> None:
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
             test_violations = protocol.validate_test_integrity()
+            prompt_violations = protocol.validate_prompt_integrity()
 
             if args.dry_run:
                 print(
@@ -373,6 +379,8 @@ def main(argv: list[str] | None = None) -> None:
                                 "config_valid": len(cfg_mismatches) == 0,
                                 "test_violations": test_violations,
                                 "tests_valid": len(test_violations) == 0,
+                                "prompt_violations": prompt_violations,
+                                "prompts_valid": len(prompt_violations) == 0,
                             },
                             "protocol_hash": protocol.protocol_hash,
                             "protocol_id": protocol.protocol_id,

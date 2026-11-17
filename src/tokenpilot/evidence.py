@@ -1611,9 +1611,9 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "no_change", "adaptive_gate"):
+    elif decision not in ("candidate", "static", "active_static", "no_change", "adaptive_gate"):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'no_change', or 'adaptive_gate'")
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', 'no_change', or 'adaptive_gate'")
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
@@ -1637,6 +1637,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         else:
             recalc_ok = False
             errors.append(f"Selected decision is {decision!r} but treatment arm 'tokenpilot' is missing from holdout execution records")
+    elif decision == "active_static":
+        if "active_static" in cond_recomputed_stats:
+            treatment_cond = "active_static"
+            tp_stats = cond_recomputed_stats["active_static"]
+        else:
+            recalc_ok = False
+            errors.append("Selected decision is 'active_static' but treatment arm 'active_static' is missing from holdout execution records")
     elif decision == "static":
         if "static" in cond_recomputed_stats:
             treatment_cond = "static"
@@ -2144,7 +2151,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 if acc_crit.get("require_artifact_access_for_advantage", True):
                     # Check if static arm claimed savings
                     for cond_name, c_dict in summary.get("conditions", {}).items():
-                        if cond_name in ("static", "static_catalog"):
+                        if cond_name in ("static", "static_catalog", "active_static", "active_static_catalog"):
                             c_accessed = c_dict.get("navigation_artifacts_accessed", 0)
                             delta_base = summary.get("tokenpilot_delta_vs_baseline", {})
                             if (
@@ -2154,7 +2161,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                                 claims_ok = False
                                 errors.append(
                                     "Protocol acceptance criteria violation: require_artifact_access_for_advantage failed; "
-                                    "static condition claimed savings without accessing the navigation artifact"
+                                    f"{cond_name} condition claimed savings without accessing the navigation artifact"
                                 )
 
                 if acc_crit.get("forbid_cloud_billing_claims", True):
