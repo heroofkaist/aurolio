@@ -415,12 +415,11 @@ class AgentReliabilityTests(unittest.TestCase):
     def test_pythonic_tool_call_extraction(self) -> None:
         """Verify extraction of python function call syntax and unclosed <tool_call> tags."""
         # 1. Standard pythonic call with keyword args
-        text1 = 'Here is the patch:\napply_patch(path="main.py", target="x = 1\\n", replacement="x = 2\\n")\nrun_tests()'
+        text1 = 'apply_patch(path="main.py", target="x = 1\\n", replacement="x = 2\\n")'
         calls1 = _extract_pythonic_calls(text1)
-        self.assertEqual(len(calls1), 2)
+        self.assertEqual(len(calls1), 1)
         self.assertEqual(calls1[0]["function"]["name"], "apply_patch")
         self.assertEqual(calls1[0]["function"]["arguments"]["path"], "main.py")
-        self.assertEqual(calls1[1]["function"]["name"], "run_tests")
 
         # 2. Positional arguments
         text2 = 'read_file("CATALOG.md")'
@@ -436,9 +435,13 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(calls3[0]["function"]["name"], "apply_patch")
         self.assertEqual(calls3[0]["function"]["arguments"]["replacement"], "x = 2")
 
-        # 4. _extract_tool_calls fallback to pythonic
-        msg = {"role": "assistant", "content": "I will fix the bug now.\napply_patch(path='main.py', target='x = 1\\n', replacement='x = 2\\n')"}
-        extracted = _extract_tool_calls(msg)
+        # 4. _extract_tool_calls rejects unmarked pythonic in prose
+        msg_prose = {"role": "assistant", "content": "I will fix the bug now.\napply_patch(path='main.py', target='x = 1\\n', replacement='x = 2\\n')"}
+        self.assertEqual(_extract_tool_calls(msg_prose), [])
+
+        # 4b. Delimited ```tool_call with pythonic call succeeds
+        msg_delim = {"role": "assistant", "content": "```tool_call\napply_patch(path='main.py', target='x = 1\\n', replacement='x = 2\\n')\n```"}
+        extracted = _extract_tool_calls(msg_delim)
         self.assertEqual(len(extracted), 1)
         self.assertEqual(extracted[0]["function"]["name"], "apply_patch")
         self.assertEqual(extracted[0]["function"]["arguments"]["path"], "main.py")
@@ -469,6 +472,103 @@ class AgentReliabilityTests(unittest.TestCase):
             "content": 'Here is an example:\napply_patch(path="rsa/core.py", target="x", replacement="y")',
         }
         self.assertEqual(_extract_tool_calls(msg_ex_line), [])
+
+        # 2b. Regression test: Prose with possible fix header but no approved delimiter
+        msg_fix_prose = {
+            "role": "assistant",
+            "content": 'Here is a possible fix:\napply_patch(path="rsa/core.py", target="x", replacement="y")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_fix_prose), [])
+
+        # 2c. Regression test: Valid JSON patch object embedded in a normal sentence
+        msg_json_sentence = {
+            "role": "assistant",
+            "content": 'You can fix the bug by applying {"path": "rsa/core.py", "target": "x", "replacement": "y"} to the file.',
+        }
+        self.assertEqual(_extract_tool_calls(msg_json_sentence), [])
+
+        # 2d. Regression test: Bare inline JSON with label
+        msg_bare_json = {
+            "role": "assistant",
+            "content": 'Applying: {"path": "rsa/core.py", "target": "x", "replacement": "y"}',
+        }
+        self.assertEqual(_extract_tool_calls(msg_bare_json), [])
+
+        # 2e. Regression test: Multiple conflicting candidate blocks (<tool_call> tags)
+        msg_multi_tags = {
+            "role": "assistant",
+            "content": (
+                '<tool_call>\n{"name": "read_file", "arguments": {"path": "rsa/core.py"}}\n</tool_call>\n'
+                '<tool_call>\n{"name": "read_file", "arguments": {"path": "rsa/transform.py"}}\n</tool_call>'
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(msg_multi_tags), [])
+
+        # 2f. Regression test: Multiple conflicting candidate blocks (```tool_call fences)
+        msg_multi_fences = {
+            "role": "assistant",
+            "content": (
+                '```tool_call\n{"name": "run_tests", "arguments": {}}\n```\n'
+                '```tool_call\n{"name": "read_file", "arguments": {"path": "a.py"}}\n```'
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(msg_multi_fences), [])
+
+        # 2g. Regression test: Mixed multiple conflicting candidate blocks (<tool_call> and ```tool_call)
+        msg_mixed_blocks = {
+            "role": "assistant",
+            "content": (
+                '<tool_call>\n{"name": "run_tests", "arguments": {}}\n</tool_call>\n'
+                '```tool_call\n{"name": "read_file", "arguments": {"path": "a.py"}}\n```'
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(msg_mixed_blocks), [])
+
+        # 2h. Regression test: Candidate block with command snippet in surrounding prose
+        msg_snippet_outside = {
+            "role": "assistant",
+            "content": (
+                'I recommend running read_file("other.py") first:\n'
+                '<tool_call>\n{"name": "read_file", "arguments": {"path": "a.py"}}\n</tool_call>'
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(msg_snippet_outside), [])
+
+        # 2i. Regression test: Argument shape violations fail closed
+        # Missing required parameter:
+        msg_missing_param = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "apply_patch", "arguments": {"path": "a.py", "target": "x"}}\n</tool_call>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_missing_param), [])
+
+        # Forbidden extra parameter:
+        msg_extra_param = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "run_tests", "arguments": {"flag": "-v"}}\n</tool_call>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_extra_param), [])
+
+        # Wrong type (int for path):
+        msg_wrong_type = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "read_file", "arguments": {"path": 123}}\n</tool_call>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_wrong_type), [])
+
+        # Bool for int (start_line: True must be rejected because bool is subclass of int):
+        msg_bool_for_int = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "read_file", "arguments": {"path": "a.py", "start_line": True}}\n</tool_call>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_bool_for_int), [])
+
+        # Unallowlisted tool name:
+        msg_unknown_tool = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "execute_shell", "arguments": {"cmd": "ls"}}\n</tool_call>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_unknown_tool), [])
 
         # 3. Inside thinking block
         msg_think = {
@@ -559,7 +659,7 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["function"]["name"], "read_file")
 
-        # 3. Delimited fenced code block ```tool_call
+        # 3. Delimited fenced code block ```tool_call with JSON
         msg_fence = {
             "role": "assistant",
             "content": '```tool_call\n{"name": "run_tests", "arguments": {}}\n```',
@@ -568,32 +668,25 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["function"]["name"], "run_tests")
 
-        # 4. Delimited fenced code block ```json
-        msg_json = {
+        # 4. Delimited fenced code block ```tool_call with pythonic call
+        msg_fence_py = {
             "role": "assistant",
-            "content": '```json\n{"name": "apply_patch", "arguments": {"path": "a.py", "target": "x", "replacement": "y"}}\n```',
+            "content": '```tool_call\napply_patch(path="rsa/core.py", target="x = 1", replacement="x = 2")\n```',
         }
-        calls = _extract_tool_calls(msg_json)
+        calls = _extract_tool_calls(msg_fence_py)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["function"]["name"], "apply_patch")
+        self.assertEqual(calls[0]["function"]["arguments"]["path"], "rsa/core.py")
 
-        # 5. Standalone line pythonic call
-        msg_line = {
+        # 5. Delimited <tool_call> tag with bullet pythonic call
+        msg_tag_bullet = {
             "role": "assistant",
-            "content": 'apply_patch(path="rsa/core.py", target="x = 1", replacement="x = 2")',
+            "content": '<tool_call>\n- read_file(path="CATALOG.md")\n</tool_call>',
         }
-        calls = _extract_tool_calls(msg_line)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["function"]["name"], "apply_patch")
-
-        # 6. Standalone bullet pythonic call
-        msg_bullet = {
-            "role": "assistant",
-            "content": '- read_file(path="CATALOG.md")',
-        }
-        calls = _extract_tool_calls(msg_bullet)
+        calls = _extract_tool_calls(msg_tag_bullet)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]["function"]["name"], "read_file")
+        self.assertEqual(calls[0]["function"]["arguments"]["path"], "CATALOG.md")
 
     def test_reliable_agent_solves_training_task(self) -> None:
         """Offline harness plumbing test (MockTransport simulation, NOT empirical model coding success) verifying full Locate -> Read -> Patch -> Test -> Pass sequence on training task rsa-assert-int-bool."""

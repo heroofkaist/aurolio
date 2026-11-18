@@ -416,11 +416,11 @@ class OllamaTargetAgentTests(unittest.TestCase):
         self.assertEqual(res_xml[0]["function"]["name"], "read_file")
         self.assertEqual(res_xml[0]["function"]["arguments"]["path"], "a.py")
 
-        # 3. Markdown ```json code block containing apply_patch dict
+        # 3. Markdown ```tool_call code block containing apply_patch dict
         md_msg = {
             "role": "assistant",
             "content": (
-                "Here is the patch:\n```json\n"
+                "Here is the patch:\n```tool_call\n"
                 "{\n  \"path\": \"rsa/core.py\",\n  \"target\": \"old\",\n  \"replacement\": \"new\"\n}\n```"
             ),
         }
@@ -429,14 +429,22 @@ class OllamaTargetAgentTests(unittest.TestCase):
         self.assertEqual(res_md[0]["function"]["name"], "apply_patch")
         self.assertEqual(res_md[0]["function"]["arguments"]["path"], "rsa/core.py")
 
-        # 4. Inline JSON with path and target
+        # 3b. Generic markdown ```json code block without tool_call identifier fails closed
+        generic_json_msg = {
+            "role": "assistant",
+            "content": (
+                "Here is the patch:\n```json\n"
+                "{\n  \"path\": \"rsa/core.py\",\n  \"target\": \"old\",\n  \"replacement\": \"new\"\n}\n```"
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(generic_json_msg), [])
+
+        # 4. Inline JSON in prose fails closed (strict fail-closed boundary)
         inline_msg = {
             "role": "assistant",
             "content": "Applying: {\"path\": \"rsa/core.py\", \"target\": \"old\", \"replacement\": \"new\"}",
         }
-        res_inline = _extract_tool_calls(inline_msg)
-        self.assertEqual(len(res_inline), 1)
-        self.assertEqual(res_inline[0]["function"]["name"], "apply_patch")
+        self.assertEqual(_extract_tool_calls(inline_msg), [])
 
         # 5. Empty or plain text with no tool call
         plain_msg = {"role": "assistant", "content": "I am finished analyzing the code."}
