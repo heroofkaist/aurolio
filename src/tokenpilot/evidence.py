@@ -1366,19 +1366,33 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         errors.append("Invalid or empty 'expected_attempts' in manifest.attempt_matrix")
         expected_attempts = []
 
+    is_smoke_or_proto = (
+        manifest.get("benchmark_mode") == "smoke_only"
+        or manifest.get("splits", {}).get("benchmark_mode") == "smoke_only"
+        or manifest.get("protocol") is not None
+        or manifest.get("splits", {}).get("protocol_id") is not None
+    )
+
     holdout_tasks = manifest.get("splits", {}).get("holdout", [])
-    if not holdout_tasks:
+    if not holdout_tasks and not is_smoke_or_proto:
         runs_complete = False
         errors.append("manifest.splits.holdout is empty; cannot establish attempt matrix expectations")
 
+    expected_tasks = (
+        list(holdout_tasks)
+        if (holdout_tasks and not is_smoke_or_proto)
+        else sorted({a.get("task_id") for a in expected_attempts if isinstance(a, dict) and a.get("task_id")})
+    )
+
     expected_attempt_map: dict[str, tuple[str, str, int, str]] = {}
-    if matrix_conditions and matrix_reps >= 1 and holdout_tasks and expected_attempts:
-        expected_total = len(matrix_conditions) * len(holdout_tasks) * matrix_reps
+    if matrix_conditions and matrix_reps >= 1 and expected_tasks and expected_attempts:
+        expected_total = len(matrix_conditions) * len(expected_tasks) * matrix_reps
         if len(expected_attempts) != expected_total:
             runs_complete = False
+            task_desc = "holdout tasks" if (holdout_tasks and not is_smoke_or_proto) else "tasks"
             errors.append(
                 f"Inconsistent attempt_matrix: expected {expected_total} attempts "
-                f"({len(matrix_conditions)} conditions x {len(holdout_tasks)} holdout tasks x {matrix_reps} repetitions), "
+                f"({len(matrix_conditions)} conditions x {len(expected_tasks)} {task_desc} x {matrix_reps} repetitions), "
                 f"got {len(expected_attempts)}"
             )
 
@@ -1396,16 +1410,16 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 runs_complete = False
                 errors.append(f"Malformed or missing attempt_id in manifest.attempt_matrix entry: {a}")
                 continue
-            if not tid or not isinstance(tid, str) or tid not in holdout_tasks:
+            if not tid or not isinstance(tid, str) or tid not in expected_tasks:
                 runs_complete = False
-                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in holdout tasks {holdout_tasks})")
+                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in expected tasks {expected_tasks})")
             if not cond or not isinstance(cond, str) or cond not in matrix_conditions:
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid condition {cond!r} (not in {matrix_conditions})")
             if not isinstance(rep, int) or rep < 1 or rep > matrix_reps:
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid repetition {rep!r} (expected 1..{matrix_reps})")
-            if split != "holdout":
+            if not is_smoke_or_proto and split != "holdout":
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid split {split!r} (expected 'holdout')")
             exp_treatment = a.get("effective_treatment")

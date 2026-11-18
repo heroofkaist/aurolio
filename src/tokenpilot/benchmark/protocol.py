@@ -24,6 +24,7 @@ from ..ollama_agent import (
     CODING_AGENT_SYSTEM_PROMPT,
     CODING_AGENT_SYSTEM_PROMPT_V1,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
     OllamaAgentConfig,
 )
 from .tasks import (
@@ -332,6 +333,7 @@ class ExperimentProtocol:
             CODING_AGENT_SYSTEM_PROMPT,
             CODING_AGENT_SYSTEM_PROMPT_V1,
             RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -531,6 +533,8 @@ def build_experiment_protocol(
     max_invalid_arg_recoveries: int | None = None,
     recovery_policy_version: str | None = None,
     parser_policy_version: str | None = None,
+    max_total_wall_clock_seconds: float | None = None,
+    max_total_tokens: int | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
@@ -564,9 +568,13 @@ def build_experiment_protocol(
 
     total_attempts = len(attempt_matrix)
     max_total_turns = total_attempts * max_turns
-    max_total_wall_sec = round(total_attempts * timeout_seconds, 1)
-    # Generous token safety bound: ~20k tokens per attempt
-    max_total_tokens = total_attempts * 25_000
+    max_total_wall_sec = (
+        round(max_total_wall_clock_seconds, 1)
+        if max_total_wall_clock_seconds is not None
+        else round(total_attempts * timeout_seconds, 1)
+    )
+    # Generous token safety bound: default ~25k tokens per attempt
+    actual_max_total_tokens = max_total_tokens if max_total_tokens is not None else total_attempts * 25_000
     max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
 
     budgets = {
@@ -574,7 +582,7 @@ def build_experiment_protocol(
         "max_estimated_compute_usd": str(max_compute_usd),
         "max_external_billing_usd": "0.00",
         "max_timeout_per_turn_seconds": timeout_seconds,
-        "max_total_tokens": max_total_tokens,
+        "max_total_tokens": actual_max_total_tokens,
         "max_total_turns": max_total_turns,
         "max_total_wall_clock_seconds": max_total_wall_sec,
         "max_turns_per_attempt": max_turns,
@@ -747,4 +755,46 @@ def create_stage7_reliable_pilot_protocol(
         max_invalid_arg_recoveries=max_invalid_arg_recoveries,
         recovery_policy_version=recovery_policy_version,
         parser_policy_version=parser_policy_version,
+    )
+
+
+def create_stage7_cost_benchmark_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.4-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.4 empirical coding-agent cost and reliability benchmark protocol.
+
+    Compares Baseline vs Active STATIC under strict fail-closed parsing,
+    unpolluted assistant context, and bounded envelope recovery on training task.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-cost-benchmark-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-18T12:00:00Z",
+        system_prompt=STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=720.0,
+        max_total_tokens=75_000,
     )

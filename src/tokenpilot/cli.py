@@ -172,9 +172,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"],
+        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark"],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> None:
     proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
     proto_export.add_argument(
         "--preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"],
+        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark"],
         default="stage7-pilot",
     )
     proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
@@ -244,13 +244,21 @@ def main(argv: list[str] | None = None) -> None:
         if args.protocol_action == "export":
             from .benchmark.protocol import (
                 create_stage7_active_static_pilot_protocol,
+                create_stage7_cost_benchmark_protocol,
                 create_stage7_pilot_protocol,
                 create_stage7_reliable_pilot_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task)
-            if args.preset == "stage7-reliable-pilot":
+            if args.preset == "stage7-cost-benchmark":
+                proto = create_stage7_cost_benchmark_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-reliable-pilot":
                 proto = create_stage7_reliable_pilot_protocol(
                     task=target_task,
                     repetitions=args.repetitions,
@@ -324,7 +332,7 @@ def main(argv: list[str] | None = None) -> None:
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
         preset_name = getattr(args, "protocol_preset", None)
-        if preset_name in ("stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot"):
+        if preset_name in ("stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark"):
             if preset_name == "stage7-pilot":
                 preset_filename = "stage7_pilot.json"
                 pinned_task = "rsa-int2bytes-fill-size"
@@ -336,6 +344,12 @@ def main(argv: list[str] | None = None) -> None:
                 pinned_task = "rsa-int2bytes-fill-size"
                 pinned_turns = "6"
                 pinned_timeouts = ("120", "120.0")
+                expected_conds = "('baseline', 'active_static')"
+            elif preset_name == "stage7-cost-benchmark":
+                preset_filename = "stage7_cost_benchmark.json"
+                pinned_task = "rsa-assert-int-bool"
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'active_static')"
             else:  # stage7-reliable-pilot
                 preset_filename = "stage7_reliable_pilot.json"
