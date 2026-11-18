@@ -159,6 +159,19 @@ RELIABLE_CODING_AGENT_SYSTEM_PROMPT = (
     "- Immediately invoke run_tests after apply_patch."
 )
 
+STAGE7_4_CODING_AGENT_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file.\n"
+    "2. Apply fix with apply_patch using exact unique target and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- In every turn, output ONLY the tool call. Do NOT output explanations, conversational prose, or lengthy thoughts.\n"
+    "- In apply_patch, target must be exact verbatim text from the file.\n"
+    "- Immediately invoke run_tests after apply_patch."
+)
+
 CODING_AGENT_SYSTEM_PROMPT = RELIABLE_CODING_AGENT_SYSTEM_PROMPT
 
 BASELINE_USER_PROMPT_TEMPLATE = (
@@ -293,6 +306,7 @@ class CodingToolExecutor:
         started = time.perf_counter()
         error_type: str | None = None
         result: dict[str, Any]
+        logger.debug("[TOOL CALL] %s: %s", name, arguments)
         try:
             if name == "list_files":
                 result = self._list_files(arguments.get("directory", "."))
@@ -1113,6 +1127,19 @@ class OllamaTargetAgent:
 
             msg = data.get("message", {})
             tool_calls = _extract_tool_calls(msg, default_path=last_read_path)
+            if self.config.recovery_policy_version != "legacy" and len(tool_calls) > 1:
+                seen_calls: set[tuple[str, str]] = set()
+                deduped_tool_calls: list[dict[str, Any]] = []
+                for tc in tool_calls:
+                    func = tc.get("function", {})
+                    call_name = func.get("name", "")
+                    raw_args = func.get("arguments", {})
+                    args_key = json.dumps(raw_args, sort_keys=True) if isinstance(raw_args, dict) else str(raw_args)
+                    sig = (call_name, args_key)
+                    if sig not in seen_calls:
+                        seen_calls.add(sig)
+                        deduped_tool_calls.append(tc)
+                tool_calls = deduped_tool_calls
             tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
             has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
 
@@ -1160,9 +1187,14 @@ class OllamaTargetAgent:
                     break
 
             # Append assistant message to history (preserving thinking if present)
+            raw_content = msg.get("content", "")
+            if self.config.recovery_policy_version == "legacy":
+                content_to_record = raw_content
+            else:
+                content_to_record = re.sub(r"<think>.*?(?:</think>|$)", "", raw_content, flags=re.DOTALL).strip()
             assistant_record: dict[str, Any] = {
                 "role": "assistant",
-                "content": msg.get("content", ""),
+                "content": content_to_record,
             }
             if tool_calls:
                 assistant_record["tool_calls"] = tool_calls
@@ -1250,13 +1282,18 @@ class OllamaTargetAgent:
                 ):
                     no_tool_recovery_count += 1
                     total_recovery_attempts += 1
+                    recovery_prompt = (
+                        "No tool was called. Plain text and markdown code blocks are rejected. "
+                        "To complete the task, you must invoke tools within explicit <tool_call> tags, for example:\n"
+                        "<tool_call>\n"
+                        '{"name": "<tool_name>", "arguments": { ... }}\n'
+                        "</tool_call>\n"
+                        "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+                    )
                     messages.append(
                         {
                             "role": "user",
-                            "content": (
-                                "No tool was called. To complete the task, you must invoke tools: "
-                                "call apply_patch to fix the bug, then call run_tests to verify."
-                            ),
+                            "content": recovery_prompt,
                         }
                     )
                     turn_diagnostics.append(

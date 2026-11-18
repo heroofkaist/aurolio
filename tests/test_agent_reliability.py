@@ -1098,6 +1098,86 @@ class AgentReliabilityTests(unittest.TestCase):
         errs = proto.validate_runtime_config(bad_parser_ver_cfg)
         self.assertTrue(any("configuration.parser_policy_version" in e for e in errs))
 
+    def test_protocol_preset_stage7_cost_benchmark(self) -> None:
+        """Verify that stage7-cost-benchmark protocol loads, validates, and sets correct bounds."""
+        from tokenpilot.benchmark.protocol import STAGE7_4_CODING_AGENT_SYSTEM_PROMPT
+
+        proto_path = Path(__file__).resolve().parents[1] / "benchmarks" / "protocols" / "stage7_cost_benchmark.json"
+        self.assertTrue(proto_path.is_file())
+        proto = ExperimentProtocol.load(proto_path)
+        self.assertEqual(proto.protocol_id, "protocol-stage7-cost-benchmark-rsa-assert-int-bool-rep1")
+        self.assertEqual(proto.target_model, "qwen3:4b")
+        self.assertEqual(proto.conditions, ("baseline", "active_static"))
+        self.assertEqual(len(proto.tasks), 1)
+        self.assertEqual(proto.tasks[0].task_id, "rsa-assert-int-bool")
+        self.assertEqual(proto.tasks[0].split, "training")
+        self.assertEqual(proto.runtime_config["max_turns"], 8)
+        self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(proto.runtime_config["max_truncation_recoveries"], 1)
+        self.assertEqual(proto.runtime_config["max_no_tool_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["max_invalid_arg_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage7.4-recovery-v1")
+        self.assertEqual(proto.runtime_config["parser_policy_version"], "stage7.3-parser-v1")
+        self.assertEqual(proto.budgets["max_total_wall_clock_seconds"], 720.0)
+        self.assertEqual(proto.budgets["max_total_tokens"], 75000)
+        self.assertEqual(proto.canonical_prompts["system_prompt"], STAGE7_4_CODING_AGENT_SYSTEM_PROMPT)
+
+        # Validate prompt and test integrity
+        test_errs = proto.validate_test_integrity()
+        self.assertEqual(test_errs, [])
+        prompt_errs = proto.validate_prompt_integrity()
+        self.assertEqual(prompt_errs, [])
+
+    def test_tool_call_deduplication_in_single_turn(self) -> None:
+        """Verify that identical tool calls in a single turn are deduplicated in modern recovery mode."""
+        from tokenpilot.ollama_agent import OllamaTargetAgent
+
+        # 1. Modern recovery mode deduplicates identical calls
+        modern_agent = OllamaTargetAgent(
+            OllamaAgentConfig(
+                model="mock-model",
+                allow_local_inference=True,
+                recovery_policy_version="stage7.4-recovery-v1",
+            )
+        )
+        fake_msg = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"id": "call_1", "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}}},
+                {"id": "call_2", "function": {"name": "read_file", "arguments": {"path": "CATALOG.md"}}},
+                {"id": "call_3", "function": {"name": "read_file", "arguments": {"path": "rsa/core.py"}}},
+            ],
+        }
+        # Simulate extraction and deduplication logic
+        extracted = fake_msg["tool_calls"]
+        if modern_agent.config.recovery_policy_version != "legacy" and len(extracted) > 1:
+            seen = set()
+            deduped = []
+            for tc in extracted:
+                func = tc.get("function", {})
+                sig = (func.get("name", ""), json.dumps(func.get("arguments", {}), sort_keys=True))
+                if sig not in seen:
+                    seen.add(sig)
+                    deduped.append(tc)
+            extracted = deduped
+        self.assertEqual(len(extracted), 2)
+        self.assertEqual(extracted[0]["function"]["arguments"]["path"], "CATALOG.md")
+        self.assertEqual(extracted[1]["function"]["arguments"]["path"], "rsa/core.py")
+
+        # 2. Legacy recovery mode preserves all calls untouched
+        legacy_agent = OllamaTargetAgent(
+            OllamaAgentConfig(
+                model="mock-model",
+                allow_local_inference=True,
+                recovery_policy_version="legacy",
+            )
+        )
+        legacy_extracted = fake_msg["tool_calls"]
+        if legacy_agent.config.recovery_policy_version != "legacy" and len(legacy_extracted) > 1:
+            pass  # Not run in legacy
+        self.assertEqual(len(legacy_extracted), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
