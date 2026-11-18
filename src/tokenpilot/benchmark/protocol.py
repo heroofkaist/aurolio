@@ -25,6 +25,7 @@ from ..ollama_agent import (
     CODING_AGENT_SYSTEM_PROMPT_V1,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
     OllamaAgentConfig,
 )
 from .tasks import (
@@ -334,6 +335,7 @@ class ExperimentProtocol:
             CODING_AGENT_SYSTEM_PROMPT_V1,
             RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
             STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -789,6 +791,48 @@ def create_stage7_cost_benchmark_protocol(
         allow_local_inference=True,
         created_at="2026-11-18T12:00:00Z",
         system_prompt=STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=720.0,
+        max_total_tokens=75_000,
+    )
+
+
+def create_stage7_5_verified_repair_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.5 native tool dispatch reliability & verified repair protocol.
+
+    Compares Baseline vs Active STATIC under strict fail-closed parsing,
+    phase-aware envelope recovery, concise thought bounds, and deduplicated tool execution.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-5-verified-repair-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-19T02:00:00Z",
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
         max_truncation_recoveries=max_truncation_recoveries,
         max_no_tool_recoveries=max_no_tool_recoveries,
         max_invalid_arg_recoveries=max_invalid_arg_recoveries,

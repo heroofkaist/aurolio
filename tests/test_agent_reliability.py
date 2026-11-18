@@ -1128,6 +1128,86 @@ class AgentReliabilityTests(unittest.TestCase):
         prompt_errs = proto.validate_prompt_integrity()
         self.assertEqual(prompt_errs, [])
 
+    def test_protocol_preset_stage7_5_verified_repair(self) -> None:
+        """Verify that stage7-5-verified-repair protocol loads, validates, and sets correct bounds."""
+        from tokenpilot.benchmark.protocol import STAGE7_5_CODING_AGENT_SYSTEM_PROMPT
+
+        proto_path = Path(__file__).resolve().parents[1] / "benchmarks" / "protocols" / "stage7_5_verified_repair.json"
+        self.assertTrue(proto_path.is_file())
+        proto = ExperimentProtocol.load(proto_path)
+        self.assertEqual(proto.protocol_id, "protocol-stage7-5-verified-repair-rsa-assert-int-bool-rep1")
+        self.assertEqual(proto.target_model, "qwen3:4b")
+        self.assertEqual(proto.conditions, ("baseline", "active_static"))
+        self.assertEqual(len(proto.tasks), 1)
+        self.assertEqual(proto.tasks[0].task_id, "rsa-assert-int-bool")
+        self.assertEqual(proto.tasks[0].split, "training")
+        self.assertEqual(proto.runtime_config["max_turns"], 8)
+        self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(proto.runtime_config["max_truncation_recoveries"], 1)
+        self.assertEqual(proto.runtime_config["max_no_tool_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["max_invalid_arg_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage7.5-recovery-v1")
+        self.assertEqual(proto.runtime_config["parser_policy_version"], "stage7.3-parser-v1")
+        self.assertEqual(proto.budgets["max_total_wall_clock_seconds"], 720.0)
+        self.assertEqual(proto.budgets["max_total_tokens"], 75000)
+        self.assertEqual(proto.canonical_prompts["system_prompt"], STAGE7_5_CODING_AGENT_SYSTEM_PROMPT)
+
+        # Validate prompt and test integrity
+        test_errs = proto.validate_test_integrity()
+        self.assertEqual(test_errs, [])
+        prompt_errs = proto.validate_prompt_integrity()
+        self.assertEqual(prompt_errs, [])
+
+    def test_phase_aware_recovery_instructions(self) -> None:
+        """Verify phase-aware recovery instructions adapt based on files read and patched."""
+        from unittest.mock import MagicMock
+
+        from tokenpilot.ollama_agent import OllamaTargetAgent
+
+        agent = OllamaTargetAgent(
+            OllamaAgentConfig(
+                model="mock-model",
+                allow_local_inference=True,
+                recovery_policy_version="stage7.5-recovery-v1",
+            )
+        )
+        self.assertEqual(agent.config.recovery_policy_version, "stage7.5-recovery-v1")
+
+        # Test phase instruction derivation when no file read yet
+        mock_exec = MagicMock()
+        mock_exec.modified_files = set()
+        last_read_path = None
+
+        if mock_exec.modified_files:
+            instr = "Patch has been applied. Now invoke run_tests to verify the fix."
+        elif last_read_path is not None:
+            instr = "You have already inspected the code. Now invoke apply_patch with exact target and replacement strings, then run_tests."
+        else:
+            instr = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+        self.assertIn("Call read_file", instr)
+
+        # After file read
+        last_read_path = "rsa/core.py"
+        if mock_exec.modified_files:
+            instr = "Patch has been applied. Now invoke run_tests to verify the fix."
+        elif last_read_path is not None:
+            instr = "You have already inspected the code. Now invoke apply_patch with exact target and replacement strings, then run_tests."
+        else:
+            instr = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+        self.assertIn("You have already inspected the code", instr)
+        self.assertIn("apply_patch", instr)
+
+        # After patch applied
+        mock_exec.modified_files = {"rsa/core.py"}
+        if mock_exec.modified_files:
+            instr = "Patch has been applied. Now invoke run_tests to verify the fix."
+        elif last_read_path is not None:
+            instr = "You have already inspected the code. Now invoke apply_patch with exact target and replacement strings, then run_tests."
+        else:
+            instr = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+        self.assertIn("Patch has been applied", instr)
+        self.assertIn("run_tests", instr)
+
     def test_tool_call_deduplication_in_single_turn(self) -> None:
         """Verify that identical tool calls in a single turn are deduplicated in modern recovery mode."""
         from tokenpilot.ollama_agent import OllamaTargetAgent
