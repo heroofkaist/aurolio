@@ -23,6 +23,7 @@ from ..ollama_agent import (
     BASELINE_USER_PROMPT_TEMPLATE,
     CODING_AGENT_SYSTEM_PROMPT,
     CODING_AGENT_SYSTEM_PROMPT_V1,
+    PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
@@ -366,6 +367,17 @@ class ExperimentProtocol:
                     "canonical_prompts.active_static_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
 
+        # 4. Prompt control user prompt template check
+        if (
+            any(c in ("prompt_control", "prompt_control_catalog") for c in self.conditions)
+            or "prompt_control_user_prompt_template" in c_prompts
+        ):
+            pc_template = c_prompts.get("prompt_control_user_prompt_template", "")
+            if pc_template != PROMPT_CONTROL_USER_PROMPT_TEMPLATE:
+                violations.append(
+                    "canonical_prompts.prompt_control_user_prompt_template mismatch: protocol template does not match active agent execution template"
+                )
+
         return violations
 
     def validate_test_integrity(self, repo_sources: Mapping[str, Path] | None = None) -> list[str]:
@@ -439,7 +451,12 @@ class ExperimentProtocol:
                 f"Task '{task.task_id}' task_type mismatch: expected {matching_spec.task_type!r}, "
                 f"got {task.task_type!r}"
             )
-        if task.split != matching_spec.split:
+        allowed_splits = {task.split}
+        if getattr(task, "prospective_split", None):
+            allowed_splits.add(task.prospective_split)
+        if getattr(task, "historical_split", None):
+            allowed_splits.add(task.historical_split)
+        if matching_spec.split not in allowed_splits:
             violations.append(
                 f"Task '{task.task_id}' split mismatch: expected {matching_spec.split!r}, "
                 f"got {task.split!r}"
@@ -555,7 +572,11 @@ def build_experiment_protocol(
                 eff_treat = (
                     "active_static"
                     if cond in ("active_static", "active_static_catalog")
-                    else ("static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond))
+                    else (
+                        "static"
+                        if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
+                        else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
+                    )
                 )
                 attempt_matrix.append(
                     FrozenAttemptSpec(
@@ -628,6 +649,8 @@ def build_experiment_protocol(
     }
     if any(c in ("active_static", "active_static_catalog") for c in cond_list):
         canonical_prompts["active_static_user_prompt_template"] = ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+    if any(c in ("prompt_control", "prompt_control_catalog") for c in cond_list):
+        canonical_prompts["prompt_control_user_prompt_template"] = PROMPT_CONTROL_USER_PROMPT_TEMPLATE
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -886,4 +909,52 @@ def create_stage7_6_reliability_ablation_protocol(
         model_digest=model_digest,
         max_total_wall_clock_seconds=1080.0,
         max_total_tokens=100_000,
+    )
+
+
+def create_stage8a_navigation_ablation_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-18T18:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8A 4-arm navigation ablation & attribution protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace
+      - Passive Static: CATALOG.md materialized in workspace root (unprompted)
+      - Active Static: CATALOG.md materialized in root with explicit navigation instruction
+      - Prompt Control: Length-matched neutral navigation prompt in clean workspace (no catalog)
+    """
+    from .tasks import TASK_INT2BYTES_PROSPECTIVE
+
+    target_task = task or TASK_INT2BYTES_PROSPECTIVE
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8a-navigation-ablation-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "passive_static", "active_static", "prompt_control"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
     )

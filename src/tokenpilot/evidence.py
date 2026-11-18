@@ -140,20 +140,25 @@ RUN_ALLOWED_KEYS = frozenset({
     "cache_telemetry_complete",
     "cached_tokens",
     "condition",
+    "distinct_files_read",
     "effective_treatment",
     "envelope_tool_calls",
     "failed_tool_calls",
     "failure_reason",
+    "first_catalog_read_turn",
     "input_tokens",
     "integrity_verified",
+    "localized_target_file",
     "model_duration_ms",
     "modified_files",
     "native_tool_calls",
     "navigation_artifact_access_count",
     "navigation_artifact_paths",
     "output_tokens",
+    "patch_applied_count",
     "recovery_attempts",
     "repetition",
+    "search_tool_calls",
     "split",
     "success",
     "task_id",
@@ -181,8 +186,51 @@ def compute_data_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def is_ignored_untracked_path(rel_path: str) -> bool:
+    """Check if an untracked git path is a known generated output, cache, or scratch file.
+
+    Untracked files in source, test, protocol, config, or benchmark repo paths are NOT
+    ignored and will cause the working tree to be considered dirty.
+    """
+    p = rel_path.strip().strip('"').replace("\\", "/")
+    if (
+        p.startswith((
+            "benchmarks/evidence/",
+            ".tokenpilot/",
+            "scratch/",
+            ".pytest_cache/",
+            ".ruff_cache/",
+            ".hypothesis/",
+            "htmlcov/",
+            ".coverage.",
+        ))
+        or p.endswith((".pyc", "/.DS_Store"))
+        or "/__pycache__/" in f"/{p}/"
+        or p in (".DS_Store", ".coverage")
+    ):
+        return True
+
+    # Benchmark report JSON files directly under benchmarks/ (not in benchmarks/protocols/ or benchmarks/repos/)
+    if (
+        p.startswith("benchmarks/")
+        and p.endswith(".json")
+        and not p.startswith("benchmarks/protocols/")
+        and not p.startswith("benchmarks/repos/")
+    ):
+        sub_path = p[len("benchmarks/"):]
+        if "/" not in sub_path:
+            return True
+
+    return False
+
+
 def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
-    """Capture TokenPilot git commit and dirty status safely without crashing."""
+    """Capture TokenPilot git commit and dirty status safely without crashing.
+
+    Evaluates full git porcelain status without -uno, explicitly ignoring designated
+    output, scratch, and cache directories while flagging untracked inputs in source,
+    test, protocol, and repo directories as dirty.
+    """
     target = repo_path or Path(__file__).resolve().parents[2]
     try:
         commit_proc = subprocess.run(
@@ -194,7 +242,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
             timeout=5.0,
         )
         status_proc = subprocess.run(
-            ["git", "status", "--porcelain", "-uno"],
+            ["git", "status", "--porcelain"],
             cwd=str(target),
             capture_output=True,
             text=True,
@@ -202,7 +250,22 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
             timeout=5.0,
         )
         commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else "unknown"
-        is_dirty = bool(status_proc.stdout.strip()) if status_proc.returncode == 0 else False
+        is_dirty = False
+        if status_proc.returncode == 0:
+            for raw_line in status_proc.stdout.splitlines():
+                line = raw_line.rstrip()
+                if not line:
+                    continue
+                code = line[:2]
+                path_str = line[3:].strip()
+                if code == "??":
+                    if not is_ignored_untracked_path(path_str):
+                        is_dirty = True
+                        break
+                else:
+                    is_dirty = True
+                    break
+
         return {
             "git_commit": commit,
             "is_dirty": is_dirty,
@@ -615,18 +678,25 @@ def export_evidence_bundle(
                 "cache_telemetry_complete": r.get("cache_telemetry_complete", True),
                 "cached_tokens": r.get("cached_tokens"),
                 "condition": c,
+                "distinct_files_read": r.get("distinct_files_read", []),
                 "effective_treatment": r.get("effective_treatment") or c,
+                "envelope_tool_calls": r.get("envelope_tool_calls", 0),
                 "failed_tool_calls": r.get("failed_tool_calls", 0),
                 "failure_reason": r.get("failure_reason"),
+                "first_catalog_read_turn": r.get("first_catalog_read_turn"),
                 "input_tokens": in_tok,
                 "integrity_verified": r.get("integrity_verified", True),
+                "localized_target_file": r.get("localized_target_file", False),
                 "model_duration_ms": r.get("model_duration_ms", 0.0),
                 "modified_files": r.get("modified_files", []),
+                "native_tool_calls": r.get("native_tool_calls", 0),
                 "navigation_artifact_access_count": r.get("navigation_artifact_access_count", 0),
                 "navigation_artifact_paths": r.get("navigation_artifact_paths", []),
                 "output_tokens": out_tok,
+                "patch_applied_count": r.get("patch_applied_count", 0),
                 "recovery_attempts": r.get("recovery_attempts", 0),
                 "repetition": rep,
+                "search_tool_calls": r.get("search_tool_calls", 0),
                 "split": r.get("split", "holdout"),
                 "success": r.get("success", False),
                 "task_id": t,
@@ -655,7 +725,7 @@ def export_evidence_bundle(
         )
         oh_usd = (
             Decimal(str(opt_oh.get("total_overhead_compute_usd", "0.000000")))
-            if c_name in ("static", "active_static", "tokenpilot")
+            if c_name in ("static", "active_static", "passive_static", "tokenpilot")
             else Decimal("0.000000")
         )
         loaded_cpp = (

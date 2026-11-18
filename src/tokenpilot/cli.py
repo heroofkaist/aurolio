@@ -172,9 +172,17 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark", "stage7-5-verified-repair", "stage7-6-reliability-ablation"],
+        choices=[
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+        ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -205,7 +213,15 @@ def main(argv: list[str] | None = None) -> None:
     proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
     proto_export.add_argument(
         "--preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark", "stage7-5-verified-repair", "stage7-6-reliability-ablation"],
+        choices=[
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+        ],
         default="stage7-pilot",
     )
     proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
@@ -249,11 +265,19 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage7_cost_benchmark_protocol,
                 create_stage7_pilot_protocol,
                 create_stage7_reliable_pilot_protocol,
+                create_stage8a_navigation_ablation_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
-            target_task = get_task_by_id(args.task)
-            if args.preset == "stage7-6-reliability-ablation":
+            target_task = get_task_by_id(args.task, prospective=True)
+            if args.preset == "stage8a-navigation-ablation":
+                proto = create_stage8a_navigation_ablation_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-6-reliability-ablation":
                 proto = create_stage7_6_reliability_ablation_protocol(
                     task=target_task,
                     repetitions=args.repetitions,
@@ -348,8 +372,22 @@ def main(argv: list[str] | None = None) -> None:
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
         preset_name = getattr(args, "protocol_preset", None)
-        if preset_name in ("stage7-pilot", "stage7-active-static-pilot", "stage7-reliable-pilot", "stage7-cost-benchmark", "stage7-5-verified-repair", "stage7-6-reliability-ablation"):
-            if preset_name == "stage7-pilot":
+        if preset_name in (
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+        ):
+            if preset_name == "stage8a-navigation-ablation":
+                preset_filename = "stage8a_navigation_ablation.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control')"
+            elif preset_name == "stage7-pilot":
                 preset_filename = "stage7_pilot.json"
                 pinned_task = "rsa-int2bytes-fill-size"
                 pinned_turns = "6"

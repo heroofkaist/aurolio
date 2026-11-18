@@ -207,6 +207,14 @@ ACTIVE_STATIC_USER_PROMPT_TEMPLATE = (
     "Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
 )
 
+PROMPT_CONTROL_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Failing Test Command:\n{test_command}\n\n"
+    "Careful repository navigation and structural inspection are recommended. "
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+)
+
 
 @dataclass(frozen=True)
 class OllamaAgentConfig:
@@ -627,6 +635,11 @@ class CodingAgentRun:
     recovery_attempts: int = 0
     native_tool_calls: int = 0
     envelope_tool_calls: int = 0
+    first_catalog_read_turn: int | None = None
+    distinct_files_read: tuple[str, ...] = ()
+    localized_target_file: bool = False
+    patch_applied_count: int = 0
+    search_tool_calls: int = 0
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -973,6 +986,7 @@ class OllamaTargetAgent:
         test_command: Sequence[str],
         workspace: Path,
         condition: str = "baseline",
+        target_file: str | None = None,
         deadline: float | None = None,
         allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
@@ -987,6 +1001,7 @@ class OllamaTargetAgent:
         system_prompt: str | None = None,
         user_prompt_template: str | None = None,
         active_static_user_prompt_template: str | None = None,
+        prompt_control_user_prompt_template: str | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -1005,6 +1020,13 @@ class OllamaTargetAgent:
         active_sys_prompt = system_prompt or self.config.system_prompt or CODING_AGENT_SYSTEM_PROMPT
         if condition in ("active_static", "active_static_catalog"):
             tmpl = active_static_user_prompt_template or ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
+        elif condition in ("prompt_control", "prompt_control_catalog"):
+            tmpl = prompt_control_user_prompt_template or PROMPT_CONTROL_USER_PROMPT_TEMPLATE
             user_prompt = tmpl.format(
                 task_id=task_id,
                 issue_description=issue_description,
@@ -1045,6 +1067,11 @@ class OllamaTargetAgent:
         accessed_navigation_artifact = False
         navigation_artifact_access_count = 0
         navigation_artifact_paths: set[str] = set()
+        first_catalog_read_turn: int | None = None
+        distinct_files_read: set[str] = set()
+        localized_target_file = False
+        patch_applied_count = 0
+        search_tool_calls = 0
 
         effective_max_turns = self.config.max_turns
         if max_turns_budget is not None and max_turns_budget < effective_max_turns:
@@ -1433,12 +1460,30 @@ class OllamaTargetAgent:
                     consecutive_invalid_tool_calls = 0
                 else:
                     consecutive_invalid_tool_calls = 0
-                    if name == "read_file" and isinstance(args, dict) and "path" in args:
+                    if name in ("list_files", "search_code"):
+                        search_tool_calls += 1
+                    elif name == "read_file" and isinstance(args, dict) and "path" in args:
                         raw_p = str(args["path"]).strip().lstrip("/")
+                        distinct_files_read.add(raw_p)
+                        if target_file:
+                            norm_tf = str(target_file).strip().lstrip("/")
+                            if raw_p == norm_tf or raw_p.endswith("/" + norm_tf) or norm_tf.endswith("/" + raw_p):
+                                localized_target_file = True
                         if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
                             accessed_navigation_artifact = True
                             navigation_artifact_access_count += 1
                             navigation_artifact_paths.add(raw_p)
+                            if first_catalog_read_turn is None:
+                                first_catalog_read_turn = turn
+                    elif name == "apply_patch":
+                        patch_applied_count += 1
+                        if isinstance(args, dict) and "path" in args:
+                            raw_p = str(args["path"]).strip().lstrip("/")
+                            distinct_files_read.add(raw_p)
+                            if target_file:
+                                norm_tf = str(target_file).strip().lstrip("/")
+                                if raw_p == norm_tf or raw_p.endswith("/" + norm_tf) or norm_tf.endswith("/" + raw_p):
+                                    localized_target_file = True
 
                 messages.append(
                     {
@@ -1586,4 +1631,9 @@ class OllamaTargetAgent:
             recovery_attempts=total_recovery_attempts,
             native_tool_calls=total_native_tool_calls,
             envelope_tool_calls=total_envelope_tool_calls,
+            first_catalog_read_turn=first_catalog_read_turn,
+            distinct_files_read=tuple(sorted(distinct_files_read)),
+            localized_target_file=localized_target_file,
+            patch_applied_count=patch_applied_count,
+            search_tool_calls=search_tool_calls,
         )
