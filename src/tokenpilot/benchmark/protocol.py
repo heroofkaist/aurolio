@@ -842,3 +842,48 @@ def create_stage7_5_verified_repair_protocol(
         max_total_wall_clock_seconds=720.0,
         max_total_tokens=75_000,
     )
+
+
+def create_stage7_6_reliability_ablation_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-18T17:35:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.6 reliability replication & causal ablation protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace
+      - Static: Passive CATALOG.md materialized in workspace root (unprompted)
+      - Active Static: CATALOG.md materialized in root with explicit navigation instruction
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-6-reliability-ablation-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "static", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1080.0,
+        max_total_tokens=100_000,
+    )

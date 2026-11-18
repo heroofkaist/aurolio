@@ -591,6 +591,7 @@ class TurnDiagnostic:
     stop_reason: str | None = None
     is_recovery: bool = False
     recovery_for: str | None = None
+    tool_call_origins: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -624,6 +625,8 @@ class CodingAgentRun:
     split: str = "holdout"
     effective_treatment: str | None = None
     recovery_attempts: int = 0
+    native_tool_calls: int = 0
+    envelope_tool_calls: int = 0
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -765,6 +768,8 @@ def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[
 def _extract_tool_calls(
     msg: dict[str, Any],
     default_path: str | None = None,
+    *,
+    include_origin: bool = False,
 ) -> list[dict[str, Any]]:
     """Extract tool calls from native Ollama message or delimited explicit fallbacks only.
 
@@ -795,10 +800,13 @@ def _extract_tool_calls(
             validated = _validate_tool_call_shape(name, args, default_path=default_path)
             if validated is None:
                 return []
-            parsed_calls.append({
+            call_entry: dict[str, Any] = {
                 "id": tc.get("id", "call"),
                 "function": validated,
-            })
+            }
+            if include_origin:
+                call_entry["origin"] = "native_ollama"
+            parsed_calls.append(call_entry)
         return parsed_calls
 
     content = msg.get("content", "")
@@ -890,22 +898,34 @@ def _extract_tool_calls(
             args = data.get("arguments", {})
             validated = _validate_tool_call_shape(name, args, default_path=default_path)
             if validated is not None:
-                return [{"id": "call", "function": validated}]
+                res = {"id": "call", "function": validated}
+                if include_origin:
+                    res["origin"] = "text_envelope"
+                return [res]
         elif "path" in data and "target" in data and "replacement" in data:
             validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path)
             if validated is not None:
-                return [{"id": "call", "function": validated}]
+                res = {"id": "call", "function": validated}
+                if include_origin:
+                    res["origin"] = "text_envelope"
+                return [res]
         elif "target" in data and "replacement" in data and default_path:
             data["path"] = default_path
             validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path)
             if validated is not None:
-                return [{"id": "call", "function": validated}]
+                res = {"id": "call", "function": validated}
+                if include_origin:
+                    res["origin"] = "text_envelope"
+                return [res]
         return []
 
     # Try parsing block content as Pythonic call
     py_calls = _extract_pythonic_calls(block_inner, default_path=default_path)
     if py_calls:
-        return [{"id": "call", "function": py_calls[0]["function"]}]
+        res = {"id": "call", "function": py_calls[0]["function"]}
+        if include_origin:
+            res["origin"] = "text_envelope"
+        return [res]
 
     return []
 
@@ -1008,6 +1028,8 @@ class OllamaTargetAgent:
         total_output_tokens = 0
         total_model_duration_ms = 0.0
         total_tool_calls = 0
+        total_native_tool_calls = 0
+        total_envelope_tool_calls = 0
         failed_tool_calls = 0
         turn = 0
         concluded = False
@@ -1144,7 +1166,7 @@ class OllamaTargetAgent:
             )
 
             msg = data.get("message", {})
-            tool_calls = _extract_tool_calls(msg, default_path=last_read_path)
+            tool_calls = _extract_tool_calls(msg, default_path=last_read_path, include_origin=True)
             if self.config.recovery_policy_version != "legacy" and len(tool_calls) > 1:
                 seen_calls: set[tuple[str, str]] = set()
                 deduped_tool_calls: list[dict[str, Any]] = []
@@ -1159,6 +1181,7 @@ class OllamaTargetAgent:
                         deduped_tool_calls.append(tc)
                 tool_calls = deduped_tool_calls
             tool_names = tuple(tc.get("function", {}).get("name", "") for tc in tool_calls)
+            turn_origins = tuple(str(tc.get("origin", "unknown")) for tc in tool_calls)
             has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
 
             # Enforce intra-attempt cumulative token budget
@@ -1177,6 +1200,7 @@ class OllamaTargetAgent:
                         response_duration_ms=round(call_dur_ms, 2),
                         has_thinking=has_thinking,
                         stop_reason="token_budget_exceeded",
+                        tool_call_origins=turn_origins,
                     )
                 )
                 break
@@ -1200,6 +1224,7 @@ class OllamaTargetAgent:
                             response_duration_ms=round(call_dur_ms, 2),
                             has_thinking=has_thinking,
                             stop_reason="compute_budget_exceeded",
+                            tool_call_origins=turn_origins,
                         )
                     )
                     break
@@ -1236,6 +1261,7 @@ class OllamaTargetAgent:
                         response_duration_ms=round(call_dur_ms, 2),
                         has_thinking=has_thinking,
                         stop_reason="task_completed",
+                        tool_call_origins=turn_origins,
                     )
                 )
                 break
@@ -1372,6 +1398,12 @@ class OllamaTargetAgent:
 
             for tc in tool_calls:
                 total_tool_calls += 1
+                tc_origin = tc.get("origin")
+                if tc_origin == "native_ollama":
+                    total_native_tool_calls += 1
+                elif tc_origin == "text_envelope":
+                    total_envelope_tool_calls += 1
+
                 func = tc.get("function", {})
                 name = func.get("name", "")
                 args = func.get("arguments", {})
@@ -1436,6 +1468,7 @@ class OllamaTargetAgent:
                     response_duration_ms=round(call_dur_ms, 2),
                     has_thinking=has_thinking,
                     stop_reason="task_completed" if concluded else "tool_executed",
+                    tool_call_origins=turn_origins,
                 )
             )
 
@@ -1551,4 +1584,6 @@ class OllamaTargetAgent:
             split=split,
             effective_treatment=effective_treatment or condition,
             recovery_attempts=total_recovery_attempts,
+            native_tool_calls=total_native_tool_calls,
+            envelope_tool_calls=total_envelope_tool_calls,
         )

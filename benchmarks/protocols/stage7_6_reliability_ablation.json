@@ -1,0 +1,123 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-static-rsa-assert-int-bool-1",
+      "condition": "static",
+      "effective_treatment": "static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-active_static-rsa-assert-int-bool-1",
+      "condition": "active_static",
+      "effective_treatment": "active_static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_estimated_compute_usd": "0.600000",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 180.0,
+    "max_total_tokens": 100000,
+    "max_total_turns": 24,
+    "max_total_wall_clock_seconds": 1080.0,
+    "max_turns_per_attempt": 8,
+    "total_attempts": 3
+  },
+  "canonical_prompts": {
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file.\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- In apply_patch, target must be exact verbatim text from the file.\n- Immediately invoke run_tests after apply_patch.",
+    "system_prompt_sha256": "591b545d2ae2d6aace03d6a7b8d5e591aa42029e696611af33126d43706d14b5",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests.",
+    "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
+  },
+  "conditions": [
+    "baseline",
+    "static",
+    "active_static"
+  ],
+  "created_at": "2026-11-18T17:35:00Z",
+  "execution_order": [
+    [
+      "rsa-assert-int-bool",
+      "baseline",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "static",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "active_static",
+      1
+    ]
+  ],
+  "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "40f06ea1a568f9002633947070aaf4659245443a5e5d76f2274208cf7f8fc9ff",
+  "protocol_id": "protocol-stage7-6-reliability-ablation-rsa-assert-int-bool-rep1",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage7.5-recovery-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "target_model": "qwen3:4b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_assert_int_rejects_bool",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "training",
+      "target_file": "rsa/core.py",
+      "task_id": "rsa-assert-int-bool",
+      "task_type": "direct_file_control",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_integers",
+        "-k",
+        "test_assert_int_rejects_bool"
+      ],
+      "trusted_test_relpath": "tests/test_integers.py",
+      "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b",
+      "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    }
+  ]
+}

@@ -1340,6 +1340,8 @@ class BenchmarkRunner:
                 "integrity_verified": r.integrity_verified,
                 "model_duration_ms": r.model_duration_ms,
                 "modified_files": list(r.modified_files),
+                "native_tool_calls": getattr(r, "native_tool_calls", 0),
+                "envelope_tool_calls": getattr(r, "envelope_tool_calls", 0),
                 "navigation_artifact_access_count": r.navigation_artifact_access_count,
                 "navigation_artifact_paths": list(r.navigation_artifact_paths),
                 "output_tokens": r.output_tokens,

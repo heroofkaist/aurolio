@@ -141,12 +141,14 @@ RUN_ALLOWED_KEYS = frozenset({
     "cached_tokens",
     "condition",
     "effective_treatment",
+    "envelope_tool_calls",
     "failed_tool_calls",
     "failure_reason",
     "input_tokens",
     "integrity_verified",
     "model_duration_ms",
     "modified_files",
+    "native_tool_calls",
     "navigation_artifact_access_count",
     "navigation_artifact_paths",
     "output_tokens",
@@ -192,7 +194,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
             timeout=5.0,
         )
         status_proc = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "-uno"],
             cwd=str(target),
             capture_output=True,
             text=True,
@@ -643,16 +645,31 @@ def export_evidence_bundle(
 
     # 2. Write summary.json
     conditions_dict: dict[str, Any] = {}
+    opt_oh = report.optimization_overhead if hasattr(report, "optimization_overhead") and isinstance(report.optimization_overhead, dict) else {}
     for c_name, c_sum in report.conditions.items():
+        n_p = c_sum.tasks_passed
+        exec_cpp = (
+            f"{(Decimal(c_sum.estimated_local_compute_usd) / Decimal(n_p)):.6f}"
+            if n_p > 0
+            else None
+        )
+        oh_usd = (
+            Decimal(str(opt_oh.get("total_overhead_compute_usd", "0.000000")))
+            if c_name in ("static", "active_static", "tokenpilot")
+            else Decimal("0.000000")
+        )
+        loaded_cpp = (
+            f"{((Decimal(c_sum.estimated_local_compute_usd) + oh_usd) / Decimal(n_p)):.6f}"
+            if n_p > 0
+            else None
+        )
         c_dict = {
             "cache_dependent_cost_complete": c_sum.cache_dependent_cost_complete,
             "cache_telemetry_complete": c_sum.cache_telemetry_complete,
             "condition": c_sum.condition,
-            "cost_per_successful_task_usd": (
-                f"{(Decimal(c_sum.estimated_local_compute_usd) / Decimal(c_sum.tasks_passed)):.6f}"
-                if c_sum.tasks_passed > 0
-                else None
-            ),
+            "cost_per_successful_task_usd": exec_cpp,
+            "execution_only_cost_per_successful_task_usd": exec_cpp,
+            "fully_loaded_cost_per_successful_task_usd": loaded_cpp,
             "estimated_cache_adjusted_cost_usd": c_sum.estimated_cache_adjusted_cost_usd,
             "estimated_local_compute_usd": c_sum.estimated_local_compute_usd,
             "external_api_billing_usd": c_sum.external_api_billing_usd,
@@ -1528,11 +1545,31 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 errors.append(
                     f"Denominator error for '{c_name}': cost_per_successful_task_usd must be null when zero tasks passed, got {cost_per_pass!r}"
                 )
+            if c_sum.get("execution_only_cost_per_successful_task_usd") is not None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': execution_only_cost_per_successful_task_usd must be null when zero tasks passed"
+                )
+            if c_sum.get("fully_loaded_cost_per_successful_task_usd") is not None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': fully_loaded_cost_per_successful_task_usd must be null when zero tasks passed"
+                )
         else:
             if cost_per_pass is None:
                 denominators_ok = False
                 errors.append(
                     f"Denominator error for '{c_name}': cost_per_successful_task_usd is null but {n_pass} tasks passed"
+                )
+            if "execution_only_cost_per_successful_task_usd" in c_sum and c_sum.get("execution_only_cost_per_successful_task_usd") is None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': execution_only_cost_per_successful_task_usd is null but {n_pass} tasks passed"
+                )
+            if "fully_loaded_cost_per_successful_task_usd" in c_sum and c_sum.get("fully_loaded_cost_per_successful_task_usd") is None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': fully_loaded_cost_per_successful_task_usd is null but {n_pass} tasks passed"
                 )
             elif est_compute is None:
                 denominators_ok = False
