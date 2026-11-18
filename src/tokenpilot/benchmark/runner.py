@@ -890,6 +890,24 @@ class BenchmarkRunner:
         - Disallows false or unearned savings claims.
         """
         # 1. Pre-flight verification
+        is_legacy = (
+            "recovery_policy_version" not in protocol.runtime_config
+            or protocol.runtime_config.get("recovery_policy_version") == "legacy"
+        )
+        if is_legacy and (
+            self.config.recovery_policy_version != "legacy"
+            or self.config.max_truncation_recoveries > 0
+            or self.config.max_no_tool_recoveries > 0
+            or self.config.max_invalid_arg_recoveries > 0
+        ):
+            raise ValueError(
+                f"Legacy protocol '{protocol.protocol_id}' cannot silently adopt upgraded recovery semantics "
+                f"(runner recovery_policy_version={self.config.recovery_policy_version!r}, "
+                f"max_truncation_recoveries={self.config.max_truncation_recoveries}). "
+                "Replay under legacy semantics requires recovery_policy_version='legacy' with 0 recoveries, "
+                "or migrate the protocol to current recovery semantics."
+            )
+
         cfg_mismatches = protocol.validate_runtime_config(self.config)
         if cfg_mismatches:
             raise ValueError(

@@ -177,6 +177,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot)",
     )
     benchmark_parser.add_argument(
+        "--allow-legacy-replay",
+        action="store_true",
+        help="Allow replaying historical protocols lacking recovery policy versions under strict legacy semantics (0 recoveries)",
+    )
+    benchmark_parser.add_argument(
         "--export-evidence",
         type=Path,
         default=None,
@@ -392,6 +397,20 @@ def main(argv: list[str] | None = None) -> None:
                     "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
                 )
 
+            is_legacy_protocol = (
+                "recovery_policy_version" not in protocol.runtime_config
+                or protocol.runtime_config.get("recovery_policy_version") == "legacy"
+            )
+            allow_legacy_replay = getattr(args, "allow_legacy_replay", False)
+
+            if is_legacy_protocol and not allow_legacy_replay and not args.dry_run:
+                raise RuntimeError(
+                    f"Historical protocol '{protocol.protocol_id}' lacks explicit recovery policy versions. "
+                    "Replaying historical protocols in the upgraded harness cannot silently adopt new recovery semantics. "
+                    "To execute under strict historical legacy semantics (0 recoveries), pass '--allow-legacy-replay'. "
+                    "To evaluate with upgraded recovery semantics, export a new protocol using 'tokenpilot protocol export'."
+                )
+
             agent_kwargs: dict[str, Any] = {
                 "model": protocol.target_model,
                 "endpoint": protocol.ollama_endpoint,
@@ -402,16 +421,23 @@ def main(argv: list[str] | None = None) -> None:
                 "max_tokens": int(protocol.runtime_config.get("max_tokens", 4096)),
                 "think": bool(protocol.runtime_config.get("think", False)),
             }
-            if "max_truncation_recoveries" in protocol.runtime_config:
-                agent_kwargs["max_truncation_recoveries"] = int(protocol.runtime_config["max_truncation_recoveries"])
-            if "max_no_tool_recoveries" in protocol.runtime_config:
-                agent_kwargs["max_no_tool_recoveries"] = int(protocol.runtime_config["max_no_tool_recoveries"])
-            if "max_invalid_arg_recoveries" in protocol.runtime_config:
-                agent_kwargs["max_invalid_arg_recoveries"] = int(protocol.runtime_config["max_invalid_arg_recoveries"])
-            if "recovery_policy_version" in protocol.runtime_config:
-                agent_kwargs["recovery_policy_version"] = str(protocol.runtime_config["recovery_policy_version"])
-            if "parser_policy_version" in protocol.runtime_config:
-                agent_kwargs["parser_policy_version"] = str(protocol.runtime_config["parser_policy_version"])
+            if is_legacy_protocol:
+                agent_kwargs["recovery_policy_version"] = "legacy"
+                agent_kwargs["parser_policy_version"] = "legacy"
+                agent_kwargs["max_truncation_recoveries"] = 0
+                agent_kwargs["max_no_tool_recoveries"] = 0
+                agent_kwargs["max_invalid_arg_recoveries"] = 0
+            else:
+                if "max_truncation_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_truncation_recoveries"] = int(protocol.runtime_config["max_truncation_recoveries"])
+                if "max_no_tool_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_no_tool_recoveries"] = int(protocol.runtime_config["max_no_tool_recoveries"])
+                if "max_invalid_arg_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_invalid_arg_recoveries"] = int(protocol.runtime_config["max_invalid_arg_recoveries"])
+                if "recovery_policy_version" in protocol.runtime_config:
+                    agent_kwargs["recovery_policy_version"] = str(protocol.runtime_config["recovery_policy_version"])
+                if "parser_policy_version" in protocol.runtime_config:
+                    agent_kwargs["parser_policy_version"] = str(protocol.runtime_config["parser_policy_version"])
             agent_config = OllamaAgentConfig(**agent_kwargs)
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
