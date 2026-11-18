@@ -313,7 +313,7 @@ def compute_benchmark_config_sha256(
     """
     if isinstance(config, dict):
         rate = config.get("local_compute_rate_usd_per_hour", "2.00")
-        canonical = {
+        canonical: dict[str, Any] = {
             "allow_local_inference": bool(config.get("allow_local_inference", False)),
             "endpoint": str(config.get("endpoint", "")),
             "local_compute_rate_usd_per_hour": str(rate),
@@ -324,6 +324,16 @@ def compute_benchmark_config_sha256(
             "think": bool(config.get("think", False)),
             "timeout_seconds": float(config.get("timeout_seconds", 180.0)),
         }
+        if "max_truncation_recoveries" in config:
+            canonical["max_truncation_recoveries"] = int(config["max_truncation_recoveries"])
+        if "max_no_tool_recoveries" in config:
+            canonical["max_no_tool_recoveries"] = int(config["max_no_tool_recoveries"])
+        if "max_invalid_arg_recoveries" in config:
+            canonical["max_invalid_arg_recoveries"] = int(config["max_invalid_arg_recoveries"])
+        if "recovery_policy_version" in config:
+            canonical["recovery_policy_version"] = str(config["recovery_policy_version"])
+        if "parser_policy_version" in config:
+            canonical["parser_policy_version"] = str(config["parser_policy_version"])
     else:
         rate = compute_rate or Decimal("2.00")
         canonical = {
@@ -337,6 +347,12 @@ def compute_benchmark_config_sha256(
             "think": config.think,
             "timeout_seconds": config.timeout_seconds,
         }
+        if getattr(config, "recovery_policy_version", None) is not None:
+            canonical["max_truncation_recoveries"] = config.max_truncation_recoveries
+            canonical["max_no_tool_recoveries"] = config.max_no_tool_recoveries
+            canonical["max_invalid_arg_recoveries"] = config.max_invalid_arg_recoveries
+            canonical["recovery_policy_version"] = config.recovery_policy_version
+            canonical["parser_policy_version"] = config.parser_policy_version
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -538,6 +554,11 @@ def export_evidence_bundle(
                 ("temperature", config.temperature),
                 ("max_tokens", config.max_tokens),
                 ("think", config.think),
+                ("max_truncation_recoveries", config.max_truncation_recoveries),
+                ("max_no_tool_recoveries", config.max_no_tool_recoveries),
+                ("max_invalid_arg_recoveries", config.max_invalid_arg_recoveries),
+                ("recovery_policy_version", config.recovery_policy_version),
+                ("parser_policy_version", config.parser_policy_version),
             ]:
                 rep_val = rep_cfg.get(field_name)
                 if rep_val is not None and rep_val != exp_val:
@@ -557,6 +578,11 @@ def export_evidence_bundle(
                 timeout_seconds=float(rep_cfg.get("timeout_seconds", 180.0)),
                 allow_local_inference=bool(rep_cfg.get("allow_local_inference", False)),
                 think=bool(rep_cfg.get("think", False)),
+                max_truncation_recoveries=int(rep_cfg.get("max_truncation_recoveries", 1)),
+                max_no_tool_recoveries=int(rep_cfg.get("max_no_tool_recoveries", 1)),
+                max_invalid_arg_recoveries=int(rep_cfg.get("max_invalid_arg_recoveries", 2)),
+                recovery_policy_version=str(rep_cfg.get("recovery_policy_version", "stage7.3-recovery-v1")),
+                parser_policy_version=str(rep_cfg.get("parser_policy_version", "stage7.3-parser-v1")),
             )
         cfg_provenance = "authenticated_runtime"
     else:
@@ -810,6 +836,25 @@ def export_evidence_bundle(
             "repetitions": max_reps,
         }
 
+    cfg_dict: dict[str, Any] = {
+        "allow_local_inference": agent_cfg.allow_local_inference,
+        "benchmark_config_sha256": config_hash,
+        "endpoint": agent_cfg.endpoint,
+        "local_compute_rate_usd_per_hour": str(compute_rate),
+        "max_tokens": agent_cfg.max_tokens,
+        "max_turns": agent_cfg.max_turns,
+        "model": agent_cfg.model,
+        "temperature": agent_cfg.temperature,
+        "think": agent_cfg.think,
+        "timeout_seconds": agent_cfg.timeout_seconds,
+    }
+    if getattr(agent_cfg, "recovery_policy_version", None) is not None:
+        cfg_dict["max_truncation_recoveries"] = agent_cfg.max_truncation_recoveries
+        cfg_dict["max_no_tool_recoveries"] = agent_cfg.max_no_tool_recoveries
+        cfg_dict["max_invalid_arg_recoveries"] = agent_cfg.max_invalid_arg_recoveries
+        cfg_dict["recovery_policy_version"] = agent_cfg.recovery_policy_version
+        cfg_dict["parser_policy_version"] = agent_cfg.parser_policy_version
+
     manifest_data = {
         "attempt_matrix": manifest_attempt_matrix,
         "benchmark_repo": b_repo_dict,
@@ -821,18 +866,7 @@ def export_evidence_bundle(
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
         },
-        "configuration": {
-            "allow_local_inference": agent_cfg.allow_local_inference,
-            "benchmark_config_sha256": config_hash,
-            "endpoint": agent_cfg.endpoint,
-            "local_compute_rate_usd_per_hour": str(compute_rate),
-            "max_tokens": agent_cfg.max_tokens,
-            "max_turns": agent_cfg.max_turns,
-            "model": agent_cfg.model,
-            "temperature": agent_cfg.temperature,
-            "think": agent_cfg.think,
-            "timeout_seconds": agent_cfg.timeout_seconds,
-        },
+        "configuration": cfg_dict,
         "configuration_provenance": cfg_provenance,
         "created_at": datetime.now(UTC).isoformat(),
         "data_origin": data_origin,

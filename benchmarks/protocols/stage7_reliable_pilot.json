@@ -36,8 +36,8 @@
     "total_attempts": 2
   },
   "canonical_prompts": {
-    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (or CATALOG.md if available).\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- In every turn, output ONLY the tool call. Do NOT output explanations, conversational prose, or lengthy thoughts.\n- In Python, bool is a subclass of int. To reject bool instances, use: 'and not isinstance(var, bool)'.\n- In apply_patch, target must be exact verbatim text from the file.\n- Immediately invoke run_tests after apply_patch.",
-    "system_prompt_sha256": "01a17537f477f902be6762ee468d2c7193f5ed1cfb5f3bc89aadbe33c39fbf64",
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (or CATALOG.md if available).\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- In every turn, output ONLY the tool call. Do NOT output explanations, conversational prose, or lengthy thoughts.\n- In apply_patch, target must be exact verbatim text from the file.\n- Immediately invoke run_tests after apply_patch.",
+    "system_prompt_sha256": "dd0a2448605fa1760bb28ce27c5874f29050bb38b41b5a9d07342d3ff42fd361",
     "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests.",
     "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests."
   },
@@ -60,7 +60,7 @@
   ],
   "model_digest": null,
   "ollama_endpoint": "http://127.0.0.1:11434",
-  "protocol_hash": "f5f8983a094e40e8ceb9411d51a3503fdcecf1a370157d1579a2a492be1d13b4",
+  "protocol_hash": "212637873923e5d69e743895f1dd87504820d2b4fb1759e5fc83b9b4680c1688",
   "protocol_id": "protocol-stage7-reliable-pilot-rsa-assert-int-bool-rep1",
   "protocol_version": "tokenpilot-protocol-v1",
   "repetitions": 1,
@@ -72,7 +72,12 @@
     "model": "qwen3:4b",
     "temperature": 0.0,
     "think": false,
-    "timeout_seconds": 180.0
+    "timeout_seconds": 180.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 1,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage7.3-recovery-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
   },
   "target_model": "qwen3:4b",
   "tasks": [

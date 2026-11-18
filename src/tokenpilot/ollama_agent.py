@@ -155,7 +155,6 @@ RELIABLE_CODING_AGENT_SYSTEM_PROMPT = (
     "3. Verify fix by calling run_tests.\n\n"
     "Tool Call Discipline:\n"
     "- In every turn, output ONLY the tool call. Do NOT output explanations, conversational prose, or lengthy thoughts.\n"
-    "- In Python, bool is a subclass of int. To reject bool instances, use: 'and not isinstance(var, bool)'.\n"
     "- In apply_patch, target must be exact verbatim text from the file.\n"
     "- Immediately invoke run_tests after apply_patch."
 )
@@ -191,6 +190,8 @@ class OllamaAgentConfig:
     max_truncation_recoveries: int = 1
     max_no_tool_recoveries: int = 1
     max_invalid_arg_recoveries: int = 2
+    recovery_policy_version: str = "stage7.3-recovery-v1"
+    parser_policy_version: str = "stage7.3-parser-v1"
     system_prompt: str | None = None
 
     def __post_init__(self) -> None:
@@ -216,6 +217,10 @@ class OllamaAgentConfig:
             raise ValueError("max_no_tool_recoveries must be a non-negative integer")
         if type(self.max_invalid_arg_recoveries) is not int or self.max_invalid_arg_recoveries < 0:
             raise ValueError("max_invalid_arg_recoveries must be a non-negative integer")
+        if not self.recovery_policy_version or not self.recovery_policy_version.strip():
+            raise ValueError("recovery_policy_version must be a non-empty string")
+        if not self.parser_policy_version or not self.parser_policy_version.strip():
+            raise ValueError("parser_policy_version must be a non-empty string")
 
 
 def compute_workspace_manifest(root: Path) -> dict[str, str]:
@@ -589,88 +594,152 @@ class CodingAgentRun:
     recovery_attempts: int = 0
 
 
+TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
+    "list_files": ("directory",),
+    "search_code": ("query", "path"),
+    "read_file": ("path", "start_line", "end_line"),
+    "apply_patch": ("path", "target", "replacement"),
+    "run_tests": (),
+}
+
+EXAMPLE_OR_AMBIGUITY_PATTERN = re.compile(
+    r"(?i)\b(?:for\s+example|e\.g\.|examples?|option\s+[0-9]+|alternative\s+[0-9]+|either\s+.*?\s+or)\b"
+)
+
+
 def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[dict[str, Any]]:
-    """Extract Python function call syntax for allowlisted tools."""
-    tool_params = {
-        "apply_patch": ("path", "target", "replacement"),
-        "read_file": ("path", "start_line", "end_line"),
-        "search_code": ("query", "path"),
-        "list_files": ("directory",),
-        "run_tests": (),
-    }
+    """Extract Python function call syntax for allowlisted tools on standalone lines only.
+
+    Fails closed if the text contains illustrative prose, example indicators,
+    ambiguous alternative proposals, or non-standalone lines.
+    """
+    if EXAMPLE_OR_AMBIGUITY_PATTERN.search(text):
+        return []
+
+    lines = text.splitlines()
     calls: list[dict[str, Any]] = []
-    tool_pattern = re.compile(r"\b(apply_patch|read_file|search_code|list_files|run_tests)\s*\(")
-    for m in tool_pattern.finditer(text):
-        start_idx = m.start()
-        open_paren_idx = m.end() - 1
+    line_idx = 0
+    total_lines = len(lines)
+
+    while line_idx < total_lines:
+        line = lines[line_idx].strip()
+        if not line:
+            line_idx += 1
+            continue
+
+        # Check if line starts with an allowlisted tool call (standalone or bullet)
+        m = re.match(
+            r"^(?:[-*]\s+)?(apply_patch|read_file|search_code|list_files|run_tests)\s*\(",
+            line,
+        )
+        if not m:
+            # If line is non-empty and does not start with a tool call,
+            # this indicates explanatory prose mixed in text.
+            line_idx += 1
+            continue
+
+        # Check that this line wasn't immediately preceded by an example header
+        # on a prior line
+        if line_idx > 0:
+            for prev_i in range(line_idx - 1, -1, -1):
+                prev_line = lines[prev_i].strip()
+                if not prev_line:
+                    continue
+                if re.search(r"(?i)\b(?:for\s+example|e\.g\.|example:|examples?:)\b", prev_line):
+                    return []
+                break
+
+        # Accumulate the call text (handling multi-line calls with balanced parens)
+        start_char_idx = m.start(1)
+        full_call_lines = [line[start_char_idx:]]
         depth = 0
         in_quote: str | None = None
         escape = False
-        end_idx: int | None = None
-        i = open_paren_idx
-        text_len = len(text)
-        while i < text_len:
-            ch = text[i]
-            if escape:
-                escape = False
-                i += 1
-                continue
-            if ch == "\\" and in_quote:
-                escape = True
-                i += 1
-                continue
-            if in_quote:
-                if in_quote in ('"""', "'''"):
-                    if text[i : i + 3] == in_quote:
-                        in_quote = None
-                        i += 3
-                        continue
-                elif ch == in_quote:
-                    in_quote = None
-                    i += 1
-                    continue
-                i += 1
-                continue
-            else:
-                if text[i : i + 3] in ('"""', "'''"):
-                    in_quote = text[i : i + 3]
-                    i += 3
-                    continue
-                elif ch in ('"', "'"):
-                    in_quote = ch
-                    i += 1
-                    continue
-                elif ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                    if depth == 0:
-                        end_idx = i + 1
-                        break
-            i += 1
+        completed = False
+        remaining_line_at_end = ""
 
-        if end_idx is None:
+        cur_idx = line_idx
+        while cur_idx < total_lines:
+            curr_text = full_call_lines[-1] if cur_idx == line_idx else lines[cur_idx]
+            if cur_idx > line_idx:
+                full_call_lines.append(curr_text)
+            char_i = 0
+            curr_len = len(curr_text)
+            while char_i < curr_len:
+                ch = curr_text[char_i]
+                if escape:
+                    escape = False
+                    char_i += 1
+                    continue
+                if ch == "\\" and in_quote:
+                    escape = True
+                    char_i += 1
+                    continue
+                if in_quote:
+                    if in_quote in ('"""', "'''"):
+                        if curr_text[char_i : char_i + 3] == in_quote:
+                            in_quote = None
+                            char_i += 3
+                            continue
+                    elif ch == in_quote:
+                        in_quote = None
+                        char_i += 1
+                        continue
+                    char_i += 1
+                    continue
+                else:
+                    if curr_text[char_i : char_i + 3] in ('"""', "'''"):
+                        in_quote = text[char_i : char_i + 3]
+                        char_i += 3
+                        continue
+                    elif ch in ('"', "'"):
+                        in_quote = ch
+                        char_i += 1
+                        continue
+                    elif ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0:
+                            completed = True
+                            remaining_line_at_end = curr_text[char_i + 1 :].strip()
+                            full_call_lines[-1] = curr_text[: char_i + 1]
+                            break
+                char_i += 1
+            if completed:
+                break
+            cur_idx += 1
+
+        if not completed:
+            line_idx += 1
             continue
-        call_expr = text[start_idx:end_idx]
+
+        # Standalone check: remaining text on closing line must be empty, comment, or semicolon
+        if remaining_line_at_end and not remaining_line_at_end.startswith("#") and remaining_line_at_end != ";":
+            return []
+
+        call_expr = "\n".join(full_call_lines).strip()
         try:
             parsed = ast.parse(call_expr, mode="eval")
             if isinstance(parsed.body, ast.Call) and isinstance(parsed.body.func, ast.Name):
                 name = parsed.body.func.id
-                if name in tool_params:
-                    param_names = tool_params[name]
+                if name in TOOL_PARAM_NAMES:
+                    param_names = TOOL_PARAM_NAMES[name]
                     args: dict[str, Any] = {}
                     for idx, arg_node in enumerate(parsed.body.args):
                         if idx < len(param_names):
                             args[param_names[idx]] = ast.literal_eval(arg_node)
                     for kw in parsed.body.keywords:
-                        if kw.arg:
+                        if kw.arg and kw.arg in param_names:
                             args[kw.arg] = ast.literal_eval(kw.value)
                     if name == "apply_patch" and "path" not in args and default_path:
                         args["path"] = default_path
                     calls.append({"function": {"name": name, "arguments": args}})
         except (SyntaxError, ValueError, TypeError, AttributeError) as err:
             logger.debug("Failed parsing pythonic call %s: %s", call_expr, err)
-            continue
+
+        line_idx = cur_idx + 1
+
     return calls
 
 
@@ -678,24 +747,33 @@ def _extract_tool_calls(
     msg: dict[str, Any],
     default_path: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Extract tool calls from native Ollama message or embedded function blocks."""
+    """Extract tool calls from native Ollama message or delimited explicit fallbacks only.
+
+    Fails closed for illustrative prose, quoted examples, ambiguous alternatives,
+    and content inside thinking blocks.
+    """
     raw_calls = msg.get("tool_calls")
     if raw_calls:
         parsed_calls: list[dict[str, Any]] = []
         for tc in raw_calls:
             fn = tc.get("function", {})
+            name = fn.get("name", "")
+            if name not in TOOL_PARAM_NAMES:
+                continue
             args = fn.get("arguments", {})
             if isinstance(args, str):
                 try:
                     args = json.loads(args)
                 except (json.JSONDecodeError, TypeError, ValueError):
                     args = {}
-            if fn.get("name") == "apply_patch" and "path" not in args and default_path:
+            if not isinstance(args, dict):
+                args = {}
+            if name == "apply_patch" and "path" not in args and default_path:
                 args["path"] = default_path
             parsed_calls.append({
                 "id": tc.get("id", "call"),
                 "function": {
-                    "name": fn.get("name", ""),
+                    "name": name,
                     "arguments": args,
                 },
             })
@@ -705,144 +783,123 @@ def _extract_tool_calls(
     if not content:
         return []
 
-    extracted: list[dict[str, Any]] = []
+    # 1. Strip all thinking blocks (<think>...</think> or unclosed <think>...)
+    clean_content = re.sub(r"<think>.*?(?:</think>|$)", "", content, flags=re.DOTALL).strip()
+    if not clean_content:
+        return []
 
-    # Focus on content following thinking tags if present
-    parseable = content
-    if "</think>" in content:
-        parseable = content.split("</think>", 1)[1].strip()
+    # 2. Check for ambiguous alternative options (Option 1 vs Option 2, etc.)
+    if re.search(r"(?i)\b(?:option\s+[0-9]+|alternative\s+[0-9]+)\b", clean_content):
+        return []
 
-    # 1. Look for <tool_call> tags (both closed and unclosed/truncated)
-    for match in re.findall(r"<tool_call>\s*(.*?)(?:</tool_call>|$)", content, re.DOTALL):
-        clean_match = match.strip()
+    # 3. Look for explicit <tool_call> tags
+    extracted_tags: list[dict[str, Any]] = []
+    for match in re.finditer(r"<tool_call>\s*(.*?)(?:</tool_call>|$)", clean_content, re.DOTALL):
+        tag_start = match.start()
+        pre_text = clean_content[max(0, tag_start - 80) : tag_start]
+        if EXAMPLE_OR_AMBIGUITY_PATTERN.search(pre_text):
+            continue
+        clean_match = match.group(1).strip()
         if not clean_match:
             continue
+        data: Any = None
         try:
             data = json.loads(clean_match)
-            if isinstance(data, dict) and "name" in data:
-                args = data.get("arguments", {})
-                if data["name"] == "apply_patch" and "path" not in args and default_path:
-                    args["path"] = default_path
-                extracted.append({"function": {"name": data["name"], "arguments": args}})
         except (json.JSONDecodeError, TypeError):
-            try:
-                start = clean_match.find("{")
-                if start >= 0:
-                    depth = 0
-                    in_q = False
-                    esc = False
-                    end = -1
-                    for idx, c in enumerate(clean_match[start:], start=start):
-                        if esc:
-                            esc = False
-                            continue
-                        if c == "\\" and in_q:
-                            esc = True
-                            continue
-                        if c == '"':
-                            in_q = not in_q
-                            continue
-                        if in_q:
-                            continue
-                        if c == "{":
-                            depth += 1
-                        elif c == "}":
-                            depth -= 1
-                            if depth == 0:
-                                end = idx + 1
-                                break
-                    if end > 0:
+            start = clean_match.find("{")
+            if start >= 0:
+                depth = 0
+                in_q = False
+                esc = False
+                end = -1
+                for idx, c in enumerate(clean_match[start:], start=start):
+                    if esc:
+                        esc = False
+                        continue
+                    if c == "\\" and in_q:
+                        esc = True
+                        continue
+                    if c == '"':
+                        in_q = not in_q
+                        continue
+                    if in_q:
+                        continue
+                    if c == "{":
+                        depth += 1
+                    elif c == "}":
+                        depth -= 1
+                        if depth == 0:
+                            end = idx + 1
+                            break
+                if end > 0:
+                    try:
                         data = json.loads(clean_match[start:end])
-                        if isinstance(data, dict) and "name" in data:
-                            args = data.get("arguments", {})
-                            if data["name"] == "apply_patch" and "path" not in args and default_path:
-                                args["path"] = default_path
-                            extracted.append({"function": {"name": data["name"], "arguments": args}})
-            except (json.JSONDecodeError, ValueError, TypeError) as err:
-                logger.debug("Failed extracting unclosed tool call JSON: %s", err)
-                continue
-
-    if extracted:
-        return extracted
-
-    # 2. Look for ```json ... ``` or ```tool_call ... ``` blocks
-    for block in re.findall(r"```(?:json|tool_call)?\s*(.*?)\s*```", content, re.DOTALL):
-        try:
-            data = json.loads(block)
-            if isinstance(data, dict):
-                if "name" in data and "arguments" in data:
-                    args = data["arguments"]
-                    if data["name"] == "apply_patch" and "path" not in args and default_path:
-                        args["path"] = default_path
-                    extracted.append({"function": {"name": data["name"], "arguments": args}})
-                elif "target" in data or "replacement" in data:
-                    if "path" not in data and default_path:
-                        data["path"] = default_path
-                    if "path" in data:
-                        extracted.append({"function": {"name": "apply_patch", "arguments": data}})
-        except (json.JSONDecodeError, TypeError):
-            continue
-
-    if extracted:
-        return extracted
-
-    # 3. Look for bare JSON objects with "name" and "arguments" in parseable text
-    for m in re.finditer(
-        r"\{\s*\"name\"\s*:\s*\"([a-zA-Z0-9_]+)\"\s*,\s*\"arguments\"\s*:\s*(\{.*?\})\s*\}",
-        parseable,
-        re.DOTALL,
-    ):
-        name = m.group(1)
-        try:
-            args = json.loads(m.group(2))
+                    except (json.JSONDecodeError, ValueError, TypeError):
+                        data = None
+        if isinstance(data, dict) and data.get("name") in TOOL_PARAM_NAMES:
+            name = data["name"]
+            args = data.get("arguments", {})
+            if not isinstance(args, dict):
+                args = {}
             if name == "apply_patch" and "path" not in args and default_path:
                 args["path"] = default_path
-            extracted.append({"function": {"name": name, "arguments": args}})
-        except (json.JSONDecodeError, TypeError, ValueError):
+            extracted_tags.append({"function": {"name": name, "arguments": args}})
+
+    if extracted_tags:
+        return extracted_tags
+
+    # 4. Look for explicit fenced code blocks: ```tool_call or ```json
+    extracted_fences: list[dict[str, Any]] = []
+    for match in re.finditer(r"```(?:tool_call|json)?\s*\n(.*?)\n\s*```", clean_content, re.DOTALL):
+        fence_start = match.start()
+        pre_text = clean_content[max(0, fence_start - 80) : fence_start]
+        if EXAMPLE_OR_AMBIGUITY_PATTERN.search(pre_text):
             continue
-
-    if extracted:
-        return extracted
-
-    # 4. Look for bare JSON object with "target" and "replacement"
-    for m in re.finditer(
-        r"\{\s*\"target\"\s*:\s*\"(.*?)\"\s*,\s*\"replacement\"\s*:\s*\"(.*?)\"\s*\}",
-        parseable,
-        re.DOTALL,
-    ):
+        block_text = match.group(1).strip()
         try:
-            obj = json.loads(m.group(0))
-            if default_path and "path" not in obj:
-                obj["path"] = default_path
-            extracted.append({"function": {"name": "apply_patch", "arguments": obj}})
-        except (json.JSONDecodeError, TypeError, ValueError):
-            continue
-
-    if extracted:
-        return extracted
-
-    # 5. Look for inline JSON objects with path and target/replacement
-    for m in re.findall(r"\{[^{}]*\"path\"\s*:\s*\"[^\"]+\"[^{}]*\}", content, re.DOTALL):
-        try:
-            data = json.loads(m)
-            if isinstance(data, dict) and "path" in data and ("target" in data or "replacement" in data):
-                extracted.append({"function": {"name": "apply_patch", "arguments": data}})
+            data = json.loads(block_text)
+            if isinstance(data, dict):
+                if data.get("name") in TOOL_PARAM_NAMES:
+                    name = data["name"]
+                    args = data.get("arguments", {})
+                    if not isinstance(args, dict):
+                        args = {}
+                    if name == "apply_patch" and "path" not in args and default_path:
+                        args["path"] = default_path
+                    extracted_fences.append({"function": {"name": name, "arguments": args}})
+                elif "path" in data and "target" in data and "replacement" in data:
+                    extracted_fences.append({"function": {"name": "apply_patch", "arguments": data}})
+                elif "target" in data and "replacement" in data and default_path:
+                    data["path"] = default_path
+                    extracted_fences.append({"function": {"name": "apply_patch", "arguments": data}})
         except (json.JSONDecodeError, TypeError):
             continue
 
-    if extracted:
-        return extracted
+    if extracted_fences:
+        return extracted_fences
 
-    # 6. Look for pythonic function calls
-    py_calls = _extract_pythonic_calls(parseable, default_path=default_path)
+    # 5. Look for inline complete JSON patch objects with path, target, and replacement
+    extracted_inline_json: list[dict[str, Any]] = []
+    for m in re.finditer(r"\{[^{}]*\"path\"\s*:\s*\"[^\"]+\"[^{}]*\}", clean_content, re.DOTALL):
+        pre_text = clean_content[max(0, m.start() - 80) : m.start()]
+        if EXAMPLE_OR_AMBIGUITY_PATTERN.search(pre_text):
+            continue
+        try:
+            data = json.loads(m.group(0))
+            if isinstance(data, dict) and "path" in data and "target" in data and "replacement" in data:
+                extracted_inline_json.append({"function": {"name": "apply_patch", "arguments": data}})
+        except (json.JSONDecodeError, TypeError):
+            continue
+
+    if extracted_inline_json:
+        return extracted_inline_json
+
+    # 6. Look for standalone pythonic function calls (only standalone lines, no prose)
+    py_calls = _extract_pythonic_calls(clean_content, default_path=default_path)
     if py_calls:
         return py_calls
-    if parseable != content:
-        py_calls = _extract_pythonic_calls(content, default_path=default_path)
-        if py_calls:
-            return py_calls
 
-    return extracted
+    return []
 
 
 class OllamaTargetAgent:

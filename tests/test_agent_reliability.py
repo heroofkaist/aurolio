@@ -13,6 +13,7 @@ import httpx2
 
 from tokenpilot.benchmark.protocol import (
     ExperimentProtocol,
+    create_stage7_reliable_pilot_protocol,
 )
 from tokenpilot.benchmark.tasks import (
     RSA_REPO_SOURCE,
@@ -46,8 +47,11 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertIn("Mandatory Execution Sequence", RELIABLE_CODING_AGENT_SYSTEM_PROMPT)
         self.assertIn("Tool Call Discipline", RELIABLE_CODING_AGENT_SYSTEM_PROMPT)
         self.assertIn("output ONLY the tool call", RELIABLE_CODING_AGENT_SYSTEM_PROMPT)
+        # Ensure task-specific repair hint is NOT in the reliable system prompt
+        self.assertNotIn("isinstance(var, bool)", RELIABLE_CODING_AGENT_SYSTEM_PROMPT)
         # Ensure historical V1 is preserved for backwards hash checks
         self.assertIn("Workflow:", CODING_AGENT_SYSTEM_PROMPT_V1)
+        self.assertIn("isinstance(var, bool)", CODING_AGENT_SYSTEM_PROMPT_V1)
         self.assertNotEqual(CODING_AGENT_SYSTEM_PROMPT_V1, RELIABLE_CODING_AGENT_SYSTEM_PROMPT)
 
     def test_long_response_without_tool_triggers_recovery(self) -> None:
@@ -449,8 +453,150 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(unclosed_calls[0]["function"]["name"], "apply_patch")
         self.assertEqual(unclosed_calls[0]["function"]["arguments"]["path"], "main.py")
 
+    def test_fail_closed_tool_call_extraction_negatives(self) -> None:
+        """Negative tests proving explanatory text, quoted examples, thinking blocks, and ambiguous alternatives cannot execute tools."""
+        # 1. Prose starting with 'For example'
+        msg_ex = {
+            "role": "assistant",
+            "content": 'For example, apply_patch(path="rsa/core.py", target="x", replacement="y")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_ex), [])
+        self.assertEqual(_extract_pythonic_calls('For example, apply_patch(path="rsa/core.py", target="x", replacement="y")'), [])
+
+        # 2. Preceding line is example indicator
+        msg_ex_line = {
+            "role": "assistant",
+            "content": 'Here is an example:\napply_patch(path="rsa/core.py", target="x", replacement="y")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_ex_line), [])
+
+        # 3. Inside thinking block
+        msg_think = {
+            "role": "assistant",
+            "content": '<think>\napply_patch(path="rsa/core.py", target="x", replacement="y")\n</think>',
+        }
+        self.assertEqual(_extract_tool_calls(msg_think), [])
+
+        # 4. Inside unclosed thinking block (truncated generation)
+        msg_unclosed_think = {
+            "role": "assistant",
+            "content": '<think>\nI should call apply_patch(path="rsa/core.py", target="x", replacement="y")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_unclosed_think), [])
+
+        # 5. Quoted in prose
+        msg_quoted = {
+            "role": "assistant",
+            "content": 'You can run "apply_patch(path=\'rsa/core.py\', target=\'x\', replacement=\'y\')" to fix it.',
+        }
+        self.assertEqual(_extract_tool_calls(msg_quoted), [])
+
+        # 6. Backtick quoted in prose
+        msg_backticks = {
+            "role": "assistant",
+            "content": 'We use `read_file(path="rsa/core.py")` to inspect the file.',
+        }
+        self.assertEqual(_extract_tool_calls(msg_backticks), [])
+
+        # 7. Post-call prose on the same line
+        msg_post_prose = {
+            "role": "assistant",
+            "content": 'run_tests() will verify our changes across the test suite.',
+        }
+        self.assertEqual(_extract_tool_calls(msg_post_prose), [])
+
+        # 8. Ambiguous alternative options
+        msg_options = {
+            "role": "assistant",
+            "content": (
+                'Option 1: read_file(path="rsa/core.py")\n'
+                'Option 2: search_code(query="int2bytes")'
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(msg_options), [])
+
+        # 9. Non-tool python calls or arbitrary code
+        msg_arbitrary = {
+            "role": "assistant",
+            "content": 'eval("__import__(\'os\').system(\'ls\')")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_arbitrary), [])
+
+        # 10. Complex expression inside arguments (fail closed, no arbitrary evaluation)
+        msg_expr = {
+            "role": "assistant",
+            "content": 'apply_patch(path="a.py", target=open("b.py").read(), replacement="x")',
+        }
+        self.assertEqual(_extract_tool_calls(msg_expr), [])
+
+    def test_structured_tool_call_extraction_positives(self) -> None:
+        """Positive tests for accepted structured tool calls."""
+        # 1. Native Ollama tool call
+        msg_native = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "function": {
+                        "name": "read_file",
+                        "arguments": {"path": "rsa/core.py"},
+                    },
+                }
+            ],
+        }
+        calls = _extract_tool_calls(msg_native)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "read_file")
+        self.assertEqual(calls[0]["function"]["arguments"]["path"], "rsa/core.py")
+
+        # 2. Delimited <tool_call> tag
+        msg_tag = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "read_file", "arguments": {"path": "rsa/core.py"}}\n</tool_call>',
+        }
+        calls = _extract_tool_calls(msg_tag)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "read_file")
+
+        # 3. Delimited fenced code block ```tool_call
+        msg_fence = {
+            "role": "assistant",
+            "content": '```tool_call\n{"name": "run_tests", "arguments": {}}\n```',
+        }
+        calls = _extract_tool_calls(msg_fence)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "run_tests")
+
+        # 4. Delimited fenced code block ```json
+        msg_json = {
+            "role": "assistant",
+            "content": '```json\n{"name": "apply_patch", "arguments": {"path": "a.py", "target": "x", "replacement": "y"}}\n```',
+        }
+        calls = _extract_tool_calls(msg_json)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "apply_patch")
+
+        # 5. Standalone line pythonic call
+        msg_line = {
+            "role": "assistant",
+            "content": 'apply_patch(path="rsa/core.py", target="x = 1", replacement="x = 2")',
+        }
+        calls = _extract_tool_calls(msg_line)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "apply_patch")
+
+        # 6. Standalone bullet pythonic call
+        msg_bullet = {
+            "role": "assistant",
+            "content": '- read_file(path="CATALOG.md")',
+        }
+        calls = _extract_tool_calls(msg_bullet)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["function"]["name"], "read_file")
+
     def test_reliable_agent_solves_training_task(self) -> None:
-        """End-to-end solve test on training task rsa-assert-int-bool."""
+        """Offline harness plumbing test (MockTransport simulation, NOT empirical model coding success) verifying full Locate -> Read -> Patch -> Test -> Pass sequence on training task rsa-assert-int-bool."""
         ws_dir = tempfile.TemporaryDirectory()
         workspace = Path(ws_dir.name)
         shutil.copytree(RSA_REPO_SOURCE, workspace, dirs_exist_ok=True)
@@ -545,7 +691,7 @@ class AgentReliabilityTests(unittest.TestCase):
         ws_dir.cleanup()
 
     def test_reliable_agent_solves_validation_task(self) -> None:
-        """End-to-end solve test on validation task rsa-byte-size-negative."""
+        """Offline harness plumbing test (MockTransport simulation, NOT empirical model coding success) verifying full Locate -> Read -> Patch -> Test -> Pass sequence on validation task rsa-byte-size-negative."""
         ws_dir = tempfile.TemporaryDirectory()
         workspace = Path(ws_dir.name)
         shutil.copytree(RSA_REPO_SOURCE, workspace, dirs_exist_ok=True)
@@ -791,12 +937,73 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(proto.tasks[0].split, "training")
         self.assertEqual(proto.runtime_config["max_turns"], 8)
         self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(proto.runtime_config["max_truncation_recoveries"], 1)
+        self.assertEqual(proto.runtime_config["max_no_tool_recoveries"], 1)
+        self.assertEqual(proto.runtime_config["max_invalid_arg_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage7.3-recovery-v1")
+        self.assertEqual(proto.runtime_config["parser_policy_version"], "stage7.3-parser-v1")
+        self.assertNotIn("isinstance(var, bool)", proto.canonical_prompts["system_prompt"])
 
         # Validate prompt and test integrity
         test_errs = proto.validate_test_integrity()
         self.assertEqual(test_errs, [])
         prompt_errs = proto.validate_prompt_integrity()
         self.assertEqual(prompt_errs, [])
+
+    def test_preflight_recovery_policy_mismatch_rejection(self) -> None:
+        """Preflight rejection when agent config violates frozen recovery policy or versions."""
+        proto = create_stage7_reliable_pilot_protocol()
+
+        # 1. Matching config passes
+        matching_cfg = OllamaAgentConfig(
+            model=proto.target_model,
+            endpoint=proto.ollama_endpoint,
+            max_turns=proto.runtime_config["max_turns"],
+            timeout_seconds=proto.runtime_config["timeout_seconds"],
+            allow_local_inference=True,
+            temperature=proto.runtime_config["temperature"],
+            max_tokens=proto.runtime_config["max_tokens"],
+            think=proto.runtime_config["think"],
+            max_truncation_recoveries=proto.runtime_config["max_truncation_recoveries"],
+            max_no_tool_recoveries=proto.runtime_config["max_no_tool_recoveries"],
+            max_invalid_arg_recoveries=proto.runtime_config["max_invalid_arg_recoveries"],
+            recovery_policy_version=proto.runtime_config["recovery_policy_version"],
+            parser_policy_version=proto.runtime_config["parser_policy_version"],
+        )
+        self.assertEqual(proto.validate_runtime_config(matching_cfg), [])
+
+        # 2. Mismatched max_truncation_recoveries
+        bad_trunc_cfg = OllamaAgentConfig(
+            model=proto.target_model,
+            max_turns=proto.runtime_config["max_turns"],
+            timeout_seconds=proto.runtime_config["timeout_seconds"],
+            allow_local_inference=True,
+            max_truncation_recoveries=0,
+        )
+        errs = proto.validate_runtime_config(bad_trunc_cfg)
+        self.assertTrue(any("configuration.max_truncation_recoveries" in e for e in errs))
+
+        # 3. Mismatched recovery_policy_version
+        bad_rec_ver_cfg = OllamaAgentConfig(
+            model=proto.target_model,
+            max_turns=proto.runtime_config["max_turns"],
+            timeout_seconds=proto.runtime_config["timeout_seconds"],
+            allow_local_inference=True,
+            recovery_policy_version="custom-recovery-v99",
+        )
+        errs = proto.validate_runtime_config(bad_rec_ver_cfg)
+        self.assertTrue(any("configuration.recovery_policy_version" in e for e in errs))
+
+        # 4. Mismatched parser_policy_version
+        bad_parser_ver_cfg = OllamaAgentConfig(
+            model=proto.target_model,
+            max_turns=proto.runtime_config["max_turns"],
+            timeout_seconds=proto.runtime_config["timeout_seconds"],
+            allow_local_inference=True,
+            parser_policy_version="custom-parser-v99",
+        )
+        errs = proto.validate_runtime_config(bad_parser_ver_cfg)
+        self.assertTrue(any("configuration.parser_policy_version" in e for e in errs))
 
 
 if __name__ == "__main__":
