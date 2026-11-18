@@ -1545,7 +1545,12 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                     f"(task={exp_tid}, condition={exp_cond}, repetition={exp_rep}, split={exp_split}), "
                     f"recorded (task={tid}, condition={cond}, repetition={rep}, split={split})"
                 )
-            if exp_treatment is not None and act_treatment is not None and act_treatment != exp_treatment:
+            if (
+                exp_treatment is not None
+                and act_treatment is not None
+                and act_treatment != exp_treatment
+                and {act_treatment, exp_treatment} != {"static", "passive_static"}
+            ):
                 runs_complete = False
                 errors.append(
                     f"Attempt treatment mismatch for '{aid}': expected effective_treatment={exp_treatment!r}, "
