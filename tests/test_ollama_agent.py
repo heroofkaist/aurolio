@@ -126,6 +126,84 @@ class CodingToolExecutorTests(unittest.TestCase):
         self.assertEqual(res_fail["status"], "failed")
         self.assertFalse(res_fail["passed"])
 
+    def test_tool_pipeline_sequential_flow_and_safeguards(self) -> None:
+        """Deterministic offline pipeline test verifying read_file -> apply_patch -> run_tests flow and safeguards."""
+        telemetry_events = []
+        pipe_exec = CodingToolExecutor(
+            self.workspace,
+            self.test_command,
+            telemetry=telemetry_events,
+            allowed_source_prefixes=("test.py", "sub/"),
+        )
+
+        # 1. read_file
+        read_res = pipe_exec.execute("read_file", {"path": "test.py"})
+        self.assertIn("content", read_res)
+        self.assertIn("def foo():", read_res["content"])
+
+        # 2. apply_patch rejects editing test files
+        (self.workspace / "tests").mkdir()
+        (self.workspace / "tests" / "test_suite.py").write_text("def test_one(): pass\n", encoding="utf-8")
+        test_edit_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "tests/test_suite.py", "target": "pass", "replacement": "return"},
+        )
+        self.assertEqual(test_edit_res["status"], "error")
+        self.assertEqual(test_edit_res["error_type"], "PermissionError")
+        self.assertIn("forbidden", test_edit_res["error"])
+
+        # 3. apply_patch rejects non-allowlisted prefix
+        (self.workspace / "other.py").write_text("y = 1\n", encoding="utf-8")
+        pfx_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "other.py", "target": "y = 1", "replacement": "y = 2"},
+        )
+        self.assertEqual(pfx_res["status"], "error")
+        self.assertEqual(pfx_res["error_type"], "PermissionError")
+
+        # 4. apply_patch rejects missing target
+        missing_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "test.py", "target": "nonexistent_code()", "replacement": "new_code()"},
+        )
+        self.assertEqual(missing_res["status"], "error")
+        self.assertIn("not found", missing_res["error"].lower())
+
+        # 5. apply_patch rejects path traversal
+        traversal_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "../escape.py", "target": "a", "replacement": "b"},
+        )
+        self.assertEqual(traversal_res["status"], "error")
+        self.assertEqual(traversal_res["error_type"], "PermissionError")
+
+        # 6. apply_patch succeeds with exact unique target
+        patch_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "test.py", "target": "return 42\n", "replacement": "return 999\n"},
+        )
+        self.assertEqual(patch_res["status"], "success")
+        self.assertIn("test.py", pipe_exec.modified_files)
+        self.assertEqual((self.workspace / "test.py").read_text(encoding="utf-8"), "def foo():\n    return 999\n")
+
+        # 7. run_tests verifies fix
+        test_exec = CodingToolExecutor(
+            self.workspace,
+            ["python3", "-c", "with open('test.py') as f: assert '999' in f.read()"],
+            telemetry=telemetry_events,
+        )
+        run_res = test_exec.execute("run_tests", {})
+        self.assertEqual(run_res["status"], "passed")
+        self.assertTrue(run_res["passed"])
+
+        # 8. Telemetry integrity
+        self.assertIsNotNone(pipe_exec.telemetry)
+        self.assertGreater(len(pipe_exec.telemetry), 4)
+        for event in pipe_exec.telemetry:
+            self.assertIn(event.tool_name, ("read_file", "apply_patch", "run_tests", "list_files", "search_code"))
+            self.assertIsNotNone(event.arguments_sha256)
+            self.assertGreaterEqual(event.duration_ms, 0.0)
+
 
 class OllamaTargetAgentTests(unittest.TestCase):
     def setUp(self) -> None:

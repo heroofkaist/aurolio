@@ -172,6 +172,24 @@ STAGE7_4_CODING_AGENT_SYSTEM_PROMPT = (
     "- Immediately invoke run_tests after apply_patch."
 )
 
+STAGE7_5_CODING_AGENT_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file.\n"
+    "2. Apply fix with apply_patch using exact unique target and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n"
+    "- In every turn, output ONLY the tool call in <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n"
+    "- In apply_patch, target must be exact verbatim text from the file.\n"
+    "- Immediately invoke run_tests after apply_patch."
+)
+
 CODING_AGENT_SYSTEM_PROMPT = RELIABLE_CODING_AGENT_SYSTEM_PROMPT
 
 BASELINE_USER_PROMPT_TEMPLATE = (
@@ -1231,10 +1249,19 @@ class OllamaTargetAgent:
                 ):
                     truncation_recovery_count += 1
                     total_recovery_attempts += 1
+                    if self.config.recovery_policy_version.startswith("stage7.5"):
+                        if executor.modified_files:
+                            target_str = "run_tests"
+                        elif last_read_path is not None:
+                            target_str = "apply_patch"
+                        else:
+                            target_str = "read_file"
+                    else:
+                        target_str = "apply_patch or run_tests"
                     recovery_prompt = (
                         "Your previous response was truncated by the token limit without invoking a tool call. "
                         "Do not generate explanations or thought blocks. "
-                        "Immediately output ONLY the required tool call (apply_patch or run_tests)."
+                        f"Immediately output ONLY the required tool call ({target_str})."
                     )
                     messages.append({"role": "user", "content": recovery_prompt})
                     turn_diagnostics.append(
@@ -1282,13 +1309,23 @@ class OllamaTargetAgent:
                 ):
                     no_tool_recovery_count += 1
                     total_recovery_attempts += 1
+                    if self.config.recovery_policy_version.startswith("stage7.5"):
+                        if executor.modified_files:
+                            phase_instruction = "Patch has been applied. Now invoke run_tests to verify the fix."
+                        elif last_read_path is not None:
+                            phase_instruction = "You have already inspected the code. Now invoke apply_patch with exact target and replacement strings, then run_tests."
+                        else:
+                            phase_instruction = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+                    else:
+                        phase_instruction = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+
                     recovery_prompt = (
                         "No tool was called. Plain text and markdown code blocks are rejected. "
                         "To complete the task, you must invoke tools within explicit <tool_call> tags, for example:\n"
                         "<tool_call>\n"
                         '{"name": "<tool_name>", "arguments": { ... }}\n'
                         "</tool_call>\n"
-                        "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+                        f"{phase_instruction}"
                     )
                     messages.append(
                         {
