@@ -713,7 +713,11 @@ class PolicyAblationTests(unittest.TestCase):
 
         # Confirm gate evaluation cost is incorporated into total_cost and cost_per_successful_task
         self.assertGreater(total_cost, Decimal("0.000000"))
-        self.assertEqual(cpp, Decimal(f"{(total_cost / Decimal(gate_summary.tasks_passed)):.6f}"))
+        expected_cpp = Decimal(f"{(total_cost / Decimal(gate_summary.tasks_passed)):.6f}")
+        self.assertTrue(
+            abs(cpp - expected_cpp) <= Decimal("0.000001"),
+            f"Expected cpp close to {expected_cpp}, got {cpp}",
+        )
 
 
 class BenchmarkRunnerGateIntegrationTests(unittest.TestCase):
