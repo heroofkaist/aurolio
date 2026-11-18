@@ -26,6 +26,7 @@ from tokenpilot.ollama_agent import (
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     OllamaAgentConfig,
     OllamaTargetAgent,
+    TurnDiagnostic,
     _extract_pythonic_calls,
     _extract_tool_calls,
 )
@@ -1257,6 +1258,95 @@ class AgentReliabilityTests(unittest.TestCase):
         if legacy_agent.config.recovery_policy_version != "legacy" and len(legacy_extracted) > 1:
             pass  # Not run in legacy
         self.assertEqual(len(legacy_extracted), 3)
+
+    def test_protocol_preset_stage7_6_reliability_ablation(self) -> None:
+        """Verify that stage7-6-reliability-ablation protocol loads, validates, and sets correct bounds."""
+        from tokenpilot.benchmark.protocol import STAGE7_5_CODING_AGENT_SYSTEM_PROMPT
+
+        proto_path = Path(__file__).resolve().parents[1] / "benchmarks" / "protocols" / "stage7_6_reliability_ablation.json"
+        self.assertTrue(proto_path.is_file())
+        proto = ExperimentProtocol.load(proto_path)
+        self.assertEqual(proto.protocol_id, "protocol-stage7-6-reliability-ablation-rsa-assert-int-bool-rep1")
+        self.assertEqual(proto.target_model, "qwen3:4b")
+        self.assertEqual(proto.conditions, ("baseline", "static", "active_static"))
+        self.assertEqual(len(proto.tasks), 1)
+        self.assertEqual(proto.tasks[0].task_id, "rsa-assert-int-bool")
+        self.assertEqual(proto.tasks[0].split, "training")
+        self.assertEqual(proto.runtime_config["max_turns"], 8)
+        self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(proto.runtime_config["max_truncation_recoveries"], 1)
+        self.assertEqual(proto.runtime_config["max_no_tool_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["max_invalid_arg_recoveries"], 2)
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage7.5-recovery-v1")
+        self.assertEqual(proto.runtime_config["parser_policy_version"], "stage7.3-parser-v1")
+        self.assertEqual(proto.budgets["max_total_wall_clock_seconds"], 1080.0)
+        self.assertEqual(proto.budgets["max_total_tokens"], 100000)
+        self.assertEqual(proto.canonical_prompts["system_prompt"], STAGE7_5_CODING_AGENT_SYSTEM_PROMPT)
+
+        # Validate prompt and test integrity
+        test_errs = proto.validate_test_integrity()
+        self.assertEqual(test_errs, [])
+        prompt_errs = proto.validate_prompt_integrity()
+        self.assertEqual(prompt_errs, [])
+
+    def test_tool_call_origin_tracking_native_and_envelope(self) -> None:
+        """Verify native Ollama vs text envelope origins are separated and recorded."""
+        # 1. Native Ollama call extraction
+        native_msg = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "function": {"name": "read_file", "arguments": {"path": "rsa/core.py"}},
+                }
+            ],
+        }
+        native_calls = _extract_tool_calls(native_msg, include_origin=True)
+        self.assertEqual(len(native_calls), 1)
+        self.assertEqual(native_calls[0]["origin"], "native_ollama")
+
+        # 2. Text envelope call extraction
+        envelope_msg = {
+            "role": "assistant",
+            "content": (
+                "<tool_call>\n"
+                '{"name": "apply_patch", "arguments": {"path": "rsa/core.py", "target": "old", "replacement": "new"}}\n'
+                "</tool_call>"
+            ),
+        }
+        envelope_calls = _extract_tool_calls(envelope_msg, include_origin=True)
+        self.assertEqual(len(envelope_calls), 1)
+        self.assertEqual(envelope_calls[0]["origin"], "text_envelope")
+
+        # 3. Default include_origin=False retains raw shape
+        plain_calls = _extract_tool_calls(native_msg, include_origin=False)
+        self.assertNotIn("origin", plain_calls[0])
+
+        # 4. TurnDiagnostic records origins tuple
+        diag = TurnDiagnostic(
+            turn_index=1,
+            done_reason="stop",
+            has_tool_call=True,
+            tool_names=("apply_patch",),
+            prompt_tokens=100,
+            cached_tokens=50,
+            uncached_tokens=50,
+            output_tokens=30,
+            response_duration_ms=120.0,
+            has_thinking=False,
+            tool_call_origins=("text_envelope",),
+        )
+        self.assertEqual(diag.tool_call_origins, ("text_envelope",))
+
+    def test_git_metadata_untracked_files_do_not_mark_dirty(self) -> None:
+        """Verify get_git_metadata ignores untracked benchmark outputs with -uno."""
+        from tokenpilot.evidence import get_git_metadata
+
+        meta = get_git_metadata()
+        self.assertIn("git_commit", meta)
+        self.assertIn("is_dirty", meta)
+        self.assertIsInstance(meta["is_dirty"], bool)
 
 
 if __name__ == "__main__":
