@@ -310,6 +310,11 @@ class ExperimentProtocol:
             "timeout_seconds": config.timeout_seconds,
             "allow_local_inference": config.allow_local_inference,
             "think": config.think,
+            "max_truncation_recoveries": config.max_truncation_recoveries,
+            "max_no_tool_recoveries": config.max_no_tool_recoveries,
+            "max_invalid_arg_recoveries": config.max_invalid_arg_recoveries,
+            "recovery_policy_version": config.recovery_policy_version,
+            "parser_policy_version": config.parser_policy_version,
         }
         for k, v in self.runtime_config.items():
             if k in cfg_map and cfg_map[k] != v:
@@ -521,6 +526,11 @@ def build_experiment_protocol(
     compute_rate: Decimal = Decimal("2.00"),
     created_at: str = "2026-11-15T00:00:00Z",
     system_prompt: str | None = None,
+    max_truncation_recoveries: int | None = None,
+    max_no_tool_recoveries: int | None = None,
+    max_invalid_arg_recoveries: int | None = None,
+    recovery_policy_version: str | None = None,
+    parser_policy_version: str | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
@@ -579,7 +589,7 @@ def build_experiment_protocol(
         "require_independent_test_pass": True,
     }
 
-    runtime_config = {
+    runtime_config: dict[str, Any] = {
         "allow_local_inference": allow_local_inference,
         "endpoint": endpoint,
         "max_tokens": max_tokens,
@@ -589,6 +599,16 @@ def build_experiment_protocol(
         "think": think,
         "timeout_seconds": timeout_seconds,
     }
+    if max_truncation_recoveries is not None:
+        runtime_config["max_truncation_recoveries"] = max_truncation_recoveries
+    if max_no_tool_recoveries is not None:
+        runtime_config["max_no_tool_recoveries"] = max_no_tool_recoveries
+    if max_invalid_arg_recoveries is not None:
+        runtime_config["max_invalid_arg_recoveries"] = max_invalid_arg_recoveries
+    if recovery_policy_version is not None:
+        runtime_config["recovery_policy_version"] = recovery_policy_version
+    if parser_policy_version is not None:
+        runtime_config["parser_policy_version"] = parser_policy_version
 
     active_sys_prompt = system_prompt or CODING_AGENT_SYSTEM_PROMPT
     canonical_prompts = {
@@ -698,6 +718,11 @@ def create_stage7_reliable_pilot_protocol(
     repetitions: int = 1,
     max_turns: int = 8,
     timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 1,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.3-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
 ) -> ExperimentProtocol:
     """Create the frozen Stage 7.3 reliability pilot protocol.
 
@@ -717,4 +742,9 @@ def create_stage7_reliable_pilot_protocol(
         allow_local_inference=True,
         created_at="2026-11-17T12:00:00Z",
         system_prompt=RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
     )

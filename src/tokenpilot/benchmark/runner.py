@@ -2064,6 +2064,11 @@ class BenchmarkRunner:
             "timeout_seconds": self.config.timeout_seconds,
             "allow_local_inference": self.config.allow_local_inference,
             "think": self.config.think,
+            "max_truncation_recoveries": self.config.max_truncation_recoveries,
+            "max_no_tool_recoveries": self.config.max_no_tool_recoveries,
+            "max_invalid_arg_recoveries": self.config.max_invalid_arg_recoveries,
+            "recovery_policy_version": self.config.recovery_policy_version,
+            "parser_policy_version": self.config.parser_policy_version,
         }
 
         return BenchmarkReport(

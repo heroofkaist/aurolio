@@ -1,9 +1,12 @@
 """TokenPilot CLI for offline demos and explicitly authorized experiments."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from .anthropic_agent import (
     AnthropicMessagesAgent,
@@ -389,16 +392,27 @@ def main(argv: list[str] | None = None) -> None:
                     "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
                 )
 
-            agent_config = OllamaAgentConfig(
-                model=protocol.target_model,
-                endpoint=protocol.ollama_endpoint,
-                max_turns=int(protocol.runtime_config.get("max_turns", args.max_turns)),
-                timeout_seconds=float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
-                allow_local_inference=allow_local_inference,
-                temperature=float(protocol.runtime_config.get("temperature", 0.0)),
-                max_tokens=int(protocol.runtime_config.get("max_tokens", 4096)),
-                think=bool(protocol.runtime_config.get("think", False)),
-            )
+            agent_kwargs: dict[str, Any] = {
+                "model": protocol.target_model,
+                "endpoint": protocol.ollama_endpoint,
+                "max_turns": int(protocol.runtime_config.get("max_turns", args.max_turns)),
+                "timeout_seconds": float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
+                "allow_local_inference": allow_local_inference,
+                "temperature": float(protocol.runtime_config.get("temperature", 0.0)),
+                "max_tokens": int(protocol.runtime_config.get("max_tokens", 4096)),
+                "think": bool(protocol.runtime_config.get("think", False)),
+            }
+            if "max_truncation_recoveries" in protocol.runtime_config:
+                agent_kwargs["max_truncation_recoveries"] = int(protocol.runtime_config["max_truncation_recoveries"])
+            if "max_no_tool_recoveries" in protocol.runtime_config:
+                agent_kwargs["max_no_tool_recoveries"] = int(protocol.runtime_config["max_no_tool_recoveries"])
+            if "max_invalid_arg_recoveries" in protocol.runtime_config:
+                agent_kwargs["max_invalid_arg_recoveries"] = int(protocol.runtime_config["max_invalid_arg_recoveries"])
+            if "recovery_policy_version" in protocol.runtime_config:
+                agent_kwargs["recovery_policy_version"] = str(protocol.runtime_config["recovery_policy_version"])
+            if "parser_policy_version" in protocol.runtime_config:
+                agent_kwargs["parser_policy_version"] = str(protocol.runtime_config["parser_policy_version"])
+            agent_config = OllamaAgentConfig(**agent_kwargs)
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
             test_violations = protocol.validate_test_integrity()
