@@ -1,0 +1,255 @@
+{
+  "attempt_matrix": {
+    "conditions": [
+      "baseline",
+      "active_static"
+    ],
+    "expected_attempts": [
+      {
+        "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-active_static-rsa-assert-int-bool-1",
+        "condition": "active_static",
+        "effective_treatment": "active_static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      }
+    ],
+    "repetitions": 1
+  },
+  "benchmark_repo": {
+    "commit": "42b0e14ffbee+429b27a513f0",
+    "license": "Apache-2.0, MIT",
+    "name": "multi-repo (python-rsa, tinydb)",
+    "repositories": [
+      {
+        "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "license": "Apache-2.0",
+        "name": "python-rsa",
+        "test_provenance": "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/sybrenstuvel/python-rsa"
+      },
+      {
+        "commit": "429b27a513f0ad301632379e55667dd99865fb16",
+        "license": "MIT",
+        "name": "tinydb",
+        "test_provenance": "Benchmark tasks evaluate query caching, operations type safety, and storage permissions in tinydb; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/msiemens/tinydb"
+      }
+    ],
+    "test_provenance": "Multi-repository benchmark evaluating bug fixes and boundary conditions across python-rsa, tinydb; test commands and assertions are frozen for automated evaluation.",
+    "upstream_url": "https://github.com/sybrenstuvel/python-rsa, https://github.com/msiemens/tinydb"
+  },
+  "bundle_id": "evidence-20261118T171135Z-qwen3-4b",
+  "candidate_provenance": {
+    "decision": "active_static",
+    "gate_decision": null,
+    "materialized_artifacts": {
+      "active_static:rsa-assert-int-bool:1": {
+        "artifact_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "artifact_type": "metadata_catalog",
+        "file_name": "CATALOG.md",
+        "materialization_elapsed_ms": 37.84,
+        "rendered_markdown_sha256": "f0a5f00744a7a383f6ac1ae74d9491baf38975b27611cdc1dd90891c4083c57b",
+        "source": "deterministic_active_static_baseline",
+        "target_artifact_canonical_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "target_artifact_validated": true,
+        "target_repository_snapshot_hash": "2041e0af4c97e896a073527b556edf4c1fba33650b3de7edfd135306dd72705f"
+      }
+    },
+    "rationale": "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy",
+    "validation_evaluations": {}
+  },
+  "configuration": {
+    "allow_local_inference": true,
+    "benchmark_config_sha256": "4ee924adb29d879f203ed52ba17b96506664fcd3f280aa639abfa868da090307",
+    "endpoint": "http://127.0.0.1:11434",
+    "local_compute_rate_usd_per_hour": "2.00",
+    "max_invalid_arg_recoveries": 2,
+    "max_no_tool_recoveries": 2,
+    "max_tokens": 4096,
+    "max_truncation_recoveries": 1,
+    "max_turns": 8,
+    "model": "qwen3:4b",
+    "parser_policy_version": "stage7.3-parser-v1",
+    "recovery_policy_version": "stage7.5-recovery-v1",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "configuration_provenance": "authenticated_runtime",
+  "created_at": "2026-11-18T17:11:35.118581+00:00",
+  "data_origin": "observed_local",
+  "environment": {
+    "architecture": "arm64",
+    "hardware_metadata": {
+      "cpu_count": 15,
+      "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "model_id": "qwen3:4b",
+    "ollama_version": "0.40.16",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "processor": "arm",
+    "python_version": "3.14.7"
+  },
+  "file_manifest": {
+    "methodology.md": "b6dc22b48770aba99849f638d88caa5e2b987ee40b48d1f61784bc80970c04cc",
+    "runs.jsonl": "ed85b0856a78f69173d1ac89cd52ba2c8cb5ea5717679a8c102bb9a1093b77bb",
+    "summary.json": "26b46e3e9d7c3274fb61a782fcdf5de9911c44de9b7ebb6cde2a400e10ef86f0"
+  },
+  "preregistration_commitment_sha256": "71cef918f82e4d460159898b9888129575253e575b4705190a34ccc531e3ea8a",
+  "protocol": {
+    "acceptance_criteria": {
+      "forbid_cloud_billing_claims": true,
+      "forbid_misleading_savings_claims": true,
+      "min_success_rate_for_savings": 1.0,
+      "require_artifact_access_for_advantage": true,
+      "require_independent_test_pass": true
+    },
+    "attempt_matrix": [
+      {
+        "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-active_static-rsa-assert-int-bool-1",
+        "condition": "active_static",
+        "effective_treatment": "active_static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      }
+    ],
+    "budgets": {
+      "compute_rate_usd_per_hour": "2.00",
+      "max_estimated_compute_usd": "0.400000",
+      "max_external_billing_usd": "0.00",
+      "max_timeout_per_turn_seconds": 180.0,
+      "max_total_tokens": 75000,
+      "max_total_turns": 16,
+      "max_total_wall_clock_seconds": 720.0,
+      "max_turns_per_attempt": 8,
+      "total_attempts": 2
+    },
+    "canonical_prompts": {
+      "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests.",
+      "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file.\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- In apply_patch, target must be exact verbatim text from the file.\n- Immediately invoke run_tests after apply_patch.",
+      "system_prompt_sha256": "591b545d2ae2d6aace03d6a7b8d5e591aa42029e696611af33126d43706d14b5",
+      "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+    },
+    "conditions": [
+      "baseline",
+      "active_static"
+    ],
+    "created_at": "2026-11-19T02:00:00Z",
+    "execution_order": [
+      [
+        "rsa-assert-int-bool",
+        "baseline",
+        1
+      ],
+      [
+        "rsa-assert-int-bool",
+        "active_static",
+        1
+      ]
+    ],
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "ollama_endpoint": "http://127.0.0.1:11434",
+    "protocol_hash": "71cef918f82e4d460159898b9888129575253e575b4705190a34ccc531e3ea8a",
+    "protocol_id": "protocol-stage7-5-verified-repair-rsa-assert-int-bool-rep1",
+    "protocol_version": "tokenpilot-protocol-v1",
+    "repetitions": 1,
+    "runtime_config": {
+      "allow_local_inference": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "max_invalid_arg_recoveries": 2,
+      "max_no_tool_recoveries": 2,
+      "max_tokens": 4096,
+      "max_truncation_recoveries": 1,
+      "max_turns": 8,
+      "model": "qwen3:4b",
+      "parser_policy_version": "stage7.3-parser-v1",
+      "recovery_policy_version": "stage7.5-recovery-v1",
+      "temperature": 0.0,
+      "think": false,
+      "timeout_seconds": 180.0
+    },
+    "target_model": "qwen3:4b",
+    "tasks": [
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+        "failing_test_name": "test_assert_int_rejects_bool",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75",
+        "split": "training",
+        "target_file": "rsa/core.py",
+        "task_id": "rsa-assert-int-bool",
+        "task_type": "direct_file_control",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_integers",
+          "-k",
+          "test_assert_int_rejects_bool"
+        ],
+        "trusted_test_relpath": "tests/test_integers.py",
+        "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b"
+      }
+    ]
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "active_static",
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "exploratory_task_adaptation: ACTIVE_STATIC was motivated by prior inspection of this task; classified as exploratory smoke_only, not an independent generalization holdout",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "model_digest_status": "pinned",
+    "preregistration_commitment_sha256": "71cef918f82e4d460159898b9888129575253e575b4705190a34ccc531e3ea8a",
+    "preregistration_type": "internal_canonical_protocol_hash",
+    "protocol_id": "protocol-stage7-5-verified-repair-rsa-assert-int-bool-rep1",
+    "train": [
+      "rsa-assert-int-bool",
+      "tinydb-operations-increment-type"
+    ],
+    "validation": [
+      "rsa-byte-size-negative",
+      "tinydb-queries-matches-flags"
+    ]
+  },
+  "tokenpilot_dirty_working_tree": true,
+  "tokenpilot_git_commit": "748aa4e52a5636c7709765878bf0a7ef8d818fd9",
+  "uncertainty_and_limitations": [
+    "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+    "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Token and estimated compute limits are evaluated at request and turn boundaries; because inference is non-streaming, a single oversized response can exceed the declared token budget before execution halts. Any threshold breach marks the attempt failed and prohibits savings claims.",
+    "Final independent test suite grading occurs after turn loop conclusion and may extend beyond the inference wall-clock deadline.",
+    "When model_digest is null, model build identity is unpinned and local model execution authenticity cannot be cryptographically verified.",
+    "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
+    "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+    "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+    "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+    "Protocol pre-registration hash represents an internal canonical SHA-256 integrity hash of protocol commitments, not external registration on an independent registry."
+  ]
+}
