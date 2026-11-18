@@ -98,11 +98,18 @@ def prepare_benchmark_workspace(
     shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
     snapshot = WorkspaceSnapshot.capture(target_workspace)
 
-    if condition in ("baseline", "no_change"):
+    if condition in ("baseline", "no_change", "prompt_control"):
         # Pure repo environment; no navigation index files added
         return None
 
-    if condition in ("static", "static_catalog", "active_static", "active_static_catalog"):
+    if condition in (
+        "static",
+        "static_catalog",
+        "passive_static",
+        "passive_static_catalog",
+        "active_static",
+        "active_static_catalog",
+    ):
         t0 = time.perf_counter()
         catalog_md = render_catalog_markdown(snapshot)
         rendered_hash = hashlib.sha256(catalog_md.encode("utf-8")).hexdigest()
@@ -127,7 +134,11 @@ def prepare_benchmark_workspace(
             "source": (
                 "deterministic_active_static_baseline"
                 if "active_static" in condition
-                else ("selected_static_catalog" if condition == "static_catalog" else "deterministic_static_baseline")
+                else (
+                    "selected_static_catalog"
+                    if condition in ("static_catalog", "passive_static_catalog")
+                    else "deterministic_static_baseline"
+                )
             ),
             "target_artifact_validated": True,
             "materialization_elapsed_ms": mat_ms,
@@ -269,6 +280,8 @@ class ConditionSummary:
     estimated_cache_adjusted_cost_usd: str | None = None
     navigation_artifacts_accessed: int = 0
     total_navigation_artifact_reads: int = 0
+    localized_target_count: int = 0
+    total_patches_applied: int = 0
 
 
 @dataclass(frozen=True)
@@ -476,6 +489,7 @@ class BenchmarkRunner:
         system_prompt: str | None = None,
         user_prompt_template: str | None = None,
         active_static_user_prompt_template: str | None = None,
+        prompt_control_user_prompt_template: str | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -529,6 +543,7 @@ class BenchmarkRunner:
                         test_command=task.test_command,
                         workspace=workspace,
                         condition=condition,
+                        target_file=getattr(task, "target_file", None),
                         deadline=deadline,
                         allowed_source_prefixes=task_allowed_prefixes,
                         trusted_test_source=task_test_source,
@@ -543,6 +558,7 @@ class BenchmarkRunner:
                         system_prompt=system_prompt,
                         user_prompt_template=user_prompt_template,
                         active_static_user_prompt_template=active_static_user_prompt_template,
+                        prompt_control_user_prompt_template=prompt_control_user_prompt_template,
                     )
                     runs.append(run_result)
         return runs
@@ -1047,6 +1063,7 @@ class BenchmarkRunner:
             proto_sys_prompt = protocol.canonical_prompts.get("system_prompt")
             proto_user_template = protocol.canonical_prompts.get("user_prompt_template")
             proto_act_template = protocol.canonical_prompts.get("active_static_user_prompt_template")
+            proto_pc_template = protocol.canonical_prompts.get("prompt_control_user_prompt_template")
 
             arm_runs = self.run_arm(
                 condition,
@@ -1060,6 +1077,7 @@ class BenchmarkRunner:
                 system_prompt=proto_sys_prompt,
                 user_prompt_template=proto_user_template,
                 active_static_user_prompt_template=proto_act_template,
+                prompt_control_user_prompt_template=proto_pc_template,
             )
             for r in arm_runs:
                 cumulative_turns += r.turns
@@ -1098,6 +1116,8 @@ class BenchmarkRunner:
             )
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+            loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1121,6 +1141,8 @@ class BenchmarkRunner:
                 estimated_cache_adjusted_cost_usd=None,
                 navigation_artifacts_accessed=nav_accessed,
                 total_navigation_artifact_reads=nav_reads,
+                localized_target_count=loc_count,
+                total_patches_applied=patches_applied,
             )
 
         # 6. Per-task results
@@ -1268,7 +1290,7 @@ class BenchmarkRunner:
             acc_crit = protocol.acceptance_criteria
             if (
                 acc_crit.get("require_artifact_access_for_advantage", True)
-                and tp_summary.condition in ("static", "static_catalog", "active_static", "active_static_catalog")
+                and tp_summary.condition in ("static", "static_catalog", "passive_static", "passive_static_catalog", "active_static", "active_static_catalog")
                 and tp_summary.navigation_artifacts_accessed == 0
             ):
                 savings_eligible = False
@@ -1333,11 +1355,14 @@ class BenchmarkRunner:
                 "cache_telemetry_complete": r.cache_telemetry_complete,
                 "cached_tokens": r.cached_tokens,
                 "condition": r.condition,
+                "distinct_files_read": list(getattr(r, "distinct_files_read", ())),
                 "effective_treatment": r.effective_treatment or r.condition,
                 "failed_tool_calls": r.failed_tool_calls,
                 "failure_reason": r.failure_reason,
+                "first_catalog_read_turn": getattr(r, "first_catalog_read_turn", None),
                 "input_tokens": r.input_tokens,
                 "integrity_verified": r.integrity_verified,
+                "localized_target_file": getattr(r, "localized_target_file", False),
                 "model_duration_ms": r.model_duration_ms,
                 "modified_files": list(r.modified_files),
                 "native_tool_calls": getattr(r, "native_tool_calls", 0),
@@ -1345,8 +1370,10 @@ class BenchmarkRunner:
                 "navigation_artifact_access_count": r.navigation_artifact_access_count,
                 "navigation_artifact_paths": list(r.navigation_artifact_paths),
                 "output_tokens": r.output_tokens,
+                "patch_applied_count": getattr(r, "patch_applied_count", 0),
                 "recovery_attempts": getattr(r, "recovery_attempts", 0),
                 "repetition": r.repetition,
+                "search_tool_calls": getattr(r, "search_tool_calls", 0),
                 "split": r.split,
                 "success": r.success,
                 "task_id": r.task_id,
@@ -1741,6 +1768,8 @@ class BenchmarkRunner:
             )
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+            loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1764,6 +1793,8 @@ class BenchmarkRunner:
                 estimated_cache_adjusted_cost_usd=None,
                 navigation_artifacts_accessed=nav_accessed,
                 total_navigation_artifact_reads=nav_reads,
+                localized_target_count=loc_count,
+                total_patches_applied=patches_applied,
             )
 
         # Per-task results

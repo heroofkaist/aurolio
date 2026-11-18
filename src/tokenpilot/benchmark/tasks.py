@@ -68,6 +68,10 @@ class CodingTask:
     allowed_source_prefixes: tuple[str, ...] = ("rsa",)
     task_type: str = "navigation_sensitive"
     defect_origin: str = "upstream_historical"
+    historical_split: str | None = None
+    prospective_split: str | None = None
+    target_path_disclosed: bool = False
+    prior_evaluation_exposure: tuple[str, ...] = ()
 
 
 TASK_ASSERT_INT = CodingTask(
@@ -100,6 +104,15 @@ TASK_ASSERT_INT = CodingTask(
     allowed_source_prefixes=("rsa",),
     task_type="direct_file_control",
     defect_origin="upstream_historical",
+    historical_split="training",
+    prospective_split="training",
+    target_path_disclosed=True,
+    prior_evaluation_exposure=(
+        "stage7_pilot_run",
+        "stage7_cost_benchmark_run",
+        "stage7_5_verified_repair_run",
+        "stage7_6_reliability_ablation_run",
+    ),
 )
 
 TASK_BYTE_SIZE = CodingTask(
@@ -133,6 +146,10 @@ TASK_BYTE_SIZE = CodingTask(
     allowed_source_prefixes=("rsa",),
     task_type="navigation_sensitive",
     defect_origin="upstream_historical",
+    historical_split="validation",
+    prospective_split="validation",
+    target_path_disclosed=False,
+    prior_evaluation_exposure=(),
 )
 
 TASK_INT2BYTES = CodingTask(
@@ -165,6 +182,10 @@ TASK_INT2BYTES = CodingTask(
     allowed_source_prefixes=("rsa",),
     task_type="navigation_sensitive",
     defect_origin="upstream_historical",
+    historical_split="holdout",
+    prospective_split="training",
+    target_path_disclosed=False,
+    prior_evaluation_exposure=("stage7_pilot_run", "stage7_active_static_pilot_run"),
 )
 
 TASK_TINYDB_OPERATIONS_INCREMENT = CodingTask(
@@ -198,6 +219,10 @@ TASK_TINYDB_OPERATIONS_INCREMENT = CodingTask(
     allowed_source_prefixes=("tinydb",),
     task_type="direct_file_control",
     defect_origin="synthetic_injected",
+    historical_split="training",
+    prospective_split="training",
+    target_path_disclosed=True,
+    prior_evaluation_exposure=(),
 )
 
 TASK_TINYDB_QUERIES_MATCHES_FLAGS = CodingTask(
@@ -234,6 +259,10 @@ TASK_TINYDB_QUERIES_MATCHES_FLAGS = CodingTask(
     allowed_source_prefixes=("tinydb",),
     task_type="navigation_sensitive",
     defect_origin="upstream_historical",
+    historical_split="validation",
+    prospective_split="validation",
+    target_path_disclosed=False,
+    prior_evaluation_exposure=(),
 )
 
 TASK_TINYDB_STORAGE_READONLY_WRITE = CodingTask(
@@ -267,6 +296,10 @@ TASK_TINYDB_STORAGE_READONLY_WRITE = CodingTask(
     allowed_source_prefixes=("tinydb",),
     task_type="navigation_sensitive",
     defect_origin="synthetic_injected",
+    historical_split="holdout",
+    prospective_split="holdout",
+    target_path_disclosed=False,
+    prior_evaluation_exposure=(),
 )
 
 RSA_TASKS: tuple[CodingTask, ...] = (
@@ -295,7 +328,131 @@ DEFAULT_VALIDATION_TASKS: tuple[CodingTask, ...] = (TASK_BYTE_SIZE, TASK_TINYDB_
 DEFAULT_HOLDOUT_TASKS: tuple[CodingTask, ...] = (TASK_INT2BYTES, TASK_TINYDB_STORAGE_READONLY_WRITE)
 
 
-def get_task_by_id(task_id: str) -> CodingTask:
+TASK_INT2BYTES_PROSPECTIVE = CodingTask(
+    task_id="rsa-int2bytes-fill-size",
+    title="Reject negative fill_size in int2bytes",
+    description=TASK_INT2BYTES.description,
+    target_file=TASK_INT2BYTES.target_file,
+    test_command=TASK_INT2BYTES.test_command,
+    failing_test_name=TASK_INT2BYTES.failing_test_name,
+    initial_failure_reason=TASK_INT2BYTES.initial_failure_reason,
+    reference_fix_description=TASK_INT2BYTES.reference_fix_description,
+    provenance=TASK_INT2BYTES.provenance,
+    split="training",
+    repo_name=TASK_INT2BYTES.repo_name,
+    repo_upstream=TASK_INT2BYTES.repo_upstream,
+    repo_commit=TASK_INT2BYTES.repo_commit,
+    repo_license=TASK_INT2BYTES.repo_license,
+    repo_source=TASK_INT2BYTES.repo_source,
+    allowed_source_prefixes=TASK_INT2BYTES.allowed_source_prefixes,
+    task_type="navigation_sensitive",
+    defect_origin=TASK_INT2BYTES.defect_origin,
+    historical_split="holdout",
+    prospective_split="training",
+    target_path_disclosed=False,
+    prior_evaluation_exposure=("stage7_pilot_run", "stage7_active_static_pilot_run"),
+)
+
+PROSPECTIVE_TRAIN_TASKS: tuple[CodingTask, ...] = (
+    TASK_ASSERT_INT,
+    TASK_TINYDB_OPERATIONS_INCREMENT,
+    TASK_INT2BYTES_PROSPECTIVE,
+)
+PROSPECTIVE_VALIDATION_TASKS: tuple[CodingTask, ...] = (
+    TASK_BYTE_SIZE,
+    TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+)
+PROSPECTIVE_HOLDOUT_TASKS: tuple[CodingTask, ...] = (
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
+)
+
+PROSPECTIVE_BENCHMARK_TASKS: tuple[CodingTask, ...] = (
+    TASK_ASSERT_INT,
+    TASK_TINYDB_OPERATIONS_INCREMENT,
+    TASK_INT2BYTES_PROSPECTIVE,
+    TASK_BYTE_SIZE,
+    TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
+)
+
+TASK_AUDIT_CLASSIFICATIONS: dict[str, dict[str, Any]] = {
+    "rsa-assert-int-bool": {
+        "historical_split": "training",
+        "prospective_split": "training",
+        "task_type": "direct_file_control",
+        "target_path_disclosed": True,
+        "disclosed_path": "rsa/core.py",
+        "solution_leakage": False,
+        "prior_evaluation_exposure": (
+            "stage7_pilot_run",
+            "stage7_cost_benchmark_run",
+            "stage7_5_verified_repair_run",
+            "stage7_6_reliability_ablation_run",
+        ),
+        "contamination_status": "debugging_smoke_only",
+        "audit_rationale": "Task prompt explicitly discloses rsa/core.py; suitable as direct-file control or smoke test, not navigation benchmark.",
+    },
+    "tinydb-operations-increment-type": {
+        "historical_split": "training",
+        "prospective_split": "training",
+        "task_type": "direct_file_control",
+        "target_path_disclosed": True,
+        "disclosed_path": "tinydb/operations.py",
+        "solution_leakage": False,
+        "prior_evaluation_exposure": (),
+        "contamination_status": "clean_training_control",
+        "audit_rationale": "Task prompt explicitly names tinydb/operations.py; historically misdescribed as navigation-sensitive, prospectively classified as direct_file_control.",
+    },
+    "rsa-int2bytes-fill-size": {
+        "historical_split": "holdout",
+        "prospective_split": "training",
+        "task_type": "navigation_sensitive",
+        "target_path_disclosed": False,
+        "disclosed_path": None,
+        "solution_leakage": False,
+        "prior_evaluation_exposure": ("stage7_pilot_run", "stage7_active_static_pilot_run"),
+        "contamination_status": "contaminated_for_holdout_valid_for_training",
+        "audit_rationale": "Target path rsa/transform.py withheld; previously exposed in Stage 7.2 pilot, reclassified from holdout to training to protect holdout purity.",
+    },
+    "rsa-byte-size-negative": {
+        "historical_split": "validation",
+        "prospective_split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_path_disclosed": False,
+        "disclosed_path": None,
+        "solution_leakage": False,
+        "prior_evaluation_exposure": (),
+        "contamination_status": "clean_validation",
+        "audit_rationale": "Target path rsa/common.py withheld; zero prior model exposures; valid for validation strategy selection.",
+    },
+    "tinydb-queries-matches-flags": {
+        "historical_split": "validation",
+        "prospective_split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_path_disclosed": False,
+        "disclosed_path": None,
+        "solution_leakage": False,
+        "prior_evaluation_exposure": (),
+        "contamination_status": "clean_validation",
+        "audit_rationale": "Target path tinydb/queries.py withheld; zero prior model exposures; valid for validation strategy selection.",
+    },
+    "tinydb-storage-readonly-write": {
+        "historical_split": "holdout",
+        "prospective_split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_path_disclosed": False,
+        "disclosed_path": None,
+        "solution_leakage": False,
+        "prior_evaluation_exposure": (),
+        "contamination_status": "clean_holdout",
+        "audit_rationale": "Target path tinydb/storages.py withheld; zero prior model exposures; sealed for final untouched holdout evaluation.",
+    },
+}
+
+
+def get_task_by_id(task_id: str, *, prospective: bool = False) -> CodingTask:
+    if prospective and task_id == "rsa-int2bytes-fill-size":
+        return TASK_INT2BYTES_PROSPECTIVE
     for task in BENCHMARK_TASKS:
         if task.task_id == task_id:
             return task

@@ -1348,6 +1348,306 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertIn("is_dirty", meta)
         self.assertIsInstance(meta["is_dirty"], bool)
 
+    def test_git_metadata_provenance_filtering(self) -> None:
+        """Verify provenance collection ignores designated output dirs but detects untracked inputs."""
+        from tokenpilot.evidence import is_ignored_untracked_path
+
+        # Ignored output, scratch, and cache paths
+        self.assertTrue(is_ignored_untracked_path("benchmarks/evidence/stage8a_run/manifest.json"))
+        self.assertTrue(is_ignored_untracked_path("benchmarks/evidence/stage8a_run/runs.jsonl"))
+        self.assertTrue(is_ignored_untracked_path("benchmarks/stage8a_report.json"))
+        self.assertTrue(is_ignored_untracked_path(".tokenpilot/runs/benchmark.json"))
+        self.assertTrue(is_ignored_untracked_path("scratch/temp_analysis.py"))
+        self.assertTrue(is_ignored_untracked_path(".pytest_cache/v/cache/node"))
+        self.assertTrue(is_ignored_untracked_path(".ruff_cache/content/hash"))
+        self.assertTrue(is_ignored_untracked_path(".coverage"))
+        self.assertTrue(is_ignored_untracked_path(".coverage.mac.12345"))
+        self.assertTrue(is_ignored_untracked_path(".DS_Store"))
+        self.assertTrue(is_ignored_untracked_path("src/tokenpilot/__pycache__/agent.cpython-312.pyc"))
+
+        # Execution-relevant inputs that MUST NOT be ignored
+        self.assertFalse(is_ignored_untracked_path("src/tokenpilot/new_module.py"))
+        self.assertFalse(is_ignored_untracked_path("tests/test_new_feature.py"))
+        self.assertFalse(is_ignored_untracked_path("benchmarks/protocols/untracked_protocol.json"))
+        self.assertFalse(is_ignored_untracked_path("benchmarks/repos/python_rsa/rsa/injected.py"))
+        self.assertFalse(is_ignored_untracked_path("pyproject.toml"))
+
+    def test_four_arm_experiment_prompts_and_isolation(self) -> None:
+        """Verify 4-arm experimental design: length matching, template isolation, and workspace prep."""
+        import tempfile
+
+        from tokenpilot.benchmark.runner import prepare_benchmark_workspace
+        from tokenpilot.benchmark.tasks import RSA_REPO_SOURCE
+        from tokenpilot.ollama_agent import (
+            ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            BASELINE_USER_PROMPT_TEMPLATE,
+            PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        )
+
+        # 1. Format sample prompts
+        base_p = BASELINE_USER_PROMPT_TEMPLATE.format(
+            task_id="task-1", issue_description="Bug in module", test_command="pytest"
+        )
+        act_p = ACTIVE_STATIC_USER_PROMPT_TEMPLATE.format(
+            task_id="task-1", issue_description="Bug in module", test_command="pytest"
+        )
+        ctrl_p = PROMPT_CONTROL_USER_PROMPT_TEMPLATE.format(
+            task_id="task-1", issue_description="Bug in module", test_command="pytest"
+        )
+
+        # 2. PROMPT_CONTROL and BASELINE must never mention CATALOG.md or NAVIGATION.md
+        self.assertNotIn("CATALOG.md", base_p)
+        self.assertNotIn("NAVIGATION.md", base_p)
+        self.assertNotIn("CATALOG.md", ctrl_p)
+        self.assertNotIn("NAVIGATION.md", ctrl_p)
+
+        # 3. PROMPT_CONTROL and ACTIVE_STATIC length matching (within 3 words)
+        act_words = len(act_p.split())
+        ctrl_words = len(ctrl_p.split())
+        self.assertLessEqual(abs(act_words - ctrl_words), 3)
+
+        # 4. Workspace preparation across all four arms
+        with tempfile.TemporaryDirectory() as td:
+            base_ws = Path(td) / "base"
+            pass_ws = Path(td) / "pass"
+            act_ws = Path(td) / "act"
+            ctrl_ws = Path(td) / "ctrl"
+
+            meta_base = prepare_benchmark_workspace(RSA_REPO_SOURCE, base_ws, "baseline")
+            meta_pass = prepare_benchmark_workspace(RSA_REPO_SOURCE, pass_ws, "passive_static")
+            meta_act = prepare_benchmark_workspace(RSA_REPO_SOURCE, act_ws, "active_static")
+            meta_ctrl = prepare_benchmark_workspace(RSA_REPO_SOURCE, ctrl_ws, "prompt_control")
+
+            self.assertIsNone(meta_base)
+            self.assertFalse((base_ws / "CATALOG.md").exists())
+
+            self.assertIsNotNone(meta_pass)
+            self.assertTrue((pass_ws / "CATALOG.md").exists())
+
+            self.assertIsNotNone(meta_act)
+            self.assertTrue((act_ws / "CATALOG.md").exists())
+
+            self.assertIsNone(meta_ctrl)
+            self.assertFalse((ctrl_ws / "CATALOG.md").exists())
+
+    def test_benchmark_dataset_audit_and_leakage_prevention(self) -> None:
+        """Verify task classifications, target file non-disclosure, and split isolation."""
+        from tokenpilot.benchmark.runner import render_catalog_markdown
+        from tokenpilot.benchmark.tasks import (
+            BENCHMARK_TASKS,
+            PROSPECTIVE_HOLDOUT_TASKS,
+            PROSPECTIVE_TRAIN_TASKS,
+            PROSPECTIVE_VALIDATION_TASKS,
+            RSA_REPO_SOURCE,
+            TASK_AUDIT_CLASSIFICATIONS,
+        )
+        from tokenpilot.optimization.workspace import WorkspaceSnapshot
+
+        # 1. Audit every task against documented classification
+        for t in BENCHMARK_TASKS:
+            self.assertIn(t.task_id, TASK_AUDIT_CLASSIFICATIONS)
+            audit = TASK_AUDIT_CLASSIFICATIONS[t.task_id]
+            self.assertEqual(t.task_type, audit["task_type"])
+
+            if t.task_type == "navigation_sensitive":
+                # Must NOT disclose target file in prompt description or failure reason
+                self.assertNotIn(t.target_file, t.description)
+                self.assertNotIn(t.target_file, t.initial_failure_reason)
+
+        # 2. Prospective split isolation
+        train_ids = {t.task_id for t in PROSPECTIVE_TRAIN_TASKS}
+        val_ids = {t.task_id for t in PROSPECTIVE_VALIDATION_TASKS}
+        hold_ids = {t.task_id for t in PROSPECTIVE_HOLDOUT_TASKS}
+
+        self.assertEqual(train_ids & val_ids, set(), "Train and validation tasks must be disjoint")
+        self.assertEqual(train_ids & hold_ids, set(), "Train and holdout tasks must be disjoint")
+        self.assertEqual(val_ids & hold_ids, set(), "Validation and holdout tasks must be disjoint")
+
+        # 3. Holdout task must have zero prior evaluation exposures
+        for ht in PROSPECTIVE_HOLDOUT_TASKS:
+            self.assertEqual(ht.prior_evaluation_exposure, (), f"Holdout task {ht.task_id} must have 0 prior exposures")
+
+        # 4. Catalog generation does not leak task descriptions, reference fixes, or test names
+        snap = WorkspaceSnapshot.capture(RSA_REPO_SOURCE)
+        cat_md = render_catalog_markdown(snap)
+        for t in BENCHMARK_TASKS:
+            self.assertNotIn(t.failing_test_name, cat_md)
+            if t.reference_fix_description:
+                self.assertNotIn(t.reference_fix_description, cat_md)
+
+    def test_navigation_mechanism_telemetry(self) -> None:
+        """Verify CodingAgentRun records all navigation mechanism metrics accurately."""
+        import tempfile
+
+        import httpx2
+
+        from tokenpilot.ollama_agent import OllamaAgentConfig, OllamaTargetAgent
+
+        turn_idx = 0
+
+        def navigation_responder(request: httpx2.Request) -> httpx2.Response:
+            nonlocal turn_idx
+            turn_idx += 1
+            if turn_idx == 1:
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c1",
+                                    "function": {
+                                        "name": "list_files",
+                                        "arguments": {"directory": "."},
+                                    },
+                                }
+                            ],
+                        },
+                        "prompt_eval_count": 50,
+                        "eval_count": 20,
+                        "done_reason": "stop",
+                    },
+                )
+            elif turn_idx == 2:
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c2",
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": {"path": "CATALOG.md"},
+                                    },
+                                }
+                            ],
+                        },
+                        "prompt_eval_count": 100,
+                        "eval_count": 25,
+                        "done_reason": "stop",
+                    },
+                )
+            elif turn_idx == 3:
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c3",
+                                    "function": {
+                                        "name": "read_file",
+                                        "arguments": {"path": "rsa/transform.py"},
+                                    },
+                                }
+                            ],
+                        },
+                        "prompt_eval_count": 150,
+                        "eval_count": 30,
+                        "done_reason": "stop",
+                    },
+                )
+            elif turn_idx == 4:
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c4",
+                                    "function": {
+                                        "name": "apply_patch",
+                                        "arguments": {
+                                            "path": "rsa/transform.py",
+                                            "target": "old text here\n",
+                                            "replacement": "new text here\n",
+                                        },
+                                    },
+                                },
+                                {
+                                    "id": "c5",
+                                    "function": {
+                                        "name": "run_tests",
+                                        "arguments": {},
+                                    },
+                                },
+                            ],
+                        },
+                        "prompt_eval_count": 200,
+                        "eval_count": 35,
+                        "done_reason": "stop",
+                    },
+                )
+            raise AssertionError(f"Unexpected turn {turn_idx}")
+
+        client = httpx2.Client(transport=httpx2.MockTransport(navigation_responder))
+        cfg = OllamaAgentConfig(model="qwen3:4b", allow_local_inference=True)
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "CATALOG.md").write_text("# Catalog\n- rsa/transform.py\n", encoding="utf-8")
+            (ws / "rsa").mkdir(parents=True, exist_ok=True)
+            (ws / "rsa" / "transform.py").write_text("old text here\n", encoding="utf-8")
+
+            with OllamaTargetAgent(cfg, http_client=client) as agent:
+                run = agent.run_task(
+                    task_id="rsa-int2bytes-fill-size",
+                    issue_description="Reject negative fill_size",
+                    test_command=("python3", "-c", "import sys; sys.exit(0)"),
+                    workspace=ws,
+                    condition="active_static",
+                    target_file="rsa/transform.py",
+                )
+
+                self.assertTrue(run.success, f"Run failed: {run.failure_reason}, output: {run.task_output}")
+                self.assertTrue(run.accessed_navigation_artifact)
+                self.assertEqual(run.navigation_artifact_access_count, 1)
+                self.assertEqual(run.first_catalog_read_turn, 2)
+                self.assertEqual(run.search_tool_calls, 1)
+                self.assertTrue(run.localized_target_file)
+                self.assertEqual(run.patch_applied_count, 1)
+                self.assertIn("CATALOG.md", run.distinct_files_read)
+                self.assertIn("rsa/transform.py", run.distinct_files_read)
+
+    def test_protocol_preset_stage8a_navigation_ablation(self) -> None:
+        """Verify stage8a-navigation-ablation protocol loads, validates, and sets correct bounds."""
+        from tokenpilot.benchmark.protocol import create_stage8a_navigation_ablation_protocol
+
+        proto = create_stage8a_navigation_ablation_protocol()
+        self.assertEqual(
+            proto.conditions,
+            ("baseline", "passive_static", "active_static", "prompt_control"),
+        )
+        self.assertEqual(len(proto.tasks), 1)
+        self.assertEqual(proto.tasks[0].task_id, "rsa-int2bytes-fill-size")
+        self.assertEqual(proto.tasks[0].split, "training")
+        self.assertEqual(proto.budgets["total_attempts"], 4)
+        self.assertEqual(proto.budgets["max_total_turns"], 32)
+        self.assertEqual(proto.budgets["max_total_tokens"], 150_000)
+
+        # Preflight validation must pass cleanly
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+        test_violations = proto.validate_test_integrity()
+        self.assertEqual(test_violations, [])
+
 
 if __name__ == "__main__":
     unittest.main()
