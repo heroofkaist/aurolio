@@ -1,0 +1,402 @@
+{
+  "attempt_matrix": {
+    "conditions": [
+      "baseline"
+    ],
+    "expected_attempts": [
+      {
+        "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "repetitions": 1
+  },
+  "benchmark_repo": {
+    "commit": "42b0e14ffbee+429b27a513f0",
+    "license": "Apache-2.0, MIT",
+    "name": "multi-repo (python-rsa, tinydb)",
+    "repositories": [
+      {
+        "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "license": "Apache-2.0",
+        "name": "python-rsa",
+        "test_provenance": "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/sybrenstuvel/python-rsa"
+      },
+      {
+        "commit": "429b27a513f0ad301632379e55667dd99865fb16",
+        "license": "MIT",
+        "name": "tinydb",
+        "test_provenance": "Benchmark tasks evaluate query caching, operations type safety, and storage permissions in tinydb; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/msiemens/tinydb"
+      }
+    ],
+    "test_provenance": "Multi-repository benchmark evaluating bug fixes and boundary conditions across python-rsa, tinydb; test commands and assertions are frozen for automated evaluation.",
+    "upstream_url": "https://github.com/sybrenstuvel/python-rsa, https://github.com/msiemens/tinydb"
+  },
+  "bundle_id": "evidence-20261119T161543Z-qwen2.5-coder-7b",
+  "candidate_provenance": {
+    "decision": "no_change",
+    "gate_decision": null,
+    "materialized_artifacts": {},
+    "rationale": "Frozen experiment protocol baseline comparison",
+    "validation_evaluations": {}
+  },
+  "configuration": {
+    "allow_local_inference": true,
+    "benchmark_config_sha256": "1c6895829dd9d2a22367c37b806261ac2a6ef1e3b6a3c4c476569c6320743187",
+    "endpoint": "http://127.0.0.1:11434",
+    "local_compute_rate_usd_per_hour": "2.00",
+    "max_invalid_arg_recoveries": 2,
+    "max_no_tool_recoveries": 2,
+    "max_tokens": 4096,
+    "max_truncation_recoveries": 1,
+    "max_turns": 8,
+    "model": "qwen2.5-coder:7b",
+    "parser_policy_version": "stage7.3-parser-v1",
+    "recovery_policy_version": "stage9-model-agnostic-v1",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "configuration_provenance": "authenticated_runtime",
+  "created_at": "2026-11-19T16:15:43.806291+00:00",
+  "data_origin": "observed_local",
+  "environment": {
+    "architecture": "arm64",
+    "hardware_metadata": {
+      "cpu_count": 15,
+      "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "model_digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "model_id": "qwen2.5-coder:7b",
+    "ollama_version": "0.40.16",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "processor": "arm",
+    "python_version": "3.14.7"
+  },
+  "file_manifest": {
+    "methodology.md": "1ab02e55826a04300211f6c31c69b818a401d0dd9b43d0eb646f8ce800980591",
+    "runs.jsonl": "b29559258316d26b58be06d87880adc8b4281184863f76085cf3dd43e3f349c7",
+    "summary.json": "af98054b9d9de0ab3c9cf2e5fe1dd3c3a13354305788ccd6b54789d0ec0697b7"
+  },
+  "preregistration_commitment_sha256": "0926e08dca9b38aa1cb8ac67a1033d6fdb608761d4ff82893a58b39824a6db52",
+  "protocol": {
+    "acceptance_criteria": {
+      "forbid_cloud_billing_claims": true,
+      "forbid_misleading_savings_claims": true,
+      "min_success_rate_for_savings": 1.0,
+      "require_artifact_access_for_advantage": true,
+      "require_independent_test_pass": true
+    },
+    "attempt_matrix": [
+      {
+        "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "budgets": {
+      "compute_rate_usd_per_hour": "2.00",
+      "max_estimated_compute_usd": "0.300000",
+      "max_external_billing_usd": "0.00",
+      "max_timeout_per_turn_seconds": 180.0,
+      "max_total_tokens": 100000,
+      "max_total_turns": 16,
+      "max_total_wall_clock_seconds": 540.0,
+      "max_turns_per_attempt": 8,
+      "total_attempts": 2
+    },
+    "canonical_prompts": {
+      "arm_prompts": {
+        "baseline": {
+          "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+          "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+          "tools_schema": [
+            {
+              "function": {
+                "description": "List repository files and directories relative to the workspace root.",
+                "name": "list_files",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "directory": {
+                      "description": "Relative directory path to list (default: '.')",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "Search for a keyword, substring, or regex in repository files.",
+                "name": "search_code",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "description": "Optional relative path or directory to limit search (default: '.').",
+                      "type": "string"
+                    },
+                    "query": {
+                      "description": "Text or regex pattern to search for.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "Read contents of a source file in the repository.",
+                "name": "read_file",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end_line": {
+                      "description": "Optional 1-based end line number to read to.",
+                      "type": "integer"
+                    },
+                    "path": {
+                      "description": "Relative path of the file to read.",
+                      "type": "string"
+                    },
+                    "start_line": {
+                      "description": "Optional 1-based start line number to read from.",
+                      "type": "integer"
+                    },
+                    "structured": {
+                      "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "Apply a validated search-and-replace edit to an existing file.",
+                "name": "apply_patch",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end_line": {
+                      "description": "Optional 1-based end line number for anchored replacement.",
+                      "type": "integer"
+                    },
+                    "expected_file_hash": {
+                      "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Relative path of the file to modify.",
+                      "type": "string"
+                    },
+                    "replacement": {
+                      "description": "The new replacement text to insert.",
+                      "type": "string"
+                    },
+                    "start_line": {
+                      "description": "Optional 1-based start line number for anchored replacement.",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "description": "The exact existing text block to be replaced.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "target",
+                    "replacement"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "Run the task's allowlisted test suite in the isolated workspace.",
+                "name": "run_tests",
+                "parameters": {
+                  "additionalProperties": false,
+                  "properties": {},
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ],
+          "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8",
+          "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+          "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724"
+        }
+      },
+      "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+      "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+      "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+    },
+    "conditions": [
+      "baseline"
+    ],
+    "created_at": "2026-11-20T01:00:00Z",
+    "execution_order": [
+      [
+        "rsa-assert-int-bool",
+        "baseline",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "baseline",
+        1
+      ]
+    ],
+    "model_digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "ollama_endpoint": "http://127.0.0.1:11434",
+    "protocol_hash": "0926e08dca9b38aa1cb8ac67a1033d6fdb608761d4ff82893a58b39824a6db52",
+    "protocol_id": "protocol-stage9a1-stronger-model-baseline-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+    "protocol_version": "tokenpilot-protocol-v1",
+    "repetitions": 1,
+    "runtime_config": {
+      "allow_local_inference": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "max_invalid_arg_recoveries": 2,
+      "max_no_tool_recoveries": 2,
+      "max_tokens": 4096,
+      "max_truncation_recoveries": 1,
+      "max_turns": 8,
+      "model": "qwen2.5-coder:7b",
+      "parser_policy_version": "stage7.3-parser-v1",
+      "recovery_policy_version": "stage9-model-agnostic-v1",
+      "temperature": 0.0,
+      "think": false,
+      "timeout_seconds": 180.0
+    },
+    "target_model": "qwen2.5-coder:7b",
+    "tasks": [
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+        "failing_test_name": "test_assert_int_rejects_bool",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75",
+        "split": "training",
+        "target_file": "rsa/core.py",
+        "task_id": "rsa-assert-int-bool",
+        "task_type": "direct_file_control",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_integers",
+          "-k",
+          "test_assert_int_rejects_bool"
+        ],
+        "trusted_test_relpath": "tests/test_integers.py",
+        "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b"
+      },
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+        "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75",
+        "split": "training",
+        "target_file": "rsa/transform.py",
+        "task_id": "rsa-int2bytes-fill-size",
+        "task_type": "navigation_sensitive",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_transform",
+          "-k",
+          "test_raises_ValueError_when_negative_fill_size"
+        ],
+        "trusted_test_relpath": "tests/test_transform.py",
+        "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd"
+      }
+    ]
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "no_holdout_tasks_evaluated: run evaluated training/development tasks only; cannot claim independent generalization",
+    "model_digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    "model_digest_status": "pinned",
+    "preregistration_commitment_sha256": "0926e08dca9b38aa1cb8ac67a1033d6fdb608761d4ff82893a58b39824a6db52",
+    "preregistration_type": "internal_canonical_protocol_hash",
+    "protocol_id": "protocol-stage9a1-stronger-model-baseline-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+    "train": [
+      "rsa-assert-int-bool",
+      "tinydb-operations-increment-type"
+    ],
+    "validation": [
+      "rsa-byte-size-negative",
+      "tinydb-queries-matches-flags"
+    ]
+  },
+  "tokenpilot_dirty_working_tree": false,
+  "tokenpilot_git_commit": "fe45cdf7002c23a1d70c5751c1574fede09c018c",
+  "uncertainty_and_limitations": [
+    "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+    "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Token and estimated compute limits are evaluated at request and turn boundaries; because inference is non-streaming, a single oversized response can exceed the declared token budget before execution halts. Any threshold breach marks the attempt failed and prohibits savings claims.",
+    "Final independent test suite grading occurs after turn loop conclusion and may extend beyond the inference wall-clock deadline.",
+    "When model_digest is null, model build identity is unpinned and local model execution authenticity cannot be cryptographically verified.",
+    "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
+    "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+    "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+    "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+    "Protocol pre-registration hash represents an internal canonical SHA-256 integrity hash of protocol commitments, not external registration on an independent registry."
+  ]
+}
