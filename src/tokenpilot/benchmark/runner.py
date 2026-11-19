@@ -972,9 +972,17 @@ class BenchmarkRunner:
                 "classified as exploratory smoke_only, not an independent generalization holdout"
             )
             benchmark_mode = "smoke_only"
-        elif len(protocol_holdout_ids) <= 1:
+        elif len(protocol.tasks) <= 1:
             is_sealed = False
             unsealed_reason = "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"
+            benchmark_mode = "smoke_only"
+        elif len(protocol_holdout_ids) == 0:
+            is_sealed = False
+            unsealed_reason = "no_holdout_tasks_evaluated: run evaluated training/development tasks only; cannot claim independent generalization"
+            benchmark_mode = "smoke_only"
+        elif len(protocol_holdout_ids) == 1:
+            is_sealed = False
+            unsealed_reason = "incomplete_holdout_split: holdout split contains fewer than 2 tasks; cannot claim independent generalization"
             benchmark_mode = "smoke_only"
 
         # 4. Budget limits and monotonic deadline

@@ -97,3 +97,32 @@
 - **Remediation in Stage 8B.2**:
   - Implemented immutable per-arm prompt definitions (`arm_prompts` in `canonical_prompts`) binding each condition to its own matching system prompt, user prompt, and advertised tool schema.
   - Implemented preflight validation in `validate_prompt_integrity` and `OllamaTargetAgent.run_task` that strictly rejects any arm whose prompt references a tool absent from its advertised tool schema (`ProtocolToolPromptMismatchError`).
+
+---
+
+## Erratum E-20261119-07: Stage 8B.2 Diagnostic Inconsistency (`tests_failed` on Unmodified Workspace) & Split Metadata
+
+- **Affected Evidence Run**: `benchmarks/evidence/stage8b2_small_model_reliability_run/` (`bundle_id: evidence-20261119T114004Z-qwen3-4b`, attempt `run-structured_v2_editing-rsa-assert-int-bool-1`)
+- **Reported Diagnostic Discrepancy**:
+  In `runs.jsonl`:
+  - `failure_reason = "tests_failed"`
+  - `execution_phase = "PATCH_REJECTED"`
+  - `patch_applied_count = 0`
+  - `modified_files = []`
+  - Agent `run_tests` invocations: `0`
+- **Root Cause Analysis (Failure Reason)**:
+  During attempt `run-structured_v2_editing-rsa-assert-int-bool-1`, the agent called `replace_lines_v2` with an out-of-bounds line range, which was rejected by the executor (`failure_category="INVALID_LINE_RANGE"`). The turn loop terminated when the agent exhausted its turn budget without applying an edit. The post-run grading harness then ran the independent test command `test_command` against the workspace. Because the workspace was completely unmodified (`modified_files = []`), the pre-existing repository bug caused the independent test suite to exit non-zero. Because `failure_reason` was `None`, line 2601 of `src/tokenpilot/ollama_agent.py` defaulted to `"tests_failed"`. This conflated an edit rejection (`edit_rejected` on an unpatched repo) with an independent test failure on a submitted repair (`tests_failed`).
+- **Root Cause Analysis (Split Metadata)**:
+  In `manifest.json`, `splits.holdout_unsealed_reason` was recorded as `"single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"` despite evaluating two tasks (`rsa-assert-int-bool` and `rsa-int2bytes-fill-size`). In `runner.py:975`, the condition `elif len(protocol_holdout_ids) <= 1:` triggered because both tasks were configured on the `training` split (`len(protocol_holdout_ids) == 0`). The code unconditionally assigned the `single_task_run` message whenever holdout task count was $\le 1$, misattributing a training-only multi-task run to a single-task run.
+- **Remediation in Stage 9A**:
+  1. **Refined Failure Taxonomy in `OllamaTargetAgent`**:
+     - `edit_rejected`: Agent attempted an edit (`apply_patch`, `replace_lines`, `replace_lines_v2`), but the edit was rejected and no valid patch was applied (`len(modified_files) == 0`).
+     - `agent_tests_failed`: Agent called `run_tests` during turn execution, but tests failed and no valid fix was completed before termination (`len(modified_files) == 0`).
+     - `turn_limit_reached`: Agent exhausted the turn budget without applying a fix or concluding (`len(modified_files) == 0`).
+     - `no_repair_submitted`: Agent concluded without attempting an edit or running tests (`len(modified_files) == 0`).
+     - `tests_failed`: Independent test suite failed on a modified workspace (`len(modified_files) > 0`).
+  2. **Accurate Split Isolation Reasons in `BenchmarkRunner`**:
+     - `no_holdout_tasks_evaluated`: Run evaluated training/development tasks only (`len(protocol_holdout_ids) == 0`).
+     - `single_task_run`: Exactly one task was evaluated across all splits (`len(protocol.tasks) <= 1`).
+     - `incomplete_holdout_split`: Holdout split contains fewer than 2 tasks (`len(protocol_holdout_ids) == 1`).
+
