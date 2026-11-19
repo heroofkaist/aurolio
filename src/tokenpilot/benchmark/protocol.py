@@ -27,6 +27,10 @@ from ..ollama_agent import (
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+    STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+    STAGE8B_USER_PROMPT_TEMPLATE,
     OllamaAgentConfig,
 )
 from .tasks import (
@@ -337,6 +341,7 @@ class ExperimentProtocol:
             RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
             STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
             STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -351,7 +356,11 @@ class ExperimentProtocol:
 
         # 2. Baseline user prompt template check
         user_template = c_prompts.get("user_prompt_template", "")
-        if user_template != BASELINE_USER_PROMPT_TEMPLATE:
+        allowed_user_templates = (
+            BASELINE_USER_PROMPT_TEMPLATE,
+            STAGE8B_USER_PROMPT_TEMPLATE,
+        )
+        if user_template not in allowed_user_templates:
             violations.append(
                 "canonical_prompts.user_prompt_template mismatch: protocol template does not match active agent execution template"
             )
@@ -362,7 +371,11 @@ class ExperimentProtocol:
             or "active_static_user_prompt_template" in c_prompts
         ):
             act_template = c_prompts.get("active_static_user_prompt_template", "")
-            if act_template != ACTIVE_STATIC_USER_PROMPT_TEMPLATE:
+            allowed_active_templates = (
+                ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+                STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            )
+            if act_template not in allowed_active_templates:
                 violations.append(
                     "canonical_prompts.active_static_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
@@ -373,7 +386,11 @@ class ExperimentProtocol:
             or "prompt_control_user_prompt_template" in c_prompts
         ):
             pc_template = c_prompts.get("prompt_control_user_prompt_template", "")
-            if pc_template != PROMPT_CONTROL_USER_PROMPT_TEMPLATE:
+            allowed_pc_templates = (
+                PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+                STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+            )
+            if pc_template not in allowed_pc_templates:
                 violations.append(
                     "canonical_prompts.prompt_control_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
@@ -554,6 +571,9 @@ def build_experiment_protocol(
     parser_policy_version: str | None = None,
     max_total_wall_clock_seconds: float | None = None,
     max_total_tokens: int | None = None,
+    user_prompt_template: str | None = None,
+    active_static_user_prompt_template: str | None = None,
+    prompt_control_user_prompt_template: str | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
@@ -645,12 +665,16 @@ def build_experiment_protocol(
     canonical_prompts = {
         "system_prompt": active_sys_prompt,
         "system_prompt_sha256": hashlib.sha256(active_sys_prompt.encode("utf-8")).hexdigest(),
-        "user_prompt_template": BASELINE_USER_PROMPT_TEMPLATE,
+        "user_prompt_template": user_prompt_template or BASELINE_USER_PROMPT_TEMPLATE,
     }
     if any(c in ("active_static", "active_static_catalog") for c in cond_list):
-        canonical_prompts["active_static_user_prompt_template"] = ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+        canonical_prompts["active_static_user_prompt_template"] = (
+            active_static_user_prompt_template or ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+        )
     if any(c in ("prompt_control", "prompt_control_catalog") for c in cond_list):
-        canonical_prompts["prompt_control_user_prompt_template"] = PROMPT_CONTROL_USER_PROMPT_TEMPLATE
+        canonical_prompts["prompt_control_user_prompt_template"] = (
+            prompt_control_user_prompt_template or PROMPT_CONTROL_USER_PROMPT_TEMPLATE
+        )
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -949,6 +973,56 @@ def create_stage8a_navigation_ablation_protocol(
         allow_local_inference=True,
         created_at=created_at,
         system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b_repair_reliability_protocol(
+    task: CodingTask | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T03:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B repair reliability & leakage-free navigation protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace with leakage-free prompt
+      - Passive Static: CATALOG.md in root, unguided leakage-free prompt
+      - Active Static: CATALOG.md in root, explicit catalog instruction
+      - Prompt Control: Clean workspace, length-matched neutral navigation prompt
+    """
+    from .tasks import TASK_INT2BYTES_PROSPECTIVE
+
+    target_task = task or TASK_INT2BYTES_PROSPECTIVE
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b-repair-reliability-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "passive_static", "active_static", "prompt_control"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B_USER_PROMPT_TEMPLATE,
+        active_static_user_prompt_template=STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+        prompt_control_user_prompt_template=STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
         max_truncation_recoveries=max_truncation_recoveries,
         max_no_tool_recoveries=max_no_tool_recoveries,
         max_invalid_arg_recoveries=max_invalid_arg_recoveries,

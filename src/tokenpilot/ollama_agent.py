@@ -111,6 +111,18 @@ CODING_TOOL_SCHEMAS = (
                         "type": "string",
                         "description": "The new replacement text to insert.",
                     },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "Optional 1-based start line number for anchored replacement.",
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "Optional 1-based end line number for anchored replacement.",
+                    },
+                    "expected_file_hash": {
+                        "type": "string",
+                        "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                    },
                 },
                 "required": ["path", "target", "replacement"],
                 "additionalProperties": False,
@@ -190,6 +202,25 @@ STAGE7_5_CODING_AGENT_SYSTEM_PROMPT = (
     "- Immediately invoke run_tests after apply_patch."
 )
 
+STAGE8B_CODING_AGENT_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file.\n"
+    "2. Apply fix with apply_patch using exact unique target and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n"
+    "- In every turn, output ONLY the tool call in <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n"
+    "- In apply_patch, target must be exact verbatim text from the file (or specify start_line and end_line).\n"
+    "- Invoke run_tests ONLY after apply_patch has successfully modified the code."
+)
+
 CODING_AGENT_SYSTEM_PROMPT = RELIABLE_CODING_AGENT_SYSTEM_PROMPT
 
 BASELINE_USER_PROMPT_TEMPLATE = (
@@ -213,6 +244,26 @@ PROMPT_CONTROL_USER_PROMPT_TEMPLATE = (
     "Failing Test Command:\n{test_command}\n\n"
     "Careful repository navigation and structural inspection are recommended. "
     "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+)
+
+STAGE8B_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "A repository navigation catalog is available at CATALOG.md. "
+    "Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Careful repository navigation and structural inspection are recommended. "
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
 )
 
 
@@ -287,6 +338,7 @@ class CodingToolExecutor:
         test_timeout_seconds: float = 20.0,
         allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
+        require_modifications_for_tests: bool = False,
     ):
         self.workspace_root = workspace_root.resolve(strict=True)
         if not self.workspace_root.is_dir():
@@ -303,9 +355,11 @@ class CodingToolExecutor:
         self.trusted_test_source = (
             trusted_test_source.resolve(strict=True) if trusted_test_source else None
         )
+        self.require_modifications_for_tests = require_modifications_for_tests
         self._turn_index = 0
         self._event_sequence = 0
         self._modified_files: set[str] = set()
+        self._edit_history: list[dict[str, Any]] = []
 
     def set_turn(self, turn_index: int) -> None:
         self._turn_index = turn_index
@@ -313,6 +367,10 @@ class CodingToolExecutor:
     @property
     def modified_files(self) -> tuple[str, ...]:
         return tuple(sorted(self._modified_files))
+
+    @property
+    def edit_history(self) -> tuple[dict[str, Any], ...]:
+        return tuple(self._edit_history)
 
     def _resolve_safe_path(self, rel_path: str) -> Path:
         if not isinstance(rel_path, str) or not rel_path.strip():
@@ -352,8 +410,16 @@ class CodingToolExecutor:
                     str(arguments.get("path", "")),
                     str(arguments.get("target", "")),
                     str(arguments.get("replacement", "")),
+                    start_line=arguments.get("start_line"),
+                    end_line=arguments.get("end_line"),
+                    expected_file_hash=arguments.get("expected_file_hash"),
                 )
             elif name == "run_tests":
+                if self.require_modifications_for_tests and not self._modified_files:
+                    raise ValueError(
+                        "Cannot run tests before applying a fix. No workspace files have been modified yet. "
+                        "Please inspect the codebase with read_file, fix the bug with apply_patch, and only call run_tests after the patch succeeds."
+                    )
                 result = self._run_tests()
             else:
                 raise ValueError(f"Unknown tool: {name}")
@@ -449,7 +515,15 @@ class CodingToolExecutor:
             "content": sliced_content,
         }
 
-    def _apply_patch(self, path: str, target: str, replacement: str) -> dict[str, Any]:
+    def _apply_patch(
+        self,
+        path: str,
+        target: str,
+        replacement: str,
+        start_line: int | None = None,
+        end_line: int | None = None,
+        expected_file_hash: str | None = None,
+    ) -> dict[str, Any]:
         if not target:
             raise ValueError("target string cannot be empty")
         file_path = self._resolve_safe_path(path)
@@ -474,26 +548,137 @@ class CodingToolExecutor:
             raise FileNotFoundError(f"File not found: {path}")
 
         content = file_path.read_text(encoding="utf-8")
-        occurrences = content.count(target)
-        if occurrences == 0:
-            raise ValueError(
-                f"Target block not found in {path}. Please check surrounding whitespace/context."
-            )
-        if occurrences > 1:
-            raise ValueError(
-                f"Target block occurs {occurrences} times in {path}. "
-                "Provide more surrounding context to make replacement unambiguous."
-            )
 
-        new_content = content.replace(target, replacement, 1)
+        # Stale file hash precondition check
+        current_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if expected_file_hash is not None:
+            clean_exp_hash = expected_file_hash.strip().lower()
+            if not current_hash.startswith(clean_exp_hash):
+                raise ValueError(
+                    f"Stale file precondition: expected file hash {clean_exp_hash}, "
+                    f"but current SHA-256 is {current_hash[:16]}... Please re-read {path} before patching."
+                )
+
+        lines = content.splitlines(keepends=True)
+        total_lines = len(lines)
+        edit_applied = False
+        new_content = ""
+        matched_mode = "exact_substring"
+
+        # 1. Line-range anchored matching mode (if start_line is provided)
+        if start_line is not None:
+            s_line = max(1, int(start_line))
+            e_line = total_lines if end_line is None else min(total_lines, max(s_line, int(end_line)))
+            if s_line > total_lines:
+                raise ValueError(f"start_line ({s_line}) exceeds total file lines ({total_lines}).")
+
+            slice_lines = lines[s_line - 1 : e_line]
+            slice_text = "".join(slice_lines)
+
+            # Check exact match with slice
+            if slice_text == target:
+                new_slice = replacement if replacement.endswith("\n") or not slice_text.endswith("\n") else replacement + "\n"
+                new_content = "".join(lines[: s_line - 1]) + new_slice + "".join(lines[e_line:])
+                edit_applied = True
+                matched_mode = "line_range_exact"
+            elif slice_text.replace("\r\n", "\n") == target.replace("\r\n", "\n"):
+                new_slice = replacement if replacement.endswith("\n") or not slice_text.endswith("\n") else replacement + "\n"
+                new_content = "".join(lines[: s_line - 1]) + new_slice + "".join(lines[e_line:])
+                edit_applied = True
+                matched_mode = "line_range_normalized_newlines"
+            else:
+                slice_stripped = [line.rstrip() for line in slice_lines]
+                target_stripped = [line.rstrip() for line in target.splitlines()]
+                if slice_stripped == target_stripped:
+                    new_slice = replacement if replacement.endswith("\n") or not slice_text.endswith("\n") else replacement + "\n"
+                    new_content = "".join(lines[: s_line - 1]) + new_slice + "".join(lines[e_line:])
+                    edit_applied = True
+                    matched_mode = "line_range_trimmed"
+                else:
+                    raise ValueError(
+                        f"Target block does not match file lines {s_line}..{e_line} in {path}. "
+                        "Please inspect line numbers with read_file."
+                    )
+
+        # 2. Global search matching mode (when start_line is None)
+        if not edit_applied:
+            occurrences = content.count(target)
+            if occurrences == 1:
+                new_content = content.replace(target, replacement, 1)
+                edit_applied = True
+                matched_mode = "exact_substring"
+            elif occurrences > 1:
+                raise ValueError(
+                    f"Target block occurs {occurrences} times in {path}. "
+                    "Provide more surrounding context or specify start_line and end_line to make replacement unambiguous."
+                )
+            else:
+                # Try normalized line endings (\r\n vs \n)
+                content_lf = content.replace("\r\n", "\n")
+                target_lf = target.replace("\r\n", "\n")
+                occurrences_lf = content_lf.count(target_lf)
+                if occurrences_lf == 1:
+                    replacement_lf = replacement.replace("\r\n", "\n")
+                    new_content = content_lf.replace(target_lf, replacement_lf, 1)
+                    edit_applied = True
+                    matched_mode = "exact_substring_normalized_newlines"
+                elif occurrences_lf > 1:
+                    raise ValueError(
+                        f"Target block occurs {occurrences_lf} times in {path} (with normalized newlines). "
+                        "Provide more surrounding context or specify start_line and end_line."
+                    )
+                else:
+                    # Try trimmed multi-line anchor if target has multiple lines
+                    target_lines = [line.rstrip() for line in target.splitlines() if line.strip()]
+                    if len(target_lines) >= 2:
+                        file_lines = [line.rstrip() for line in content.splitlines()]
+                        window_size = len(target_lines)
+                        matches = []
+                        for idx in range(len(file_lines) - window_size + 1):
+                            if file_lines[idx : idx + window_size] == target_lines:
+                                matches.append(idx)
+                        if len(matches) == 1:
+                            match_start = matches[0]
+                            match_end = match_start + window_size
+                            orig_lines = content.splitlines(keepends=True)
+                            rep_lines = replacement if replacement.endswith("\n") else replacement + "\n"
+                            new_content = "".join(orig_lines[:match_start]) + rep_lines + "".join(orig_lines[match_end:])
+                            edit_applied = True
+                            matched_mode = "multiline_stripped_unique_anchor"
+                        elif len(matches) > 1:
+                            raise ValueError(
+                                f"Target lines match {len(matches)} distinct locations in {path}. "
+                                "Specify start_line and end_line to disambiguate."
+                            )
+
+            if not edit_applied:
+                raise ValueError(
+                    f"Target block not found in {path}. Suggestions: "
+                    "1) Call read_file to check exact indentation and context. "
+                    "2) Pass start_line and end_line to use line-anchored replacement."
+                )
+
         file_path.write_text(new_content, encoding="utf-8")
         self._modified_files.add(rel_posix)
+        new_hash = hashlib.sha256(new_content.encode("utf-8")).hexdigest()
+        edit_entry = {
+            "path": rel_posix,
+            "matched_mode": matched_mode,
+            "replaced_bytes": len(target.encode("utf-8")),
+            "new_bytes": len(replacement.encode("utf-8")),
+            "new_file_hash": new_hash,
+        }
+        self._edit_history.append(edit_entry)
 
         return {
             "status": "success",
+            "phase": "PATCH_APPLIED",
             "path": rel_posix,
-            "replaced_bytes": len(target.encode("utf-8")),
-            "new_bytes": len(replacement.encode("utf-8")),
+            "matched_mode": matched_mode,
+            "replaced_bytes": edit_entry["replaced_bytes"],
+            "new_bytes": edit_entry["new_bytes"],
+            "new_file_hash": new_hash[:16],
+            "message": "Patch applied successfully. Now call run_tests to verify the fix.",
         }
 
     def _run_tests(self) -> dict[str, Any]:
@@ -531,10 +716,12 @@ class CodingToolExecutor:
             passed = proc.returncode == 0
             return {
                 "status": "passed" if passed else "failed",
+                "phase": "TESTS_PASSED" if passed else "TESTS_EXECUTED",
                 "exit_code": proc.returncode,
                 "passed": passed,
                 "stdout": stdout,
                 "stderr": stderr,
+                "output": (stdout + "\n" + stderr).strip()[:2048],
             }
         except subprocess.TimeoutExpired:
             return {
@@ -640,13 +827,17 @@ class CodingAgentRun:
     localized_target_file: bool = False
     patch_applied_count: int = 0
     search_tool_calls: int = 0
+    tokens_before_first_target_read: int | None = None
+    first_target_read_turn: int | None = None
+    valid_patch_submitted: bool = False
+    execution_phase: str = "INITIAL"
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
     "list_files": ("directory",),
     "search_code": ("query", "path"),
     "read_file": ("path", "start_line", "end_line"),
-    "apply_patch": ("path", "target", "replacement"),
+    "apply_patch": ("path", "target", "replacement", "start_line", "end_line", "expected_file_hash"),
     "run_tests": (),
 }
 
@@ -665,7 +856,14 @@ TOOL_PARAM_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "apply_patch": {
         "required": ("path", "target", "replacement"),
-        "allowed": {"path": str, "target": str, "replacement": str},
+        "allowed": {
+            "path": str,
+            "target": str,
+            "replacement": str,
+            "start_line": int,
+            "end_line": int,
+            "expected_file_hash": str,
+        },
     },
     "run_tests": {
         "required": (),
@@ -1015,6 +1213,7 @@ class OllamaTargetAgent:
             telemetry=tool_events,
             allowed_source_prefixes=allowed_source_prefixes,
             trusted_test_source=trusted_test_source,
+            require_modifications_for_tests=True,
         )
 
         active_sys_prompt = system_prompt or self.config.system_prompt or CODING_AGENT_SYSTEM_PROMPT
@@ -1072,6 +1271,10 @@ class OllamaTargetAgent:
         localized_target_file = False
         patch_applied_count = 0
         search_tool_calls = 0
+        execution_phase = "INITIAL"
+        valid_patch_submitted = False
+        first_target_read_turn: int | None = None
+        tokens_before_first_target_read: int | None = None
 
         effective_max_turns = self.config.max_turns
         if max_turns_budget is not None and max_turns_budget < effective_max_turns:
@@ -1362,7 +1565,14 @@ class OllamaTargetAgent:
                 ):
                     no_tool_recovery_count += 1
                     total_recovery_attempts += 1
-                    if self.config.recovery_policy_version.startswith("stage7.5"):
+                    if self.config.recovery_policy_version == "stage8b-recovery-v1":
+                        if executor.modified_files:
+                            phase_instruction = "Patch has been applied. Now invoke run_tests to verify the fix."
+                        elif last_read_path is not None:
+                            phase_instruction = "You have inspected the code. Now invoke apply_patch to apply the fix. Do not call run_tests until the patch succeeds."
+                        else:
+                            phase_instruction = "Call read_file to inspect code, apply_patch to fix the bug, then run_tests to verify."
+                    elif self.config.recovery_policy_version.startswith("stage7.5"):
                         if executor.modified_files:
                             phase_instruction = "Patch has been applied. Now invoke run_tests to verify the fix."
                         elif last_read_path is not None:
@@ -1423,6 +1633,7 @@ class OllamaTargetAgent:
                     )
                     break
 
+            patch_failed_in_turn = False
             for tc in tool_calls:
                 total_tool_calls += 1
                 tc_origin = tc.get("origin")
@@ -1440,12 +1651,27 @@ class OllamaTargetAgent:
                     except (json.JSONDecodeError, TypeError):
                         args = {}
 
+                # Suppress subsequent run_tests if a preceding apply_patch failed in the same turn
+                if name == "run_tests" and patch_failed_in_turn:
+                    tool_result = {
+                        "status": "error",
+                        "phase": "PATCH_FAILED",
+                        "error": "Preceding apply_patch in this turn failed. Cannot run tests until patch is successfully applied.",
+                        "error_type": "PreconditionError",
+                    }
+                    failed_tool_calls += 1
+                    messages.append({"role": "tool", "content": json.dumps(tool_result)})
+                    continue
+
                 if name == "read_file" and isinstance(args, dict) and "path" in args:
                     last_read_path = str(args["path"])
 
                 tool_result = executor.execute(name, args)
                 if tool_result.get("status") == "error":
                     failed_tool_calls += 1
+                    if name == "apply_patch":
+                        patch_failed_in_turn = True
+                        execution_phase = "PATCH_REJECTED"
                     if self.config.recovery_policy_version == "legacy":
                         failure_reason = "invalid_tool_arguments"
                         concluded = True
@@ -1458,17 +1684,26 @@ class OllamaTargetAgent:
                 elif tool_result.get("status") == "failed":
                     failed_tool_calls += 1
                     consecutive_invalid_tool_calls = 0
+                    if name == "run_tests":
+                        execution_phase = "TESTS_EXECUTED"
                 else:
                     consecutive_invalid_tool_calls = 0
                     if name in ("list_files", "search_code"):
                         search_tool_calls += 1
+                        if execution_phase == "INITIAL":
+                            execution_phase = "INSPECTING"
                     elif name == "read_file" and isinstance(args, dict) and "path" in args:
+                        if execution_phase == "INITIAL":
+                            execution_phase = "INSPECTING"
                         raw_p = str(args["path"]).strip().lstrip("/")
                         distinct_files_read.add(raw_p)
                         if target_file:
                             norm_tf = str(target_file).strip().lstrip("/")
                             if raw_p == norm_tf or raw_p.endswith("/" + norm_tf) or norm_tf.endswith("/" + raw_p):
                                 localized_target_file = True
+                                if first_target_read_turn is None:
+                                    first_target_read_turn = turn
+                                    tokens_before_first_target_read = total_input_tokens + total_output_tokens
                         if raw_p in {"CATALOG.md", "NAVIGATION.md"} or raw_p.endswith(("/CATALOG.md", "/NAVIGATION.md")):
                             accessed_navigation_artifact = True
                             navigation_artifact_access_count += 1
@@ -1477,6 +1712,8 @@ class OllamaTargetAgent:
                                 first_catalog_read_turn = turn
                     elif name == "apply_patch":
                         patch_applied_count += 1
+                        valid_patch_submitted = True
+                        execution_phase = "PATCH_APPLIED"
                         if isinstance(args, dict) and "path" in args:
                             raw_p = str(args["path"]).strip().lstrip("/")
                             distinct_files_read.add(raw_p)
@@ -1484,6 +1721,9 @@ class OllamaTargetAgent:
                                 norm_tf = str(target_file).strip().lstrip("/")
                                 if raw_p == norm_tf or raw_p.endswith("/" + norm_tf) or norm_tf.endswith("/" + raw_p):
                                     localized_target_file = True
+                                    if first_target_read_turn is None:
+                                        first_target_read_turn = turn
+                                        tokens_before_first_target_read = total_input_tokens + total_output_tokens
 
                 messages.append(
                     {
@@ -1493,6 +1733,7 @@ class OllamaTargetAgent:
                 )
 
                 if name == "run_tests" and tool_result.get("status") == "passed":
+                    execution_phase = "TESTS_PASSED"
                     tests_passed = True
                     concluded = True
 
@@ -1636,4 +1877,8 @@ class OllamaTargetAgent:
             localized_target_file=localized_target_file,
             patch_applied_count=patch_applied_count,
             search_tool_calls=search_tool_calls,
+            tokens_before_first_target_read=tokens_before_first_target_read,
+            first_target_read_turn=first_target_read_turn,
+            valid_patch_submitted=valid_patch_submitted,
+            execution_phase=execution_phase,
         )
