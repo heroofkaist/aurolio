@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import httpx as httpx2
+import httpx2
 
 from tokenpilot.benchmark.protocol import (
     create_stage9a_stronger_model_baseline_protocol,
