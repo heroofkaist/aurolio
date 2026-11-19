@@ -183,9 +183,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -227,6 +228,7 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
         ],
         default="stage7-pilot",
     )
@@ -275,11 +277,22 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage8b1_structured_editing_protocol,
                 create_stage8b2_small_model_reliability_protocol,
                 create_stage8b_repair_reliability_protocol,
+                create_stage9a_stronger_model_baseline_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage8b2-small-model-reliability":
+            if args.preset == "stage9a-stronger-model-baseline":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9a_stronger_model_baseline_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage8b2-small-model-reliability":
                 proto = create_stage8b2_small_model_reliability_protocol(
                     repetitions=args.repetitions,
                     max_turns=args.max_turns,
@@ -411,8 +424,16 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
         ):
-            if preset_name == "stage8b2-small-model-reliability":
+            if preset_name == "stage9a-stronger-model-baseline":
+                preset_filename = "stage9a_stronger_model_baseline.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline',)"
+            elif preset_name == "stage8b2-small-model-reliability":
                 preset_filename = "stage8b2_small_model_reliability.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
                 allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")

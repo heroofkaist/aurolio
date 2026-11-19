@@ -467,6 +467,56 @@ STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE = (
     "Please inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests."
 )
 
+STAGE9A_LEGACY_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file or search_code.\n"
+    "2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal reasoning concise. Immediately emit the tool call.\n"
+    "- In every turn, invoke the tool natively or using <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n"
+    "- In apply_patch, target must be exact verbatim lines from the file.\n"
+    "- Invoke run_tests ONLY after apply_patch has successfully modified the code."
+)
+
+STAGE9A_LEGACY_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file (note 1-based line numbers and the returned file_ref).\n"
+    "2. Apply fix with replace_lines_v2 using path, start_line, end_line, replacement, and file_ref from read_file.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal reasoning concise. Immediately emit the tool call.\n"
+    "- In every turn, invoke the tool natively or using <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines_v2.\n"
+    "- In replace_lines_v2, provide path, 1-based start_line and end_line, replacement text, and the exact file_ref returned by read_file.\n"
+    "- Invoke run_tests ONLY after replace_lines_v2 has successfully modified the code."
+)
+
+STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests."
+)
+
 
 def validate_arm_prompt_consistency(
     condition: str,
@@ -504,6 +554,158 @@ class StructuredEditError(ValueError):
         self.fresh_read_required = fresh_read_required
 
 
+class ModelRuntimeError(RuntimeError):
+    """Base exception for model runtime failures."""
+
+
+class ModelNotInstalledError(ModelRuntimeError):
+    """Raised when the specified model is not installed in the local provider."""
+
+
+class ModelDigestMismatchError(ModelRuntimeError):
+    """Raised when the runtime model digest differs from the pinned expectation."""
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Specification of an evaluated model, decoupling capabilities from harness logic."""
+
+    model_id: str
+    family: str
+    digest: str | None = None
+    provider: str = "ollama"
+    context_window: int = 8192
+    max_tokens: int = 4096
+    temperature: float = 0.0
+    tool_call_interface: str = "native_ollama"
+    supports_thinking: bool = False
+    recovery_policy_version: str = "stage7.3-recovery-v1"
+    parser_policy_version: str = "stage7.3-parser-v1"
+    runtime_version: str | None = None
+    recommended_min_memory_gb: float = 4.0
+    description: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "model_id": self.model_id,
+            "family": self.family,
+            "digest": self.digest,
+            "provider": self.provider,
+            "context_window": self.context_window,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "tool_call_interface": self.tool_call_interface,
+            "supports_thinking": self.supports_thinking,
+            "recovery_policy_version": self.recovery_policy_version,
+            "parser_policy_version": self.parser_policy_version,
+            "runtime_version": self.runtime_version,
+            "recommended_min_memory_gb": self.recommended_min_memory_gb,
+            "description": self.description,
+        }
+
+
+KNOWN_MODEL_SPECS: dict[str, ModelSpec] = {
+    "qwen3:4b": ModelSpec(
+        model_id="qwen3:4b",
+        family="qwen3",
+        digest="359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+        context_window=8192,
+        max_tokens=4096,
+        temperature=0.0,
+        tool_call_interface="native_ollama",
+        supports_thinking=False,
+        recovery_policy_version="stage7.3-recovery-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        recommended_min_memory_gb=3.0,
+        description="Qwen3 4B lightweight local model evaluated in Stages 7.1-8B.2",
+    ),
+    "qwen2.5-coder:7b": ModelSpec(
+        model_id="qwen2.5-coder:7b",
+        family="qwen2.5-coder",
+        digest=None,
+        context_window=16384,
+        max_tokens=4096,
+        temperature=0.0,
+        tool_call_interface="native_ollama",
+        supports_thinking=False,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        recommended_min_memory_gb=6.0,
+        description="Qwen2.5 Coder 7B dedicated coding model for reliable baseline evaluation",
+    ),
+    "qwen2.5-coder:14b": ModelSpec(
+        model_id="qwen2.5-coder:14b",
+        family="qwen2.5-coder",
+        digest=None,
+        context_window=16384,
+        max_tokens=4096,
+        temperature=0.0,
+        tool_call_interface="native_ollama",
+        supports_thinking=False,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        recommended_min_memory_gb=12.0,
+        description="Qwen2.5 Coder 14B higher-capacity coding model for complex repair",
+    ),
+    "qwen3-coder:30b": ModelSpec(
+        model_id="qwen3-coder:30b",
+        family="qwen3-coder",
+        digest=None,
+        context_window=16384,
+        max_tokens=4096,
+        temperature=0.0,
+        tool_call_interface="native_ollama",
+        supports_thinking=False,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        recommended_min_memory_gb=22.0,
+        description="Qwen3 Coder 30B frontier-tier local model",
+    ),
+}
+
+
+def resolve_model_spec(model_or_spec: str | ModelSpec) -> ModelSpec:
+    """Resolve a model name or spec into an immutable ModelSpec without hardcoded coupling."""
+    if isinstance(model_or_spec, ModelSpec):
+        return model_or_spec
+    model_id = str(model_or_spec).strip()
+    if model_id in KNOWN_MODEL_SPECS:
+        return KNOWN_MODEL_SPECS[model_id]
+    family = model_id.split(":")[0] if ":" in model_id else model_id
+    return ModelSpec(
+        model_id=model_id,
+        family=family,
+        digest=None,
+        context_window=8192,
+        max_tokens=4096,
+        temperature=0.0,
+        tool_call_interface="native_ollama",
+        supports_thinking=False,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        recommended_min_memory_gb=8.0,
+        description=f"Dynamically registered model {model_id}",
+    )
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    """Telemetry and content returned by a model provider call."""
+
+    raw_message: dict[str, Any]
+    content: str
+    tool_calls: tuple[dict[str, Any], ...]
+    prompt_tokens: int | None
+    cached_tokens: int | None
+    uncached_tokens: int | None
+    output_tokens: int | None
+    duration_ms: float
+    model_duration_ms: float
+    done_reason: str | None
+    has_thinking: bool
+    status_code: int = 200
+
+
 @dataclass(frozen=True)
 class OllamaAgentConfig:
     model: str = "qwen3:4b"
@@ -523,6 +725,26 @@ class OllamaAgentConfig:
     structured_read: bool = False
     allow_diagnostic_test: bool = False
     editing_tool_mode: str = "auto"
+    model_spec: ModelSpec | None = None
+    pinned_digest: str | None = None
+    runtime_version: str | None = None
+
+    @classmethod
+    def from_model_spec(cls, spec: ModelSpec, **overrides: Any) -> OllamaAgentConfig:
+        """Factory method to instantiate a config directly from a validated ModelSpec."""
+        base_kwargs: dict[str, Any] = {
+            "model": spec.model_id,
+            "max_tokens": spec.max_tokens,
+            "temperature": spec.temperature,
+            "recovery_policy_version": spec.recovery_policy_version,
+            "parser_policy_version": spec.parser_policy_version,
+            "think": spec.supports_thinking,
+            "model_spec": spec,
+            "pinned_digest": spec.digest,
+            "runtime_version": spec.runtime_version,
+        }
+        base_kwargs.update(overrides)
+        return cls(**base_kwargs)
 
     def __post_init__(self) -> None:
         if not self.model or not self.model.strip():
@@ -1438,6 +1660,8 @@ class CodingAgentRun:
     first_target_read_turn: int | None = None
     valid_patch_submitted: bool = False
     execution_phase: str = "INITIAL"
+    model: str = "qwen3:4b"
+    model_digest: str | None = None
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1791,6 +2015,152 @@ def _extract_tool_calls(
     return []
 
 
+class CodingAgentModelAdapter:
+    """Model-agnostic communication adapter for local coding agents using Ollama."""
+
+    def __init__(
+        self,
+        config: OllamaAgentConfig,
+        *,
+        http_client: httpx2.Client | None = None,
+    ) -> None:
+        self.config = config
+        self.spec = config.model_spec or resolve_model_spec(config.model)
+        self._own_client = http_client is None
+        self.client = http_client or httpx2.Client(
+            base_url=config.endpoint,
+            timeout=config.timeout_seconds,
+        )
+
+    def close(self) -> None:
+        if self._own_client:
+            self.client.close()
+
+    def verify_runtime_environment(self) -> dict[str, Any]:
+        """Verify model presence, runtime provider version, and digest consistency."""
+        if not self.config.allow_local_inference:
+            return {"verified": True, "mode": "mock_or_offline"}
+
+        # 1. Check provider version
+        try:
+            v_resp = self.client.get("/api/version", timeout=5.0)
+            v_data = v_resp.json() if v_resp.status_code == 200 else {}
+            runtime_version = v_data.get("version", "unknown")
+        except (httpx2.HTTPError, OSError, ValueError):
+            runtime_version = "unreachable"
+
+        # 2. Check model presence via /api/tags
+        try:
+            t_resp = self.client.get("/api/tags", timeout=5.0)
+            if t_resp.status_code != 200:
+                raise ModelRuntimeError(f"Failed to query Ollama tags (HTTP {t_resp.status_code})")
+            models_list = t_resp.json().get("models", [])
+            matched = None
+            target_name = self.config.model
+            for m in models_list:
+                name = m.get("name", "")
+                is_exact = name == target_name
+                is_prefix = (":" not in target_name and name.startswith(f"{target_name}:"))
+                same_family = name.split(":")[0] == target_name.split(":")[0]
+                if (is_exact or same_family) and (is_exact or is_prefix):
+                    matched = m
+                    break
+            if matched is None:
+                raise ModelNotInstalledError(
+                    f"Model '{self.config.model}' is not installed in local Ollama. Run: ollama pull {self.config.model}"
+                )
+            actual_digest = str(matched.get("digest", ""))
+        except ModelRuntimeError:
+            raise
+        except Exception as err:
+            raise ModelRuntimeError(f"Could not connect to Ollama runtime at {self.config.endpoint}: {err}") from err
+
+        # 3. Check digest match if pinned
+        expected_digest = self.config.pinned_digest or self.spec.digest
+        if expected_digest:
+            clean_actual = actual_digest.removeprefix("sha256:")
+            clean_expected = expected_digest.removeprefix("sha256:")
+            if not clean_actual.startswith(clean_expected) and not clean_expected.startswith(clean_actual):
+                raise ModelDigestMismatchError(
+                    f"Model '{self.config.model}' digest mismatch! Expected {clean_expected[:12]}..., got {clean_actual[:12]}..."
+                )
+
+        return {
+            "verified": True,
+            "model": self.config.model,
+            "digest": actual_digest,
+            "runtime_version": runtime_version,
+            "context_window": self.spec.context_window,
+        }
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: Sequence[dict[str, Any]],
+        timeout_seconds: float,
+        *,
+        default_path: str = "",
+    ) -> ModelResponse:
+        """Execute a single-turn chat completion with tool-calling support."""
+        payload: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": messages,
+            "tools": list(tools),
+            "stream": False,
+            "options": {
+                "temperature": self.config.temperature,
+                "num_predict": self.config.max_tokens,
+            },
+        }
+        if self.config.think is not None:
+            payload["think"] = self.config.think
+
+        call_start = time.perf_counter()
+        resp = self.client.post("/api/chat", json=payload, timeout=timeout_seconds)
+        call_dur_ms = (time.perf_counter() - call_start) * 1000.0
+
+        if resp.status_code != 200:
+            raise ModelRuntimeError(f"Ollama returned HTTP status {resp.status_code}: {resp.text[:200]}")
+
+        data = resp.json()
+        prompt_eval = data.get("prompt_eval_count")
+        cached_eval = data.get("prompt_eval_cached_count")
+        eval_count = data.get("eval_count")
+        total_dur = data.get("total_duration")
+        done_reason = data.get("done_reason")
+
+        model_dur_ms = (
+            float(total_dur) / 1_000_000.0
+            if isinstance(total_dur, (int, float)) and total_dur >= 0
+            else call_dur_ms
+        )
+        uncached_eval = (
+            max(0, prompt_eval - cached_eval)
+            if (isinstance(prompt_eval, int) and isinstance(cached_eval, int))
+            else None
+        )
+
+        msg = data.get("message", {})
+        content = msg.get("content", "") or ""
+        tool_calls = _extract_tool_calls(msg, default_path=default_path, include_origin=True)
+        has_thinking = bool(msg.get("thinking")) or ("<think>" in content)
+
+        return ModelResponse(
+            raw_message=msg,
+            content=content,
+            tool_calls=tuple(tool_calls),
+            prompt_tokens=prompt_eval,
+            cached_tokens=cached_eval,
+            uncached_tokens=uncached_eval,
+            output_tokens=eval_count,
+            duration_ms=round(call_dur_ms, 2),
+            model_duration_ms=round(model_dur_ms, 2),
+            done_reason=done_reason,
+            has_thinking=has_thinking,
+            status_code=resp.status_code,
+        )
+
+
 class OllamaTargetAgent:
     """Target coding agent using local Ollama model with bounded multi-turn tool calling."""
 
@@ -1799,21 +2169,28 @@ class OllamaTargetAgent:
         config: OllamaAgentConfig,
         *,
         http_client: httpx2.Client | None = None,
+        adapter: CodingAgentModelAdapter | None = None,
     ):
-        if not config.allow_local_inference and http_client is None:
+        if not config.allow_local_inference and http_client is None and adapter is None:
             raise PermissionError(
                 "Local inference requires explicit authorization via allow_local_inference=True"
             )
         self.config = config
-        self._owns_client = http_client is None
-        self.client = http_client or httpx2.Client(
+        self._owns_client = http_client is None and adapter is None
+        self.client = http_client or (adapter.client if adapter else httpx2.Client(
             base_url=config.endpoint,
             timeout=config.timeout_seconds,
-        )
+        ))
+        self.adapter = adapter or CodingAgentModelAdapter(config, http_client=self.client)
 
     def close(self) -> None:
         if self._owns_client:
             self.client.close()
+        self.adapter.close()
+
+    def verify_runtime_environment(self) -> dict[str, Any]:
+        """Verify model availability, provider runtime version, and digest consistency."""
+        return self.adapter.verify_runtime_environment()
 
     def __enter__(self) -> Self:
         return self
@@ -2593,12 +2970,24 @@ class OllamaTargetAgent:
         except (subprocess.TimeoutExpired, OSError) as err:
             success = False
             task_output = f"Grading failed: {err}"
+            if failure_reason is None:
+                failure_reason = "grader_timeout" if isinstance(err, subprocess.TimeoutExpired) else "grader_io_error"
 
         if not integrity_verified:
             failure_reason = "integrity_violation"
             success = False
         elif not success and failure_reason is None:
-            failure_reason = "tests_failed"
+            if len(executor.modified_files) == 0:
+                if execution_phase == "PATCH_REJECTED" or patch_failed_in_turn:
+                    failure_reason = "edit_rejected"
+                elif execution_phase in ("TESTS_EXECUTED", "DIAGNOSTIC_TESTS_EXECUTED"):
+                    failure_reason = "agent_tests_failed"
+                elif turn >= effective_max_turns:
+                    failure_reason = "turn_limit_reached"
+                else:
+                    failure_reason = "no_repair_submitted"
+            else:
+                failure_reason = "tests_failed"
 
         wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
         tool_time_ms = sum(event.duration_ms for event in tool_events)
@@ -2656,4 +3045,6 @@ class OllamaTargetAgent:
             first_target_read_turn=first_target_read_turn,
             valid_patch_submitted=valid_patch_submitted,
             execution_phase=execution_phase,
+            model=self.config.model,
+            model_digest=self.config.pinned_digest or (self.config.model_spec.digest if self.config.model_spec else None),
         )
