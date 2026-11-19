@@ -98,7 +98,7 @@ def prepare_benchmark_workspace(
     shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
     snapshot = WorkspaceSnapshot.capture(target_workspace)
 
-    if condition in ("baseline", "no_change", "prompt_control"):
+    if condition in ("baseline", "no_change", "prompt_control", "legacy_editing", "structured_editing"):
         # Pure repo environment; no navigation index files added
         return None
 
