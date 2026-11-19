@@ -1189,11 +1189,19 @@ class BenchmarkRunner:
         measurable_run = len(all_runs) > 0 and all(r.telemetry_complete for r in all_runs)
 
         # 7. Delta vs Baseline
-        base_summary = summaries.get("baseline")
+        base_summary = summaries.get("baseline") or summaries.get("legacy_editing")
         treatment_cond = (
             "active_static"
             if "active_static" in summaries
-            else ("static" if "static" in summaries else next((c for c in protocol.conditions if c != "baseline"), "static"))
+            else (
+                "static"
+                if "static" in summaries
+                else (
+                    "structured_editing"
+                    if "structured_editing" in summaries
+                    else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                )
+            )
         )
         tp_summary = summaries.get(treatment_cond)
 
@@ -1228,7 +1236,11 @@ class BenchmarkRunner:
             "strategy": (
                 "deterministic_active_static_catalog"
                 if "active_static" in treatment_cond
-                else "deterministic_static_catalog"
+                else (
+                    "structured_line_editing"
+                    if "structured_editing" in treatment_cond
+                    else "deterministic_static_catalog"
+                )
             ),
             "total_overhead_compute_usd": f"{overhead_compute_usd:.6f}",
             "total_overhead_elapsed_ms": round(treatment_mat_ms, 2),
@@ -1426,11 +1438,31 @@ class BenchmarkRunner:
             optimization_overhead=overhead_info,
             tokenpilot_delta_vs_baseline=delta_vs_base,
             tokenpilot_delta_vs_static=delta_vs_static,
-            selected_decision="active_static" if "active_static" in protocol.conditions else "static",
+            selected_decision=(
+                "active_static"
+                if "active_static" in protocol.conditions
+                else (
+                    "static"
+                    if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                    else (
+                        "structured_editing"
+                        if "structured_editing" in protocol.conditions
+                        else "no_change"
+                    )
+                )
+            ),
             selection_rationale=(
                 "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy"
                 if "active_static" in protocol.conditions
-                else "Frozen experiment protocol deterministic STATIC navigation strategy"
+                else (
+                    "Frozen experiment protocol deterministic STATIC navigation strategy"
+                    if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                    else (
+                        "Frozen experiment protocol structured line editing evaluation"
+                        if "structured_editing" in protocol.conditions
+                        else "Frozen experiment protocol baseline comparison"
+                    )
+                )
             ),
             validation_evaluations={},
             selected_candidate=None,
