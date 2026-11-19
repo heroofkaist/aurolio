@@ -23,6 +23,7 @@ from ..ollama_agent import (
     BASELINE_USER_PROMPT_TEMPLATE,
     CODING_AGENT_SYSTEM_PROMPT,
     CODING_AGENT_SYSTEM_PROMPT_V1,
+    CODING_TOOL_SCHEMAS,
     PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
@@ -31,11 +32,19 @@ from ..ollama_agent import (
     STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
     STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
     STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+    STAGE8B2_LEGACY_SYSTEM_PROMPT,
+    STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
     STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
     STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
     STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
     STAGE8B_USER_PROMPT_TEMPLATE,
     OllamaAgentConfig,
+    ProtocolToolPromptMismatchError,
+    validate_arm_prompt_consistency,
 )
 from .tasks import (
     BENCHMARK_REPO_COMMIT,
@@ -197,6 +206,17 @@ def freeze_task(task: CodingTask) -> FrozenTaskSpec:
     )
 
 
+def compute_str_sha256(s: str) -> str:
+    """Compute sha256 hex digest for a string encoded in UTF-8."""
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def compute_tools_sha256(tools: Sequence[dict[str, Any]]) -> str:
+    """Compute deterministic sha256 hex digest for a tool schema list."""
+    canonical_json = json.dumps(tools, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+
+
 @dataclass(frozen=True)
 class ExperimentProtocol:
     """Immutable, verifiable pre-registration protocol for benchmark execution."""
@@ -349,6 +369,9 @@ class ExperimentProtocol:
             STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
             STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
             STAGE8B1_LEGACY_SYSTEM_PROMPT,
+            STAGE8B2_LEGACY_SYSTEM_PROMPT,
+            STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+            STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -368,6 +391,9 @@ class ExperimentProtocol:
             STAGE8B_USER_PROMPT_TEMPLATE,
             STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
             STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
+            STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+            STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+            STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
         )
         if user_template not in allowed_user_templates:
             violations.append(
@@ -403,6 +429,53 @@ class ExperimentProtocol:
                 violations.append(
                     "canonical_prompts.prompt_control_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
+
+        # 5. Per-arm prompt and tool schema consistency check
+        if "arm_prompts" in c_prompts:
+            arm_prompts = c_prompts["arm_prompts"]
+            if not isinstance(arm_prompts, dict):
+                violations.append("canonical_prompts.arm_prompts must be a dictionary")
+            else:
+                for arm_name, arm_spec in arm_prompts.items():
+                    if not isinstance(arm_spec, dict):
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name} must be a dictionary")
+                        continue
+                    arm_sys = arm_spec.get("system_prompt", "")
+                    arm_sys_sha = arm_spec.get("system_prompt_sha256", "")
+                    if not arm_sys:
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.system_prompt is empty")
+                    elif compute_str_sha256(arm_sys) != arm_sys_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.system_prompt_sha256 mismatch: "
+                            f"expected {compute_str_sha256(arm_sys)!r}, got {arm_sys_sha!r}"
+                        )
+
+                    arm_tmpl = arm_spec.get("user_prompt_template", "")
+                    arm_tmpl_sha = arm_spec.get("user_prompt_template_sha256", "")
+                    if not arm_tmpl:
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.user_prompt_template is empty")
+                    elif compute_str_sha256(arm_tmpl) != arm_tmpl_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.user_prompt_template_sha256 mismatch: "
+                            f"expected {compute_str_sha256(arm_tmpl)!r}, got {arm_tmpl_sha!r}"
+                        )
+
+                    arm_tools = arm_spec.get("tools_schema", [])
+                    arm_tools_sha = arm_spec.get("tools_schema_sha256", "")
+                    if not isinstance(arm_tools, list):
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.tools_schema must be a list")
+                    elif compute_tools_sha256(arm_tools) != arm_tools_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.tools_schema_sha256 mismatch: "
+                            f"expected {compute_tools_sha256(arm_tools)!r}, got {arm_tools_sha!r}"
+                        )
+
+                    try:
+                        validate_arm_prompt_consistency(arm_name, arm_tools, arm_sys, arm_tmpl)
+                    except ProtocolToolPromptMismatchError as err:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name} tool-prompt mismatch: {err}"
+                        )
 
         return violations
 
@@ -583,40 +656,67 @@ def build_experiment_protocol(
     user_prompt_template: str | None = None,
     active_static_user_prompt_template: str | None = None,
     prompt_control_user_prompt_template: str | None = None,
+    arm_prompts: Mapping[str, Mapping[str, Any]] | None = None,
+    execution_order_override: Sequence[tuple[str, str, int]] | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
     cond_list = tuple(conditions)
 
-    # Deterministic alternating execution order across repetitions
+    # Deterministic alternating or explicitly counterbalanced execution order
     execution_order: list[tuple[str, str, int]] = []
     attempt_matrix: list[FrozenAttemptSpec] = []
 
-    for rep in range(1, repetitions + 1):
-        cond_order = list(cond_list) if rep % 2 == 1 else list(reversed(cond_list))
-        for cond in cond_order:
-            for t_spec in frozen_tasks:
-                execution_order.append((t_spec.task_id, cond, rep))
-                aid = f"run-{cond}-{t_spec.task_id}-{rep}"
-                eff_treat = (
-                    "active_static"
-                    if cond in ("active_static", "active_static_catalog")
-                    else (
-                        "static"
-                        if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
-                        else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
-                    )
+    if execution_order_override is not None:
+        execution_order = list(execution_order_override)
+        for tid, cond, rep in execution_order:
+            t_spec = next(t for t in frozen_tasks if t.task_id == tid)
+            aid = f"run-{cond}-{tid}-{rep}"
+            eff_treat = (
+                "active_static"
+                if cond in ("active_static", "active_static_catalog")
+                else (
+                    "static"
+                    if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
+                    else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
                 )
-                attempt_matrix.append(
-                    FrozenAttemptSpec(
-                        attempt_id=aid,
-                        task_id=t_spec.task_id,
-                        condition=cond,
-                        effective_treatment=eff_treat,
-                        repetition=rep,
-                        split=t_spec.split,
-                    )
+            )
+            attempt_matrix.append(
+                FrozenAttemptSpec(
+                    attempt_id=aid,
+                    task_id=tid,
+                    condition=cond,
+                    effective_treatment=eff_treat,
+                    repetition=rep,
+                    split=t_spec.split,
                 )
+            )
+    else:
+        for rep in range(1, repetitions + 1):
+            cond_order = list(cond_list) if rep % 2 == 1 else list(reversed(cond_list))
+            for cond in cond_order:
+                for t_spec in frozen_tasks:
+                    execution_order.append((t_spec.task_id, cond, rep))
+                    aid = f"run-{cond}-{t_spec.task_id}-{rep}"
+                    eff_treat = (
+                        "active_static"
+                        if cond in ("active_static", "active_static_catalog")
+                        else (
+                            "static"
+                            if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
+                            else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
+                        )
+                    )
+                    attempt_matrix.append(
+                        FrozenAttemptSpec(
+                            attempt_id=aid,
+                            task_id=t_spec.task_id,
+                            condition=cond,
+                            effective_treatment=eff_treat,
+                            repetition=rep,
+                            split=t_spec.split,
+                        )
+                    )
 
     total_attempts = len(attempt_matrix)
     max_total_turns = total_attempts * max_turns
@@ -684,6 +784,8 @@ def build_experiment_protocol(
         canonical_prompts["prompt_control_user_prompt_template"] = (
             prompt_control_user_prompt_template or PROMPT_CONTROL_USER_PROMPT_TEMPLATE
         )
+    if arm_prompts is not None:
+        canonical_prompts["arm_prompts"] = dict(arm_prompts)
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -1078,6 +1180,110 @@ def create_stage8b1_structured_editing_protocol(
         created_at=created_at,
         system_prompt=STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
         user_prompt_template=STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b2_small_model_reliability_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b2-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T11:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B.2 experimental integrity & small-model reliability protocol.
+
+    Ablation arms:
+      - legacy_editing: apply_patch with exact matched legacy prompt and tool schema
+      - structured_editing: replace_lines with 64-char sha256 verification and structured v1 prompt
+      - structured_v2_editing: replace_lines_v2 with session-scoped file_ref and structured v2 prompt
+    Evaluated across training tasks rsa-assert-int-bool and rsa-int2bytes-fill-size
+    under counterbalanced execution order.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    structured_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("apply_patch", "replace_lines_v2")
+    ]
+    structured_v2_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("apply_patch", "replace_lines")
+    ]
+
+    arm_prompts = {
+        "legacy_editing": {
+            "system_prompt": STAGE8B2_LEGACY_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_LEGACY_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": compute_tools_sha256(legacy_tools),
+        },
+        "structured_editing": {
+            "system_prompt": STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE),
+            "tools_schema": structured_tools,
+            "tools_schema_sha256": compute_tools_sha256(structured_tools),
+        },
+        "structured_v2_editing": {
+            "system_prompt": STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE),
+            "tools_schema": structured_v2_tools,
+            "tools_schema_sha256": compute_tools_sha256(structured_v2_tools),
+        },
+    }
+
+    # Counterbalanced execution order:
+    # Task 0 (assert_int): legacy -> structured -> structured_v2
+    # Task 1 (int2bytes): structured_v2 -> structured -> legacy
+    exec_order: list[tuple[str, str, int]] = []
+    for idx, t in enumerate(target_tasks):
+        conds = (
+            ("legacy_editing", "structured_editing", "structured_v2_editing")
+            if idx % 2 == 0
+            else ("structured_v2_editing", "structured_editing", "legacy_editing")
+        )
+        for c in conds:
+            exec_order.append((t.task_id, c, 1))
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b2-small-model-reliability-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=("legacy_editing", "structured_editing", "structured_v2_editing"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
         max_truncation_recoveries=max_truncation_recoveries,
         max_no_tool_recoveries=max_no_tool_recoveries,
         max_invalid_arg_recoveries=max_invalid_arg_recoveries,

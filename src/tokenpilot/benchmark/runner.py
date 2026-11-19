@@ -493,6 +493,7 @@ class BenchmarkRunner:
         user_prompt_template: str | None = None,
         active_static_user_prompt_template: str | None = None,
         prompt_control_user_prompt_template: str | None = None,
+        condition_prompts: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
@@ -562,6 +563,7 @@ class BenchmarkRunner:
                         user_prompt_template=user_prompt_template,
                         active_static_user_prompt_template=active_static_user_prompt_template,
                         prompt_control_user_prompt_template=prompt_control_user_prompt_template,
+                        condition_prompts=condition_prompts,
                     )
                     runs.append(run_result)
         return runs
@@ -1067,6 +1069,7 @@ class BenchmarkRunner:
             proto_user_template = protocol.canonical_prompts.get("user_prompt_template")
             proto_act_template = protocol.canonical_prompts.get("active_static_user_prompt_template")
             proto_pc_template = protocol.canonical_prompts.get("prompt_control_user_prompt_template")
+            proto_arm_prompts = protocol.canonical_prompts.get("arm_prompts")
 
             arm_runs = self.run_arm(
                 condition,
@@ -1081,6 +1084,7 @@ class BenchmarkRunner:
                 user_prompt_template=proto_user_template,
                 active_static_user_prompt_template=proto_act_template,
                 prompt_control_user_prompt_template=proto_pc_template,
+                condition_prompts=proto_arm_prompts,
             )
             for r in arm_runs:
                 cumulative_turns += r.turns
@@ -1197,9 +1201,13 @@ class BenchmarkRunner:
                 "static"
                 if "static" in summaries
                 else (
-                    "structured_editing"
-                    if "structured_editing" in summaries
-                    else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                    "structured_v2_editing"
+                    if "structured_v2_editing" in summaries
+                    else (
+                        "structured_editing"
+                        if "structured_editing" in summaries
+                        else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                    )
                 )
             )
         )
@@ -1237,9 +1245,13 @@ class BenchmarkRunner:
                 "deterministic_active_static_catalog"
                 if "active_static" in treatment_cond
                 else (
-                    "structured_line_editing"
-                    if "structured_editing" in treatment_cond
-                    else "deterministic_static_catalog"
+                    "session_scoped_structured_editing"
+                    if "structured_v2" in treatment_cond
+                    else (
+                        "structured_line_editing"
+                        if "structured_editing" in treatment_cond
+                        else "deterministic_static_catalog"
+                    )
                 )
             ),
             "total_overhead_compute_usd": f"{overhead_compute_usd:.6f}",
@@ -1445,9 +1457,13 @@ class BenchmarkRunner:
                     "static"
                     if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
                     else (
-                        "structured_editing"
-                        if "structured_editing" in protocol.conditions
-                        else "no_change"
+                        "structured_v2_editing"
+                        if "structured_v2_editing" in protocol.conditions
+                        else (
+                            "structured_editing"
+                            if "structured_editing" in protocol.conditions
+                            else "no_change"
+                        )
                     )
                 )
             ),
@@ -1458,9 +1474,13 @@ class BenchmarkRunner:
                     "Frozen experiment protocol deterministic STATIC navigation strategy"
                     if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
                     else (
-                        "Frozen experiment protocol structured line editing evaluation"
-                        if "structured_editing" in protocol.conditions
-                        else "Frozen experiment protocol baseline comparison"
+                        "Frozen experiment protocol session-scoped structured editing evaluation"
+                        if "structured_v2_editing" in protocol.conditions
+                        else (
+                            "Frozen experiment protocol structured line editing evaluation"
+                            if "structured_editing" in protocol.conditions
+                            else "Frozen experiment protocol baseline comparison"
+                        )
                     )
                 )
             ),

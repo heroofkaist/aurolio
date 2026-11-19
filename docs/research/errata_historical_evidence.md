@@ -56,3 +56,44 @@
   1. `cost_per_successful_task_usd`: Execution-only compute cost per success (preserving historical schema compatibility).
   2. `execution_only_cost_per_successful_task_usd`: Pure agent inference compute cost per success.
   3. `fully_loaded_cost_per_successful_task_usd`: Agent inference compute cost plus total optimization and materialization overhead per success.
+
+---
+
+## Erratum E-20261119-05: False Source-Code Diagnosis for `rsa-assert-int-bool` in Stage 8B.1 Report
+
+- **Affected Document**: `docs/research/stage8b1_structured_editing_report.md` (Sections 1, 4.1, 6)
+- **Reported Anomaly**:
+  The Stage 8B.1 research report claimed that `assert_int()` is defined in `rsa/common.py` and that `qwen3:4b` wrongly opened `rsa/core.py` due to a "symbol indirection / tracing deficit".
+- **Source Verification & Ground Truth**:
+  Direct inspection of the pinned repository snapshot (`benchmarks/repos/python_rsa/`) confirms:
+  - `benchmarks/repos/python_rsa/rsa/core.py:24` directly defines:
+    ```python
+    def assert_int(var: int, name: str) -> None:
+        if isinstance(var, int):
+            return
+        raise TypeError("{} should be an integer, not {}".format(name, var.__class__))
+    ```
+  - `benchmarks/repos/python_rsa/rsa/common.py` does **not** define `assert_int`.
+  - The trusted benchmark regression test `benchmarks/repos/python_rsa/tests/test_integers.py:26` explicitly calls `rsa.core.assert_int(True, "test_param")`.
+  - Therefore, the model's localization of `rsa/core.py` was **100% correct**.
+- **Actual Failure Root Cause**:
+  The failure of `qwen3:4b` on `rsa-assert-int-bool` under `structured_editing` was caused by:
+  1. Inability of the small 4B model to accurately copy the 64-character lowercase hexadecimal `expected_file_sha256` digest returned by `read_file`.
+  2. Hallucination of line numbers (targeting lines 12–15 instead of lines 24–28).
+  The executor correctly failed closed on the digest mismatch, but the narrative report misattributed the failure to incorrect file selection.
+- **Remediation in Stage 8B.2**:
+  - Automated task provenance verification (`validate_task_target_provenance()`) added to `src/tokenpilot/benchmark/tasks.py` verifying that every task's declared `target_file` defines the tested symbol in the pinned repo snapshot.
+  - Development of `replace_lines_v2` with session-scoped, easy-to-copy `file_ref` tokens to eliminate 64-character hash copying failures for small models.
+
+---
+
+## Erratum E-20261119-06: Stage 8B.1 Prompt and Tool Schema Asymmetry in Control Arm (`legacy_editing`)
+
+- **Affected Protocol**: `benchmarks/protocols/stage8b1_structured_editing.json` (`hash: f133b27e048f49a53e2f1cf278779bd04766ffb0605b0dbd3c43d546916f4b0b`)
+- **Reported Anomaly**:
+  In Stage 8B.1, protocol-level `system_prompt` was configured to `STAGE8B1_STRUCTURED_SYSTEM_PROMPT` (which instructed the agent to call `replace_lines`). When `BenchmarkRunner._run_ablation_benchmark` executed `legacy_editing`, it passed this structured prompt to the agent. However, `legacy_editing` only exposed `apply_patch` in its tool schema.
+- **Root Cause Analysis**:
+  `ExperimentProtocol` used a single top-level `system_prompt` field in `canonical_prompts` that overrode condition-specific defaults in `OllamaTargetAgent`. The control arm was instructed to invoke a tool (`replace_lines`) that did not exist in its advertised tools payload, violating experimental control integrity.
+- **Remediation in Stage 8B.2**:
+  - Implemented immutable per-arm prompt definitions (`arm_prompts` in `canonical_prompts`) binding each condition to its own matching system prompt, user prompt, and advertised tool schema.
+  - Implemented preflight validation in `validate_prompt_integrity` and `OllamaTargetAgent.run_task` that strictly rejects any arm whose prompt references a tool absent from its advertised tool schema (`ProtocolToolPromptMismatchError`).

@@ -182,9 +182,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -225,6 +226,7 @@ def main(argv: list[str] | None = None) -> None:
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
         ],
         default="stage7-pilot",
     )
@@ -271,12 +273,19 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage7_reliable_pilot_protocol,
                 create_stage8a_navigation_ablation_protocol,
                 create_stage8b1_structured_editing_protocol,
+                create_stage8b2_small_model_reliability_protocol,
                 create_stage8b_repair_reliability_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage8b1-structured-editing":
+            if args.preset == "stage8b2-small-model-reliability":
+                proto = create_stage8b2_small_model_reliability_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage8b1-structured-editing":
                 proto = create_stage8b1_structured_editing_protocol(
                     repetitions=args.repetitions,
                     max_turns=args.max_turns,
@@ -401,8 +410,16 @@ def main(argv: list[str] | None = None) -> None:
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
             "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
         ):
-            if preset_name == "stage8b1-structured-editing":
+            if preset_name == "stage8b2-small-model-reliability":
+                preset_filename = "stage8b2_small_model_reliability.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('legacy_editing', 'structured_editing', 'structured_v2_editing')"
+            elif preset_name == "stage8b1-structured-editing":
                 preset_filename = "stage8b1_structured_editing.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
                 allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
