@@ -1392,3 +1392,72 @@ def create_stage9a_stronger_model_baseline_protocol(
         max_total_wall_clock_seconds=float(total_attempts * timeout_seconds * 1.5),
         max_total_tokens=100_000 if not include_structured_v2 else 150_000,
     )
+
+
+def create_stage9a1_stronger_model_baseline_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T01:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 9A.1 stronger coding model baseline protocol with verified digest.
+
+    Establishes an empirical, unoptimized baseline for qwen2.5-coder:7b across training tasks
+    rsa-assert-int-bool and rsa-int2bytes-fill-size using legacy apply_patch editing in a
+    pure repository environment under strict 8-turn and 180s limits.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        "baseline": {
+            "system_prompt": STAGE9A_LEGACY_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9A_LEGACY_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9A_LEGACY_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": compute_tools_sha256(legacy_tools),
+        },
+    }
+
+    conditions = ("baseline",)
+    exec_order = [(t.task_id, "baseline", 1) for t in target_tasks]
+    total_attempts = len(target_tasks) * len(conditions) * repetitions
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage9a1-stronger-model-baseline-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9A_LEGACY_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=float(total_attempts * timeout_seconds * 1.5),
+        max_total_tokens=100_000,
+    )

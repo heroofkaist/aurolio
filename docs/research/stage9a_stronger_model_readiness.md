@@ -235,9 +235,10 @@ To run the live baseline experiment with `qwen2.5-coder:7b`:
 # 1. Download the verified model (approx. 4.7 GB)
 ollama pull qwen2.5-coder:7b
 
-# 2. Execute the frozen Stage 9A baseline protocol
-python3 -m tokenpilot.cli benchmark --preset stage9a-stronger-model-baseline \
-  --output benchmarks/stage9a_stronger_model_baseline_report.json \
-  --export-evidence benchmarks/evidence/stage9a_stronger_model_baseline_run
+# 2. Execute the frozen Stage 9A.1 baseline protocol
+python3 -m tokenpilot.cli benchmark --protocol-preset stage9a1-stronger-model-baseline \
+  --allow-local-inference \
+  --output benchmarks/stage9a1_stronger_model_baseline_report.json \
+  --export-evidence benchmarks/evidence/stage9a1_stronger_model_baseline_run
 ```
 TokenPilot is now fully equipped to establish a reliable, high-capability coding baseline.
