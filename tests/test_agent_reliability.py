@@ -16,22 +16,35 @@ from tokenpilot.benchmark.protocol import (
     ExperimentProtocol,
     create_stage7_reliable_pilot_protocol,
     create_stage8b1_structured_editing_protocol,
+    create_stage8b2_small_model_reliability_protocol,
 )
 from tokenpilot.benchmark.tasks import (
     RSA_REPO_SOURCE,
     TASK_ASSERT_INT,
     TASK_BYTE_SIZE,
+    TaskProvenanceError,
+    validate_all_benchmark_tasks_provenance,
+    validate_task_target_provenance,
 )
 from tokenpilot.ollama_agent import (
     CODING_AGENT_SYSTEM_PROMPT,
     CODING_AGENT_SYSTEM_PROMPT_V1,
+    CODING_TOOL_SCHEMAS,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B2_LEGACY_SYSTEM_PROMPT,
+    STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
     CodingToolExecutor,
     OllamaAgentConfig,
     OllamaTargetAgent,
+    ProtocolToolPromptMismatchError,
     TurnDiagnostic,
     _extract_pythonic_calls,
     _extract_tool_calls,
+    validate_arm_prompt_consistency,
 )
 
 
@@ -2480,6 +2493,367 @@ class AgentReliabilityTests(unittest.TestCase):
                     ),
                     workspace=ws,
                     condition="structured_editing",
+                    target_file="pkg/target.py",
+                    allowed_source_prefixes=["pkg"],
+                )
+                self.assertTrue(run.success)
+                self.assertEqual(run.execution_phase, "TESTS_PASSED")
+                self.assertTrue(run.valid_patch_submitted)
+                self.assertEqual(run.patch_applied_count, 1)
+                self.assertIn("pkg/target.py", run.modified_files)
+                self.assertEqual(run.turns, 3)
+
+    def test_task_provenance_validation(self) -> None:
+        """Verify task target file and symbol provenance across all benchmark tasks."""
+        results = validate_all_benchmark_tasks_provenance()
+        self.assertEqual(len(results), 6)
+        for r in results:
+            self.assertTrue(r["provenance_verified"])
+            self.assertTrue(r["symbol_verified"])
+            self.assertTrue(r["test_verified"])
+
+        # Specific ground truth verification for rsa-assert-int-bool
+        assert_int_res = next(r for r in results if r["task_id"] == "rsa-assert-int-bool")
+        self.assertEqual(assert_int_res["target_file"], "rsa/core.py")
+
+        # Test failure when target does not define expected symbol (Stage 8B.1 false diagnosis reproduction)
+        fake_task = TASK_ASSERT_INT.__class__(
+            task_id="rsa-assert-int-bool",
+            title=TASK_ASSERT_INT.title,
+            description="Fake task",
+            target_file="rsa/common.py",
+            test_command=TASK_ASSERT_INT.test_command,
+            failing_test_name=TASK_ASSERT_INT.failing_test_name,
+            allowed_source_prefixes=TASK_ASSERT_INT.allowed_source_prefixes,
+            repo_source=TASK_ASSERT_INT.repo_source,
+        )
+        with self.assertRaises(TaskProvenanceError):
+            validate_task_target_provenance(fake_task)
+
+    def test_arm_prompt_consistency_and_fail_closed(self) -> None:
+        """Verify preflight fail-closed rejection when prompt references absent editing tools."""
+        legacy_tools = [s for s in CODING_TOOL_SCHEMAS if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")]
+        structured_v1_tools = [s for s in CODING_TOOL_SCHEMAS if s["function"]["name"] not in ("apply_patch", "replace_lines_v2")]
+        structured_v2_tools = [s for s in CODING_TOOL_SCHEMAS if s["function"]["name"] not in ("apply_patch", "replace_lines")]
+
+        # 1. Legacy arm: accepts apply_patch, rejects replace_lines and replace_lines_v2
+        validate_arm_prompt_consistency("legacy_editing", legacy_tools, STAGE8B2_LEGACY_SYSTEM_PROMPT, STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("legacy_editing", legacy_tools, STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT, STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("legacy_editing", legacy_tools, STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT, STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE)
+
+        # 2. Structured v1 arm: accepts replace_lines, rejects apply_patch and replace_lines_v2
+        validate_arm_prompt_consistency("structured_editing", structured_v1_tools, STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("structured_editing", structured_v1_tools, STAGE8B2_LEGACY_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("structured_editing", structured_v1_tools, STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE)
+
+        # 3. Structured v2 arm: accepts replace_lines_v2, rejects apply_patch and replace_lines
+        validate_arm_prompt_consistency("structured_v2_editing", structured_v2_tools, STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("structured_v2_editing", structured_v2_tools, STAGE8B2_LEGACY_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE)
+        with self.assertRaises(ProtocolToolPromptMismatchError):
+            validate_arm_prompt_consistency("structured_v2_editing", structured_v2_tools, STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT, STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE)
+
+    def test_stage8b2_protocol_integrity_and_counterbalancing(self) -> None:
+        """Verify Stage 8B.2 frozen protocol specification, prompt integrity, and counterbalancing."""
+        proto = create_stage8b2_small_model_reliability_protocol()
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+
+        # Verify counterbalanced execution order across the 2 tasks
+        self.assertEqual(len(proto.execution_order), 6)
+        expected_order = (
+            ("rsa-assert-int-bool", "legacy_editing", 1),
+            ("rsa-assert-int-bool", "structured_editing", 1),
+            ("rsa-assert-int-bool", "structured_v2_editing", 1),
+            ("rsa-int2bytes-fill-size", "structured_v2_editing", 1),
+            ("rsa-int2bytes-fill-size", "structured_editing", 1),
+            ("rsa-int2bytes-fill-size", "legacy_editing", 1),
+        )
+        self.assertEqual(proto.execution_order, expected_order)
+
+        # Verify per-arm prompt hashes and tool schemas in canonical_prompts
+        arm_prompts = proto.canonical_prompts["arm_prompts"]
+        self.assertIn("legacy_editing", arm_prompts)
+        self.assertIn("structured_editing", arm_prompts)
+        self.assertIn("structured_v2_editing", arm_prompts)
+
+        # Verify that tampering with an arm's prompt hash produces a violation
+        tampered_c_prompts = dict(proto.canonical_prompts)
+        tampered_arm_prompts = dict(tampered_c_prompts["arm_prompts"])
+        tampered_arm_prompts["legacy_editing"] = dict(tampered_arm_prompts["legacy_editing"])
+        tampered_arm_prompts["legacy_editing"]["system_prompt_sha256"] = "0" * 64
+        tampered_c_prompts["arm_prompts"] = tampered_arm_prompts
+        tampered_proto = ExperimentProtocol(
+            protocol_id="tampered",
+            created_at=proto.created_at,
+            target_model=proto.target_model,
+            ollama_endpoint=proto.ollama_endpoint,
+            runtime_config=proto.runtime_config,
+            tasks=proto.tasks,
+            conditions=proto.conditions,
+            repetitions=proto.repetitions,
+            execution_order=proto.execution_order,
+            attempt_matrix=proto.attempt_matrix,
+            budgets=proto.budgets,
+            acceptance_criteria=proto.acceptance_criteria,
+            canonical_prompts=tampered_c_prompts,
+        )
+        t_violations = tampered_proto.validate_prompt_integrity()
+        self.assertTrue(any("system_prompt_sha256 mismatch" in v for v in t_violations))
+
+    def test_replace_lines_v2_lifecycle_and_single_use(self) -> None:
+        """Verify replace_lines_v2 lifecycle: issued on read, verified on edit, invalidated on use."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            code_file = ws / "test_mod.py"
+            code_file.write_text("line 1\nline 2\nline 3\n", encoding="utf-8")
+
+            executor = CodingToolExecutor(ws, ("echo", "ok"), structured_read=True)
+
+            # Step 1: Read file produces a file_ref
+            read_res = executor.execute("read_file", {"path": "test_mod.py"})
+            self.assertIn("file_ref", read_res)
+            fref = read_res["file_ref"]
+            self.assertTrue(fref.startswith("fref-0001-"))
+
+            # Step 2: Use file_ref to replace line 2
+            edit_res = executor.execute(
+                "replace_lines_v2",
+                {
+                    "path": "test_mod.py",
+                    "start_line": 2,
+                    "end_line": 2,
+                    "replacement": "line 2 modified\n",
+                    "file_ref": fref,
+                },
+            )
+            self.assertEqual(edit_res["status"], "success")
+            self.assertEqual(code_file.read_text(encoding="utf-8"), "line 1\nline 2 modified\nline 3\n")
+
+            # Step 3: Attempting to reuse the consumed file_ref must fail
+            reuse_res = executor.execute(
+                "replace_lines_v2",
+                {
+                    "path": "test_mod.py",
+                    "start_line": 3,
+                    "end_line": 3,
+                    "replacement": "line 3 modified\n",
+                    "file_ref": fref,
+                },
+            )
+            self.assertEqual(reuse_res["status"], "error")
+            self.assertEqual(reuse_res["category"], "UNKNOWN_FILE_REF")
+            self.assertTrue(reuse_res["fresh_read_required"])
+
+    def test_replace_lines_v2_stale_content_rejection(self) -> None:
+        """Verify replace_lines_v2 fails closed when the target file was modified after read."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            code_file = ws / "target.py"
+            code_file.write_text("orig_a\norig_b\n", encoding="utf-8")
+
+            executor = CodingToolExecutor(ws, ("echo", "ok"), structured_read=True)
+            read_res = executor.execute("read_file", {"path": "target.py"})
+            fref = read_res["file_ref"]
+
+            # External modification after read
+            code_file.write_text("orig_a\nexternally_modified\n", encoding="utf-8")
+
+            # replace_lines_v2 must reject the stale file reference
+            res = executor.execute(
+                "replace_lines_v2",
+                {
+                    "path": "target.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "new_a\n",
+                    "file_ref": fref,
+                },
+            )
+            self.assertEqual(res["status"], "error")
+            self.assertEqual(res["category"], "STALE_REFERENCE")
+            self.assertTrue(res["fresh_read_required"])
+
+    def test_replace_lines_v2_cross_file_and_cross_session_rejection(self) -> None:
+        """Verify cross-file and cross-session file_ref leakage is strictly rejected."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            f1 = ws / "file1.py"
+            f2 = ws / "file2.py"
+            f1.write_text("content 1\n", encoding="utf-8")
+            f2.write_text("content 2\n", encoding="utf-8")
+
+            executor1 = CodingToolExecutor(ws, ("echo", "ok"), structured_read=True)
+            read_res1 = executor1.execute("read_file", {"path": "file1.py"})
+            fref1 = read_res1["file_ref"]
+
+            # Cross-file: passing fref1 to modify file2.py must fail closed
+            cross_file_res = executor1.execute(
+                "replace_lines_v2",
+                {
+                    "path": "file2.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "content 2 mod\n",
+                    "file_ref": fref1,
+                },
+            )
+            self.assertEqual(cross_file_res["status"], "error")
+            self.assertEqual(cross_file_res["category"], "CROSS_FILE_REF")
+
+            # Cross-session: using fref1 in a new executor instance (new session) must fail closed
+            executor2 = CodingToolExecutor(ws, ("echo", "ok"), structured_read=True)
+            cross_sess_res = executor2.execute(
+                "replace_lines_v2",
+                {
+                    "path": "file1.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "content 1 mod\n",
+                    "file_ref": fref1,
+                },
+            )
+            self.assertEqual(cross_sess_res["status"], "error")
+            self.assertEqual(cross_sess_res["category"], "UNKNOWN_FILE_REF")
+
+    def test_replace_lines_v2_bounds_and_directory_protection(self) -> None:
+        """Verify line bounds validation and tests/ directory protection in replace_lines_v2."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            src_f = ws / "src.py"
+            src_f.write_text("line 1\nline 2\n", encoding="utf-8")
+            test_dir = ws / "tests"
+            test_dir.mkdir()
+            test_f = test_dir / "test_foo.py"
+            test_f.write_text("def test_ok(): pass\n", encoding="utf-8")
+
+            executor = CodingToolExecutor(ws, ("echo", "ok"), structured_read=True)
+            read_src = executor.execute("read_file", {"path": "src.py"})
+            fref_src = read_src["file_ref"]
+
+            # Out of bounds: start_line < 1
+            oob_low = executor.execute(
+                "replace_lines_v2",
+                {"path": "src.py", "start_line": 0, "end_line": 1, "replacement": "x\n", "file_ref": fref_src},
+            )
+            self.assertEqual(oob_low["status"], "error")
+            self.assertEqual(oob_low["category"], "INVALID_LINE_RANGE")
+
+            # Out of bounds: end_line > total_lines
+            oob_high = executor.execute(
+                "replace_lines_v2",
+                {"path": "src.py", "start_line": 1, "end_line": 99, "replacement": "x\n", "file_ref": fref_src},
+            )
+            self.assertEqual(oob_high["status"], "error")
+            self.assertEqual(oob_high["category"], "INVALID_LINE_RANGE")
+
+            # tests/ protection
+            read_test = executor.execute("read_file", {"path": "tests/test_foo.py"})
+            fref_test = read_test["file_ref"]
+            test_edit = executor.execute(
+                "replace_lines_v2",
+                {"path": "tests/test_foo.py", "start_line": 1, "end_line": 1, "replacement": "pass\n", "file_ref": fref_test},
+            )
+            self.assertEqual(test_edit["status"], "error")
+            self.assertEqual(test_edit["category"], "PERMISSION_DENIED")
+
+    def test_structured_v2_editing_e2e_mock(self) -> None:
+        """End-to-end mock execution of structured_v2_editing arm with file_ref."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            pkg_dir = ws / "pkg"
+            pkg_dir.mkdir()
+            target_f = pkg_dir / "target.py"
+            initial_code = "def fix_me():\n    return False\n"
+            target_f.write_text(initial_code, encoding="utf-8")
+
+            captured_fref = [""]
+            turn_counter = [0]
+
+            def mock_responder(request: httpx2.Request) -> httpx2.Response:
+                turn_counter[0] += 1
+                curr_turn = turn_counter[0]
+                body_in = json.loads(request.content.decode("utf-8"))
+
+                if curr_turn == 1:
+                    # Turn 1: read_file
+                    tc = {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": {"path": "pkg/target.py", "structured": True},
+                        },
+                    }
+                elif curr_turn == 2:
+                    # Inspect tool result from turn 1 to grab file_ref
+                    for m in body_in.get("messages", []):
+                        if m.get("role") == "tool":
+                            content_str = m.get("content", "{}")
+                            if isinstance(content_str, str) and content_str.strip().startswith("{"):
+                                tdata = json.loads(content_str)
+                                if isinstance(tdata, dict) and "file_ref" in tdata:
+                                    captured_fref[0] = str(tdata["file_ref"])
+                    fref = captured_fref[0] or "fref-0001-unknown"
+                    tc = {
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {
+                            "name": "replace_lines_v2",
+                            "arguments": {
+                                "path": "pkg/target.py",
+                                "start_line": 2,
+                                "end_line": 2,
+                                "replacement": "    return True\n",
+                                "file_ref": fref,
+                            },
+                        },
+                    }
+                else:
+                    tc = {
+                        "id": "call_3",
+                        "type": "function",
+                        "function": {
+                            "name": "run_tests",
+                            "arguments": {},
+                        },
+                    }
+
+                body = {
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "", "tool_calls": [tc]},
+                    "prompt_eval_count": 200,
+                    "prompt_eval_cached_count": 100,
+                    "eval_count": 50,
+                    "total_duration": 500000000,
+                    "done_reason": "stop",
+                }
+                return httpx2.Response(200, json=body)
+
+            client = httpx2.Client(
+                base_url="http://localhost:11434",
+                transport=httpx2.MockTransport(mock_responder),
+            )
+            cfg = OllamaAgentConfig(
+                model="qwen3:4b",
+                allow_local_inference=True,
+                recovery_policy_version="stage8b2-recovery-v1",
+            )
+            with OllamaTargetAgent(cfg, http_client=client) as agent:
+                run = agent.run_task(
+                    task_id="rsa-assert-int-bool",
+                    issue_description="fix_me must return True",
+                    test_command=(
+                        "python3",
+                        "-c",
+                        "from pkg.target import fix_me; assert fix_me() is True",
+                    ),
+                    workspace=ws,
+                    condition="structured_v2_editing",
                     target_file="pkg/target.py",
                     allowed_source_prefixes=["pkg"],
                 )

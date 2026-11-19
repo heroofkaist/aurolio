@@ -457,3 +457,66 @@ def get_task_by_id(task_id: str, *, prospective: bool = False) -> CodingTask:
         if task.task_id == task_id:
             return task
     raise KeyError(f"Unknown benchmark task ID: {task_id}")
+
+
+class TaskProvenanceError(ValueError):
+    """Raised when a benchmark task target file or symbol provenance check fails."""
+
+
+TASK_PROVENANCE_SYMBOLS: dict[str, str] = {
+    "rsa-assert-int-bool": "def assert_int(",
+    "rsa-byte-size-negative": "def byte_size(",
+    "rsa-int2bytes-fill-size": "def int2bytes(",
+    "tinydb-operations-increment-type": "def increment(",
+    "tinydb-queries-matches-flags": "def matches(",
+    "tinydb-storage-readonly-write": "class JSONStorage(",
+}
+
+
+def validate_task_target_provenance(task: CodingTask) -> dict[str, Any]:
+    """Verify that a task's target file exists, defines the tested symbol, and matches trusted tests.
+
+    Offline harness verification utility; does NOT disclose target metadata to the agent.
+    """
+    target_path = task.repo_source / task.target_file
+    if not target_path.exists() or not target_path.is_file():
+        raise TaskProvenanceError(
+            f"Task '{task.task_id}' declared target_file '{task.target_file}' does not exist at {target_path}"
+        )
+
+    target_content = target_path.read_text(encoding="utf-8", errors="replace")
+    expected_symbol = TASK_PROVENANCE_SYMBOLS.get(task.task_id)
+    if expected_symbol and expected_symbol not in target_content:
+        raise TaskProvenanceError(
+            f"Task '{task.task_id}' target_file '{task.target_file}' does not define expected symbol '{expected_symbol}'"
+        )
+
+    # Validate test command and test file existence
+    if task.test_command and len(task.test_command) >= 4:
+        # e.g. ("python3", "-m", "unittest", "tests.test_integers", "-k", "test_assert_int_rejects_bool")
+        test_mod = task.test_command[3]
+        test_rel = test_mod.replace(".", "/") + ".py"
+        test_path = task.repo_source / test_rel
+        if not test_path.exists() or not test_path.is_file():
+            raise TaskProvenanceError(
+                f"Task '{task.task_id}' test file '{test_rel}' does not exist at {test_path}"
+            )
+        test_content = test_path.read_text(encoding="utf-8", errors="replace")
+        if task.failing_test_name and task.failing_test_name not in test_content:
+            raise TaskProvenanceError(
+                f"Task '{task.task_id}' test file '{test_rel}' does not contain test '{task.failing_test_name}'"
+            )
+
+    return {
+        "task_id": task.task_id,
+        "target_file": task.target_file,
+        "symbol_verified": expected_symbol is not None,
+        "test_verified": True,
+        "provenance_verified": True,
+    }
+
+
+def validate_all_benchmark_tasks_provenance() -> list[dict[str, Any]]:
+    """Validate target file and symbol provenance for all registered benchmark tasks."""
+    return [validate_task_target_provenance(t) for t in BENCHMARK_TASKS]
+

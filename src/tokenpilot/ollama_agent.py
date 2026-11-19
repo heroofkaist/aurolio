@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Self
@@ -25,6 +26,25 @@ from .tools import ToolEvent, _arguments_sha256
 logger = logging.getLogger(__name__)
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+@dataclass(frozen=True)
+class FileReadReference:
+    """Session-scoped reference to a read file snapshot."""
+
+    file_ref: str
+    rel_path: str
+    file_sha256: str
+    total_lines: int
+    read_version: int
+    session_id: str
+    timestamp_iso: str
+
+
+class ProtocolToolPromptMismatchError(ValueError):
+    """Raised when an arm's prompt references a tool absent from its advertised tool schema."""
+
+
 
 CODING_TOOL_SCHEMAS = (
     {
@@ -164,6 +184,40 @@ CODING_TOOL_SCHEMAS = (
                     },
                 },
                 "required": ["path", "start_line", "end_line", "replacement", "expected_file_sha256"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "replace_lines_v2",
+            "description": "Replace a 1-based inclusive line range in a file with replacement text. Requires session-scoped file_ref from read_file. Verifies current file content against snapshot before modifying.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path of the source file to modify.",
+                    },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "1-based inclusive start line number to replace.",
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "1-based inclusive end line number to replace.",
+                    },
+                    "replacement": {
+                        "type": "string",
+                        "description": "New replacement source code lines to insert.",
+                    },
+                    "file_ref": {
+                        "type": "string",
+                        "description": "Session-scoped file reference returned by read_file (e.g. 'fref-0001-a1b2c3d4').",
+                    },
+                },
+                "required": ["path", "start_line", "end_line", "replacement", "file_ref"],
                 "additionalProperties": False,
             },
         },
@@ -338,6 +392,99 @@ STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE = (
     "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
 )
 
+STAGE8B2_LEGACY_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file or search_code.\n"
+    "2. Apply fix with apply_patch specifying path, target text block, and replacement text.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n"
+    "- In every turn, output ONLY the tool call in <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n"
+    "- In apply_patch, target must be exact verbatim text from the file.\n"
+    "- Invoke run_tests ONLY after apply_patch has successfully modified the code."
+)
+
+STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file (note exact 1-based line numbers and expected_file_sha256).\n"
+    "2. Apply fix with replace_lines using path, start_line, end_line, replacement, and expected_file_sha256.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n"
+    "- In every turn, output ONLY the tool call in <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines.\n"
+    "- In replace_lines, specify exact 1-based start_line and end_line, replacement text, and expected_file_sha256 from read_file.\n"
+    "- Invoke run_tests ONLY after replace_lines has successfully modified the code."
+)
+
+STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with replace_lines, and verify by calling run_tests."
+)
+
+STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT = (
+    "You are an automated Python software repair agent fixing bugs in a repository.\n"
+    "You must interact with the codebase exclusively through tool calls.\n\n"
+    "Mandatory Execution Sequence:\n"
+    "1. Inspect files with read_file (note 1-based line numbers and the returned file_ref, e.g. 'fref-0001-...').\n"
+    "2. Apply fix with replace_lines_v2 using path, start_line, end_line, replacement, and file_ref from read_file.\n"
+    "3. Verify fix by calling run_tests.\n\n"
+    "Tool Call Discipline:\n"
+    "- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n"
+    "- In every turn, output ONLY the tool call in <tool_call> tags:\n"
+    "<tool_call>\n"
+    '{"name": "<tool_name>", "arguments": { ... }}\n'
+    "</tool_call>\n"
+    "- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n"
+    "- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines_v2.\n"
+    "- In replace_lines_v2, provide path, 1-based start_line and end_line, replacement text, and the exact file_ref returned by read_file.\n"
+    "- Invoke run_tests ONLY after replace_lines_v2 has successfully modified the code."
+)
+
+STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests."
+)
+
+
+def validate_arm_prompt_consistency(
+    condition: str,
+    active_tools: Sequence[dict[str, Any]],
+    sys_prompt: str,
+    user_prompt: str,
+) -> None:
+    """Verify that no prompt explicitly requests or references an editing tool not in that arm's advertised tool schema."""
+    advertised_names = {s["function"]["name"] for s in active_tools if isinstance(s, dict) and "function" in s}
+    editing_tools = ("apply_patch", "replace_lines", "replace_lines_v2")
+    for tool_name in editing_tools:
+        if tool_name not in advertised_names:
+            pattern = re.compile(rf"\b{re.escape(tool_name)}\b")
+            if pattern.search(sys_prompt) or pattern.search(user_prompt):
+                raise ProtocolToolPromptMismatchError(
+                    f"Arm '{condition}' prompt references tool '{tool_name}' which is absent from its advertised tool schema ({sorted(advertised_names)})."
+                )
+
 
 class StructuredEditError(ValueError):
     """Exception raised for structured editing precondition or range violations."""
@@ -457,6 +604,9 @@ class CodingToolExecutor:
         self._event_sequence = 0
         self._modified_files: set[str] = set()
         self._edit_history: list[dict[str, Any]] = []
+        self.session_id = str(uuid.uuid4())
+        self._active_file_refs: dict[str, FileReadReference] = {}
+        self._ref_counter = 0
 
     def set_turn(self, turn_index: int) -> None:
         self._turn_index = turn_index
@@ -468,6 +618,31 @@ class CodingToolExecutor:
     @property
     def edit_history(self) -> tuple[dict[str, Any], ...]:
         return tuple(self._edit_history)
+
+    @property
+    def active_file_refs(self) -> dict[str, FileReadReference]:
+        return dict(self._active_file_refs)
+
+    def _check_edit_allowed(self, rel_posix: str) -> None:
+        if rel_posix.startswith("tests/") or rel_posix == "tests":
+            raise StructuredEditError(
+                "Editing test files is strictly forbidden. Tests must remain unmodified.",
+                category="PERMISSION_DENIED",
+                fresh_read_required=False,
+            )
+
+        def _matches_prefix(path_str: str, prefix_str: str) -> bool:
+            clean_pfx = prefix_str.rstrip("/")
+            return path_str == clean_pfx or path_str.startswith(f"{clean_pfx}/")
+
+        if self.allowed_source_prefixes is not None and not any(
+            _matches_prefix(rel_posix, pfx) for pfx in self.allowed_source_prefixes
+        ):
+            raise StructuredEditError(
+                f"Editing '{rel_posix}' is forbidden. Edits are restricted to allowed source prefixes: {self.allowed_source_prefixes}",
+                category="PERMISSION_DENIED",
+                fresh_read_required=False,
+            )
 
     def _resolve_safe_path(self, rel_path: str) -> Path:
         if not isinstance(rel_path, str) or not rel_path.strip():
@@ -514,6 +689,14 @@ class CodingToolExecutor:
                     str(arguments.get("replacement", "")),
                     str(arguments.get("expected_file_sha256", "")),
                 )
+            elif name == "replace_lines_v2":
+                result = self._replace_lines_v2(
+                    str(arguments.get("path", "")),
+                    arguments.get("start_line"),
+                    arguments.get("end_line"),
+                    str(arguments.get("replacement", "")),
+                    str(arguments.get("file_ref", "")),
+                )
             elif name == "apply_patch":
                 result = self._apply_patch(
                     str(arguments.get("path", "")),
@@ -541,6 +724,7 @@ class CodingToolExecutor:
             result = {
                 "status": "error",
                 "failure_category": err.category,
+                "category": err.category,
                 "file_changed": False,
                 "hash_matched": err.hash_matched,
                 "range_valid": err.range_valid,
@@ -550,13 +734,14 @@ class CodingToolExecutor:
             }
         except (ValueError, TypeError, FileNotFoundError, PermissionError, OSError) as err:
             error_type = type(err).__name__
-            if name == "replace_lines":
+            if name in ("replace_lines", "replace_lines_v2"):
                 cat = "PERMISSION_DENIED" if isinstance(err, PermissionError) else (
                     "PATH_NOT_FOUND" if isinstance(err, FileNotFoundError) else "INVALID_ARGUMENTS"
                 )
                 result = {
                     "status": "error",
                     "failure_category": cat,
+                    "category": cat,
                     "file_changed": False,
                     "hash_matched": False,
                     "range_valid": False,
@@ -665,6 +850,20 @@ class CodingToolExecutor:
                 {"line": start + idx, "text": line}
                 for idx, line in enumerate(slice_lines)
             ]
+            self._ref_counter += 1
+            rel_posix = target.relative_to(self.workspace_root).as_posix()
+            ref_id = f"fref-{self._ref_counter:04x}-{file_sha256[:8]}"
+            ref_obj = FileReadReference(
+                file_ref=ref_id,
+                rel_path=rel_posix,
+                file_sha256=file_sha256,
+                total_lines=total_lines,
+                read_version=self._ref_counter,
+                session_id=self.session_id,
+                timestamp_iso=datetime.now(UTC).isoformat(),
+            )
+            self._active_file_refs[ref_id] = ref_obj
+            res["file_ref"] = ref_id
             res["file_sha256"] = file_sha256
             res["numbered_lines"] = numbered
         return res
@@ -698,27 +897,7 @@ class CodingToolExecutor:
 
         file_path = self._resolve_safe_path(path)
         rel_posix = file_path.relative_to(self.workspace_root).as_posix()
-
-        # Strict integrity check: test suites and non-allowlisted project paths cannot be edited
-        if rel_posix.startswith("tests/") or rel_posix == "tests":
-            raise StructuredEditError(
-                "Editing test files is strictly forbidden. Tests must remain unmodified.",
-                category="PERMISSION_DENIED",
-                fresh_read_required=False,
-            )
-
-        def _matches_prefix(path_str: str, prefix_str: str) -> bool:
-            clean_pfx = prefix_str.rstrip("/")
-            return path_str == clean_pfx or path_str.startswith(f"{clean_pfx}/")
-
-        if self.allowed_source_prefixes is not None and not any(
-            _matches_prefix(rel_posix, pfx) for pfx in self.allowed_source_prefixes
-        ):
-            raise StructuredEditError(
-                f"Editing '{rel_posix}' is forbidden. Edits are restricted to allowed source prefixes: {self.allowed_source_prefixes}",
-                category="PERMISSION_DENIED",
-                fresh_read_required=False,
-            )
+        self._check_edit_allowed(rel_posix)
 
         if not file_path.is_file():
             raise StructuredEditError(
@@ -802,6 +981,141 @@ class CodingToolExecutor:
             "lines_replaced": lines_replaced,
             "new_file_sha256": new_hash,
             "message": "Lines replaced successfully. Now call run_tests to verify the fix.",
+        }
+
+    def _replace_lines_v2(
+        self,
+        path: str,
+        start_line: Any,
+        end_line: Any,
+        replacement: str,
+        file_ref: str,
+    ) -> dict[str, Any]:
+        if type(start_line) is not int or isinstance(start_line, bool) or type(end_line) is not int or isinstance(end_line, bool):
+            raise StructuredEditError(
+                f"start_line ({start_line!r}) and end_line ({end_line!r}) must be integers",
+                category="INVALID_ARGUMENTS",
+                fresh_read_required=False,
+            )
+        if not isinstance(replacement, str):
+            raise StructuredEditError(
+                "replacement must be a string",
+                category="INVALID_ARGUMENTS",
+                fresh_read_required=False,
+            )
+        if not isinstance(file_ref, str) or not file_ref.strip():
+            raise StructuredEditError(
+                "file_ref must be a non-empty string returned by read_file",
+                category="INVALID_ARGUMENTS",
+                fresh_read_required=True,
+            )
+
+        clean_ref = file_ref.strip()
+        ref_obj = self._active_file_refs.get(clean_ref)
+        if ref_obj is None:
+            raise StructuredEditError(
+                f"Unknown or expired file_ref {clean_ref!r}. Call read_file to obtain a valid session file reference.",
+                category="UNKNOWN_FILE_REF",
+                fresh_read_required=True,
+            )
+
+        if ref_obj.session_id != self.session_id:
+            raise StructuredEditError(
+                f"file_ref {clean_ref!r} was issued in a different session and cannot be used here.",
+                category="CROSS_SESSION_REF",
+                fresh_read_required=True,
+            )
+
+        file_path = self._resolve_safe_path(path)
+        rel_posix = file_path.relative_to(self.workspace_root).as_posix()
+
+        if ref_obj.rel_path != rel_posix:
+            raise StructuredEditError(
+                f"file_ref {clean_ref!r} was issued for '{ref_obj.rel_path}', but target is '{rel_posix}'. Cross-file references are forbidden.",
+                category="CROSS_FILE_REF",
+                fresh_read_required=True,
+            )
+
+        self._check_edit_allowed(rel_posix)
+
+        if not file_path.is_file():
+            raise StructuredEditError(
+                f"File not found: {path}",
+                category="PATH_NOT_FOUND",
+                fresh_read_required=False,
+            )
+
+        raw_bytes = file_path.read_bytes()
+        current_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+        if current_sha256 != ref_obj.file_sha256:
+            raise StructuredEditError(
+                f"Stale file reference: target file '{rel_posix}' has been modified since file_ref {clean_ref!r} was issued. "
+                f"Expected SHA-256 {ref_obj.file_sha256}, current is {current_sha256}. Please re-read {path}.",
+                category="STALE_REFERENCE",
+                hash_matched=False,
+                range_valid=False,
+                fresh_read_required=True,
+            )
+
+        content = raw_bytes.decode("utf-8", errors="replace")
+        lines = content.splitlines(keepends=True)
+        total_lines = len(lines)
+
+        # Range bounds check WITHOUT clamping
+        if start_line < 1 or end_line < start_line or end_line > total_lines:
+            raise StructuredEditError(
+                f"Invalid line range: start_line={start_line}, end_line={end_line} is out of bounds for {path} "
+                f"with {total_lines} lines (valid range is 1 <= start_line <= end_line <= {total_lines}).",
+                category="INVALID_LINE_RANGE",
+                hash_matched=True,
+                range_valid=False,
+                fresh_read_required=True,
+            )
+
+        # Build new content
+        new_slice = replacement
+        if lines and lines[end_line - 1].endswith("\n") and not new_slice.endswith("\n") and new_slice:
+            new_slice += "\n"
+
+        new_content = "".join(lines[: start_line - 1]) + new_slice + "".join(lines[end_line:])
+
+        # Atomic file write using temp file in the same directory
+        tmp_file = file_path.with_name(f".{file_path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            tmp_file.write_text(new_content, encoding="utf-8")
+            tmp_file.replace(file_path)
+        except Exception:
+            if tmp_file.exists():
+                tmp_file.unlink(missing_ok=True)
+            raise
+
+        self._modified_files.add(rel_posix)
+        new_hash = hashlib.sha256(new_content.encode("utf-8")).hexdigest()
+        lines_replaced = end_line - start_line + 1
+        edit_entry = {
+            "path": rel_posix,
+            "tool": "replace_lines_v2",
+            "file_ref": clean_ref,
+            "start_line": start_line,
+            "end_line": end_line,
+            "lines_replaced": lines_replaced,
+            "old_file_hash": ref_obj.file_sha256,
+            "new_file_hash": new_hash,
+        }
+        self._edit_history.append(edit_entry)
+
+        # Consume / invalidate reference so subsequent edits require fresh read
+        del self._active_file_refs[clean_ref]
+
+        return {
+            "status": "success",
+            "phase": "PATCH_APPLIED",
+            "path": rel_posix,
+            "file_ref": clean_ref,
+            "lines_replaced": lines_replaced,
+            "new_file_sha256": new_hash,
+            "message": "Lines replaced successfully via file_ref. Now call run_tests to verify the fix.",
         }
 
     def _apply_patch(
@@ -1131,6 +1445,7 @@ TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
     "search_code": ("query", "path"),
     "read_file": ("path", "start_line", "end_line", "structured"),
     "replace_lines": ("path", "start_line", "end_line", "replacement", "expected_file_sha256"),
+    "replace_lines_v2": ("path", "start_line", "end_line", "replacement", "file_ref"),
     "apply_patch": ("path", "target", "replacement", "start_line", "end_line", "expected_file_hash"),
     "run_tests": (),
 }
@@ -1156,6 +1471,16 @@ TOOL_PARAM_SCHEMAS: dict[str, dict[str, Any]] = {
             "end_line": int,
             "replacement": str,
             "expected_file_sha256": str,
+        },
+    },
+    "replace_lines_v2": {
+        "required": ("path", "start_line", "end_line", "replacement", "file_ref"),
+        "allowed": {
+            "path": str,
+            "start_line": int,
+            "end_line": int,
+            "replacement": str,
+            "file_ref": str,
         },
     },
     "apply_patch": {
@@ -1200,7 +1525,7 @@ def _validate_tool_call_shape(
     required: tuple[str, ...] = spec["required"]
 
     clean_args = dict(args)
-    if name in ("apply_patch", "replace_lines") and "path" not in clean_args and default_path:
+    if name in ("apply_patch", "replace_lines", "replace_lines_v2") and "path" not in clean_args and default_path:
         clean_args["path"] = default_path
 
     # Check all required keys exist
@@ -1225,7 +1550,7 @@ def _validate_tool_call_shape(
         elif expected_type is str:
             if not isinstance(val, str):
                 return None
-            if k in ("path", "query", "expected_file_sha256") and not val.strip():
+            if k in ("path", "query", "expected_file_sha256", "file_ref") and not val.strip():
                 return None
             if k == "target" and not val:
                 return None
@@ -1245,7 +1570,7 @@ def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[
 
     # Check if text starts with an allowlisted tool call (standalone or bullet)
     m = re.match(
-        r"^(?:[-*]\s+)?(apply_patch|replace_lines|read_file|search_code|list_files|run_tests)\s*\(",
+        r"^(?:[-*]\s+)?(apply_patch|replace_lines|replace_lines_v2|read_file|search_code|list_files|run_tests)\s*\(",
         clean,
     )
     if not m:
@@ -1365,7 +1690,7 @@ def _extract_tool_calls(
     if outside_text:
         if EXAMPLE_OR_AMBIGUITY_PATTERN.search(outside_text):
             return []
-        if re.search(r"\b(apply_patch|replace_lines|read_file|search_code|list_files|run_tests)\s*\(", outside_text):
+        if re.search(r"\b(apply_patch|replace_lines|replace_lines_v2|read_file|search_code|list_files|run_tests)\s*\(", outside_text):
             return []
         if re.search(r"\{[^{}]*\"(?:path|target|query|directory)\"[^{}]*\}", outside_text):
             return []
@@ -1444,6 +1769,15 @@ def _extract_tool_calls(
                 if include_origin:
                     res["origin"] = "text_envelope"
                 return [res]
+        elif "start_line" in data and "end_line" in data and "replacement" in data and "file_ref" in data:
+            if "path" not in data and default_path:
+                data["path"] = default_path
+            validated = _validate_tool_call_shape("replace_lines_v2", data, default_path=default_path)
+            if validated is not None:
+                res = {"id": "call", "function": validated}
+                if include_origin:
+                    res["origin"] = "text_envelope"
+                return [res]
         return []
 
     # Try parsing block content as Pythonic call
@@ -1516,12 +1850,17 @@ class OllamaTargetAgent:
         user_prompt_template: str | None = None,
         active_static_user_prompt_template: str | None = None,
         prompt_control_user_prompt_template: str | None = None,
+        condition_prompts: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
         turn_diagnostics: list[TurnDiagnostic] = []
         initial_manifest = compute_workspace_manifest(workspace)
 
+        is_structured_v2_condition = (
+            condition == "structured_v2_editing"
+            or self.config.editing_tool_mode == "structured_v2"
+        )
         is_structured_condition = (
             condition == "structured_editing"
             or self.config.editing_tool_mode == "structured"
@@ -1531,7 +1870,11 @@ class OllamaTargetAgent:
             or self.config.editing_tool_mode == "legacy"
         )
 
-        structured_read_enabled = self.config.structured_read or is_structured_condition
+        structured_read_enabled = (
+            self.config.structured_read
+            or is_structured_condition
+            or is_structured_v2_condition
+        )
         executor = CodingToolExecutor(
             workspace,
             test_command,
@@ -1544,17 +1887,55 @@ class OllamaTargetAgent:
             allow_diagnostic_test_before_patch=self.config.allow_diagnostic_test,
         )
 
-        if is_structured_condition:
-            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE8B1_STRUCTURED_SYSTEM_PROMPT
-            tmpl = user_prompt_template or STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE
+        if is_structured_v2_condition:
+            active_tools = [
+                s for s in CODING_TOOL_SCHEMAS
+                if s["function"]["name"] not in ("apply_patch", "replace_lines")
+            ]
+        elif is_structured_condition:
+            active_tools = [
+                s for s in CODING_TOOL_SCHEMAS
+                if s["function"]["name"] not in ("apply_patch", "replace_lines_v2")
+            ]
+        elif is_legacy_condition:
+            active_tools = [
+                s for s in CODING_TOOL_SCHEMAS
+                if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+            ]
+        else:
+            active_tools = [
+                s for s in CODING_TOOL_SCHEMAS
+                if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+            ]
+
+        if condition_prompts and condition in condition_prompts:
+            arm_spec = condition_prompts[condition]
+            active_sys_prompt = arm_spec.get("system_prompt") or system_prompt or self.config.system_prompt or CODING_AGENT_SYSTEM_PROMPT
+            tmpl = arm_spec.get("user_prompt_template") or user_prompt_template or BASELINE_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
+        elif is_structured_v2_condition:
+            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT
+            tmpl = user_prompt_template or STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
+        elif is_structured_condition:
+            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT
+            tmpl = user_prompt_template or STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE
             user_prompt = tmpl.format(
                 task_id=task_id,
                 issue_description=issue_description,
                 test_command=" ".join(test_command),
             )
         elif is_legacy_condition:
-            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE8B1_LEGACY_SYSTEM_PROMPT
-            tmpl = user_prompt_template or STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE
+            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE8B2_LEGACY_SYSTEM_PROMPT
+            tmpl = user_prompt_template or STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE
             user_prompt = tmpl.format(
                 task_id=task_id,
                 issue_description=issue_description,
@@ -1584,6 +1965,8 @@ class OllamaTargetAgent:
                 issue_description=issue_description,
                 test_command=" ".join(test_command),
             )
+
+        validate_arm_prompt_consistency(condition, active_tools, active_sys_prompt, user_prompt)
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": active_sys_prompt},
@@ -1638,13 +2021,6 @@ class OllamaTargetAgent:
 
             turn += 1
             executor.set_turn(turn)
-
-            if is_structured_condition:
-                active_tools = [s for s in CODING_TOOL_SCHEMAS if s["function"]["name"] != "apply_patch"]
-            elif is_legacy_condition:
-                active_tools = [s for s in CODING_TOOL_SCHEMAS if s["function"]["name"] != "replace_lines"]
-            else:
-                active_tools = list(CODING_TOOL_SCHEMAS)
 
             payload: dict[str, Any] = {
                 "model": self.config.model,
@@ -1858,7 +2234,19 @@ class OllamaTargetAgent:
                 ):
                     truncation_recovery_count += 1
                     total_recovery_attempts += 1
-                    if self.config.recovery_policy_version.startswith("stage8b1"):
+                    if self.config.recovery_policy_version.startswith("stage8b2"):
+                        if executor.modified_files:
+                            target_str = "run_tests"
+                        elif last_read_path is not None:
+                            if is_structured_v2_condition:
+                                target_str = "replace_lines_v2"
+                            elif is_structured_condition:
+                                target_str = "replace_lines"
+                            else:
+                                target_str = "apply_patch"
+                        else:
+                            target_str = "read_file"
+                    elif self.config.recovery_policy_version.startswith("stage8b1"):
                         if executor.modified_files:
                             target_str = "run_tests"
                         elif last_read_path is not None:
@@ -1925,7 +2313,20 @@ class OllamaTargetAgent:
                 ):
                     no_tool_recovery_count += 1
                     total_recovery_attempts += 1
-                    if self.config.recovery_policy_version == "stage8b1-recovery-v1":
+                    if self.config.recovery_policy_version == "stage8b2-recovery-v1":
+                        if is_structured_v2_condition:
+                            edit_name = "replace_lines_v2"
+                        elif is_structured_condition:
+                            edit_name = "replace_lines"
+                        else:
+                            edit_name = "apply_patch"
+                        if executor.modified_files:
+                            phase_instruction = "Edit has been applied. Now invoke run_tests to verify the fix."
+                        elif last_read_path is not None:
+                            phase_instruction = f"You have inspected the code. Now invoke {edit_name} to apply the fix. Do not call run_tests until the edit succeeds."
+                        else:
+                            phase_instruction = f"Call read_file to inspect code, {edit_name} to fix the bug, then run_tests to verify."
+                    elif self.config.recovery_policy_version == "stage8b1-recovery-v1":
                         edit_name = "replace_lines" if is_structured_condition else "apply_patch"
                         if executor.modified_files:
                             phase_instruction = "Edit has been applied. Now invoke run_tests to verify the fix."
@@ -2037,7 +2438,7 @@ class OllamaTargetAgent:
                 tool_result = executor.execute(name, args)
                 if tool_result.get("status") == "error":
                     failed_tool_calls += 1
-                    if name in ("apply_patch", "replace_lines"):
+                    if name in ("apply_patch", "replace_lines", "replace_lines_v2"):
                         patch_failed_in_turn = True
                         execution_phase = "PATCH_REJECTED"
                     if self.config.recovery_policy_version == "legacy":
@@ -2081,7 +2482,7 @@ class OllamaTargetAgent:
                             navigation_artifact_paths.add(raw_p)
                             if first_catalog_read_turn is None:
                                 first_catalog_read_turn = turn
-                    elif name in ("apply_patch", "replace_lines"):
+                    elif name in ("apply_patch", "replace_lines", "replace_lines_v2"):
                         patch_applied_count += 1
                         valid_patch_submitted = True
                         execution_phase = "PATCH_APPLIED"

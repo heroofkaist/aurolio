@@ -1781,9 +1781,9 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "active_static", "no_change", "adaptive_gate", "structured_editing"):
+    elif decision not in ("candidate", "static", "active_static", "no_change", "adaptive_gate", "structured_editing", "structured_v2_editing"):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', 'no_change', 'adaptive_gate', or 'structured_editing'")
+        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', 'no_change', 'adaptive_gate', 'structured_editing', or 'structured_v2_editing'")
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
@@ -1829,13 +1829,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         else:
             recalc_ok = False
             errors.append("Selected decision is 'static' but treatment arm 'static_catalog' is missing from holdout execution records")
-    elif decision == "structured_editing":
-        if "structured_editing" in cond_recomputed_stats:
+    elif decision in ("structured_editing", "structured_v2_editing"):
+        if decision in cond_recomputed_stats:
+            treatment_cond = decision
+            tp_stats = cond_recomputed_stats[decision]
+        elif "structured_v2_editing" in cond_recomputed_stats:
+            treatment_cond = "structured_v2_editing"
+            tp_stats = cond_recomputed_stats["structured_v2_editing"]
+        elif "structured_editing" in cond_recomputed_stats:
             treatment_cond = "structured_editing"
             tp_stats = cond_recomputed_stats["structured_editing"]
         else:
             recalc_ok = False
-            errors.append("Selected decision is 'structured_editing' but treatment arm 'structured_editing' is missing from holdout execution records")
+            errors.append(f"Selected decision is {decision!r} but treatment arm is missing from holdout execution records")
     elif decision == "no_change":
         if "no_change" in cond_recomputed_stats:
             treatment_cond = "no_change"
