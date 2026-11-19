@@ -15,6 +15,7 @@ import httpx2
 from tokenpilot.benchmark.protocol import (
     ExperimentProtocol,
     create_stage7_reliable_pilot_protocol,
+    create_stage8b1_structured_editing_protocol,
 )
 from tokenpilot.benchmark.tasks import (
     RSA_REPO_SOURCE,
@@ -1942,6 +1943,552 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(violations, [])
         test_violations = proto.validate_test_integrity()
         self.assertEqual(test_violations, [])
+
+    def test_replace_lines_atomic_success_and_history(self) -> None:
+        """Verify replace_lines performs atomic line replacement, preserves surroundings, and tracks history."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            src_dir = ws / "pkg"
+            src_dir.mkdir()
+            file_path = src_dir / "mod.py"
+            original_code = "line1 = 1\nline2 = 2\nline3 = 3\nline4 = 4\n"
+            file_path.write_text(original_code, encoding="utf-8")
+            original_sha = hashlib.sha256(original_code.encode("utf-8")).hexdigest()
+
+            executor = CodingToolExecutor(
+                ws,
+                ["python3", "-c", "pass"],
+                allowed_source_prefixes=["pkg"],
+                structured_read=True,
+            )
+
+            # Read structured
+            read_res = executor.execute("read_file", {"path": "pkg/mod.py"})
+            self.assertEqual(read_res["file_sha256"], original_sha)
+            self.assertEqual(len(read_res["numbered_lines"]), 4)
+
+            # Replace lines 2..3
+            replace_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 2,
+                    "end_line": 3,
+                    "replacement": "line2_new = 20\nline3_new = 30\n",
+                    "expected_file_sha256": original_sha,
+                },
+            )
+            self.assertEqual(replace_res["status"], "success")
+            self.assertEqual(replace_res["phase"], "PATCH_APPLIED")
+            self.assertEqual(replace_res["lines_replaced"], 2)
+            self.assertIn("pkg/mod.py", executor.modified_files)
+
+            # Verify contents on disk
+            updated_content = file_path.read_text(encoding="utf-8")
+            expected_content = "line1 = 1\nline2_new = 20\nline3_new = 30\nline4 = 4\n"
+            self.assertEqual(updated_content, expected_content)
+
+            # Verify edit history entry
+            self.assertEqual(len(executor.edit_history), 1)
+            entry = executor.edit_history[0]
+            self.assertEqual(entry["tool"], "replace_lines")
+            self.assertEqual(entry["start_line"], 2)
+            self.assertEqual(entry["end_line"], 3)
+            self.assertEqual(entry["lines_replaced"], 2)
+
+            # Ensure no temporary file left in directory
+            tmp_files = list(src_dir.glob(".*.tmp"))
+            self.assertEqual(tmp_files, [])
+
+    def test_replace_lines_sha256_verification(self) -> None:
+        """Verify replace_lines enforces exact 64-character lowercase hex SHA-256 matching."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            src_dir = ws / "pkg"
+            src_dir.mkdir()
+            file_path = src_dir / "mod.py"
+            file_path.write_text("a = 1\nb = 2\n", encoding="utf-8")
+            actual_sha = hashlib.sha256(b"a = 1\nb = 2\n").hexdigest()
+
+            executor = CodingToolExecutor(ws, ["python3", "-c", "pass"], allowed_source_prefixes=["pkg"])
+
+            # 1. Truncated prefix (must be rejected - full 64-char required)
+            short_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "a = 10\n",
+                    "expected_file_sha256": actual_sha[:16],
+                },
+            )
+            self.assertEqual(short_res["status"], "error")
+            self.assertEqual(short_res["failure_category"], "HASH_MISMATCH")
+            self.assertFalse(short_res["file_changed"])
+            self.assertFalse(short_res["hash_matched"])
+            self.assertTrue(short_res["fresh_read_required"])
+
+            # 2. Uppercase hex (must be rejected - lowercase canonical required)
+            upper_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "a = 10\n",
+                    "expected_file_sha256": actual_sha.upper(),
+                },
+            )
+            self.assertEqual(upper_res["status"], "error")
+
+            # 3. Non-hex characters
+            non_hex_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "a = 10\n",
+                    "expected_file_sha256": "z" * 64,
+                },
+            )
+            self.assertEqual(non_hex_res["status"], "error")
+            self.assertEqual(non_hex_res["failure_category"], "HASH_MISMATCH")
+
+            # 4. Stale file hash (different 64-char hex)
+            fake_sha = hashlib.sha256(b"other content\n").hexdigest()
+            stale_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "a = 10\n",
+                    "expected_file_sha256": fake_sha,
+                },
+            )
+            self.assertEqual(stale_res["status"], "error")
+            self.assertEqual(stale_res["failure_category"], "HASH_MISMATCH")
+            self.assertTrue(stale_res["fresh_read_required"])
+
+            # 5. Exact matching lowercase hex (must succeed)
+            valid_res = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "a = 10\n",
+                    "expected_file_sha256": actual_sha,
+                },
+            )
+            self.assertEqual(valid_res["status"], "success")
+
+    def test_replace_lines_bounds_and_no_clamping(self) -> None:
+        """Verify replace_lines strictly rejects out-of-bounds line ranges without clamping."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            src_dir = ws / "pkg"
+            src_dir.mkdir()
+            file_path = src_dir / "mod.py"
+            content = "line1\nline2\nline3\n"
+            file_path.write_text(content, encoding="utf-8")
+            sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+            executor = CodingToolExecutor(ws, ["python3", "-c", "pass"], allowed_source_prefixes=["pkg"])
+
+            # start_line < 1
+            res_zero = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 0,
+                    "end_line": 2,
+                    "replacement": "foo\n",
+                    "expected_file_sha256": sha,
+                },
+            )
+            self.assertEqual(res_zero["status"], "error")
+            self.assertEqual(res_zero["failure_category"], "INVALID_LINE_RANGE")
+            self.assertFalse(res_zero["range_valid"])
+            self.assertTrue(res_zero["hash_matched"])
+
+            # end_line > total_lines (must NOT clamp to total_lines, must fail closed)
+            res_oob = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 2,
+                    "end_line": 10,
+                    "replacement": "foo\n",
+                    "expected_file_sha256": sha,
+                },
+            )
+            self.assertEqual(res_oob["status"], "error")
+            self.assertEqual(res_oob["failure_category"], "INVALID_LINE_RANGE")
+            self.assertFalse(res_oob["range_valid"])
+            self.assertIn("out of bounds", res_oob["error"])
+
+            # start_line > end_line
+            res_inv = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": 3,
+                    "end_line": 1,
+                    "replacement": "foo\n",
+                    "expected_file_sha256": sha,
+                },
+            )
+            self.assertEqual(res_inv["status"], "error")
+            self.assertEqual(res_inv["failure_category"], "INVALID_LINE_RANGE")
+
+            # bool type rejected for line numbers
+            res_bool = executor.execute(
+                "replace_lines",
+                {
+                    "path": "pkg/mod.py",
+                    "start_line": True,
+                    "end_line": 2,
+                    "replacement": "foo\n",
+                    "expected_file_sha256": sha,
+                },
+            )
+            self.assertEqual(res_bool["status"], "error")
+            self.assertEqual(res_bool["failure_category"], "INVALID_ARGUMENTS")
+
+            # File must remain untouched
+            self.assertEqual(file_path.read_text(encoding="utf-8"), content)
+            self.assertEqual(len(executor.modified_files), 0)
+
+    def test_replace_lines_security_enforcement(self) -> None:
+        """Verify security checks: test file protection, prefix restrictions, traversal, and symlink rejection."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            tests_dir = ws / "tests"
+            tests_dir.mkdir()
+            test_file = tests_dir / "test_mod.py"
+            test_file.write_text("def test_ok(): pass\n", encoding="utf-8")
+            t_sha = hashlib.sha256(test_file.read_bytes()).hexdigest()
+
+            src_dir = ws / "rsa"
+            src_dir.mkdir()
+            src_file = src_dir / "transform.py"
+            src_file.write_text("x = 1\n", encoding="utf-8")
+            s_sha = hashlib.sha256(src_file.read_bytes()).hexdigest()
+
+            other_dir = ws / "other"
+            other_dir.mkdir()
+            other_file = other_dir / "secret.py"
+            other_file.write_text("y = 2\n", encoding="utf-8")
+            o_sha = hashlib.sha256(other_file.read_bytes()).hexdigest()
+
+            executor = CodingToolExecutor(
+                ws,
+                ["python3", "-c", "pass"],
+                allowed_source_prefixes=["rsa"],
+            )
+
+            # 1. Reject editing test file
+            res_test = executor.execute(
+                "replace_lines",
+                {
+                    "path": "tests/test_mod.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "def test_ok(): assert True\n",
+                    "expected_file_sha256": t_sha,
+                },
+            )
+            self.assertEqual(res_test["status"], "error")
+            self.assertEqual(res_test["failure_category"], "PERMISSION_DENIED")
+            self.assertIn("Editing test files is strictly forbidden", res_test["error"])
+
+            # 2. Reject editing outside allowed_source_prefixes
+            res_disallowed = executor.execute(
+                "replace_lines",
+                {
+                    "path": "other/secret.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "y = 20\n",
+                    "expected_file_sha256": o_sha,
+                },
+            )
+            self.assertEqual(res_disallowed["status"], "error")
+            self.assertEqual(res_disallowed["failure_category"], "PERMISSION_DENIED")
+
+            # 3. Path traversal
+            res_trav = executor.execute(
+                "replace_lines",
+                {
+                    "path": "../../outside.py",
+                    "start_line": 1,
+                    "end_line": 1,
+                    "replacement": "z = 3\n",
+                    "expected_file_sha256": "0" * 64,
+                },
+            )
+            self.assertEqual(res_trav["status"], "error")
+            self.assertEqual(res_trav["failure_category"], "PERMISSION_DENIED")
+
+            # 4. Symlinks
+            symlink_file = ws / "rsa" / "link.py"
+            try:
+                symlink_file.symlink_to(src_file)
+                res_sym = executor.execute(
+                    "replace_lines",
+                    {
+                        "path": "rsa/link.py",
+                        "start_line": 1,
+                        "end_line": 1,
+                        "replacement": "x = 99\n",
+                        "expected_file_sha256": s_sha,
+                    },
+                )
+                self.assertEqual(res_sym["status"], "error")
+                self.assertEqual(res_sym["failure_category"], "PERMISSION_DENIED")
+            finally:
+                if symlink_file.is_symlink():
+                    symlink_file.unlink()
+
+    def test_read_file_structured_vs_legacy(self) -> None:
+        """Verify read_file returns structured numbered lines and file_sha256 when enabled, and legacy otherwise."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            f_path = ws / "sample.py"
+            content = "alpha = 1\nbeta = 2\ngamma = 3\n"
+            f_path.write_text(content, encoding="utf-8")
+            expected_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+            # Default executor: structured_read=False
+            executor_legacy = CodingToolExecutor(ws, ["python3", "-c", "pass"])
+            legacy_res = executor_legacy.execute("read_file", {"path": "sample.py"})
+            self.assertNotIn("file_sha256", legacy_res)
+            self.assertNotIn("numbered_lines", legacy_res)
+            self.assertEqual(legacy_res["content"], content)
+
+            # Explicit structured call on legacy executor
+            call_res = executor_legacy.execute("read_file", {"path": "sample.py", "structured": True})
+            self.assertEqual(call_res["file_sha256"], expected_sha)
+            self.assertEqual(len(call_res["numbered_lines"]), 3)
+            self.assertEqual(call_res["numbered_lines"][0], {"line": 1, "text": "alpha = 1\n"})
+            self.assertEqual(call_res["numbered_lines"][1], {"line": 2, "text": "beta = 2\n"})
+            self.assertEqual(call_res["numbered_lines"][2], {"line": 3, "text": "gamma = 3\n"})
+
+            # Sliced structured read
+            slice_res = executor_legacy.execute(
+                "read_file",
+                {"path": "sample.py", "start_line": 2, "end_line": 3, "structured": True},
+            )
+            self.assertEqual(slice_res["file_sha256"], expected_sha)
+            self.assertEqual(len(slice_res["numbered_lines"]), 2)
+            self.assertEqual(slice_res["numbered_lines"][0]["line"], 2)
+            self.assertEqual(slice_res["numbered_lines"][1]["line"], 3)
+
+            # Structured executor: structured_read=True
+            executor_structured = CodingToolExecutor(ws, ["python3", "-c", "pass"], structured_read=True)
+            auto_res = executor_structured.execute("read_file", {"path": "sample.py"})
+            self.assertEqual(auto_res["file_sha256"], expected_sha)
+            self.assertIn("numbered_lines", auto_res)
+
+    def test_replace_lines_tool_extraction(self) -> None:
+        """Verify extraction and validation of replace_lines calls from native, envelope, and pythonic formats."""
+        sha = "a" * 64
+
+        # 1. Native Ollama tool call
+        native_msg = {
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "function": {
+                        "name": "replace_lines",
+                        "arguments": {
+                            "path": "pkg/mod.py",
+                            "start_line": 10,
+                            "end_line": 15,
+                            "replacement": "pass\n",
+                            "expected_file_sha256": sha,
+                        },
+                    },
+                }
+            ]
+        }
+        extracted = _extract_tool_calls(native_msg, include_origin=True)
+        self.assertEqual(len(extracted), 1)
+        self.assertEqual(extracted[0]["function"]["name"], "replace_lines")
+        self.assertEqual(extracted[0]["function"]["arguments"]["start_line"], 10)
+        self.assertEqual(extracted[0]["origin"], "native_ollama")
+
+        # 2. Text envelope XML <tool_call>
+        envelope_msg = {
+            "content": f'<tool_call>\n{{"name": "replace_lines", "arguments": {{"path": "pkg/mod.py", "start_line": 5, "end_line": 6, "replacement": "x = 1\\n", "expected_file_sha256": "{sha}"}}}}\n</tool_call>'
+        }
+        ext_env = _extract_tool_calls(envelope_msg, include_origin=True)
+        self.assertEqual(len(ext_env), 1)
+        self.assertEqual(ext_env[0]["function"]["name"], "replace_lines")
+        self.assertEqual(ext_env[0]["origin"], "text_envelope")
+
+        # 3. Direct argument dict in envelope
+        direct_msg = {
+            "content": f'<tool_call>\n{{"path": "pkg/mod.py", "start_line": 5, "end_line": 6, "replacement": "x = 1\\n", "expected_file_sha256": "{sha}"}}\n</tool_call>'
+        }
+        ext_dir = _extract_tool_calls(direct_msg, include_origin=True)
+        self.assertEqual(len(ext_dir), 1)
+        self.assertEqual(ext_dir[0]["function"]["name"], "replace_lines")
+
+        # 4. Pythonic call
+        py_text = f'replace_lines("pkg/mod.py", 1, 2, "new_code\\n", "{sha}")'
+        py_calls = _extract_pythonic_calls(py_text)
+        self.assertEqual(len(py_calls), 1)
+        self.assertEqual(py_calls[0]["function"]["name"], "replace_lines")
+        self.assertEqual(py_calls[0]["function"]["arguments"]["start_line"], 1)
+
+        # 5. Ambiguous alternatives or surrounding prose fails closed
+        ambiguous_msg = {
+            "content": f'<tool_call>\n{{"name": "replace_lines", "arguments": {{"path": "pkg/mod.py", "start_line": 1, "end_line": 2, "replacement": "x\\n", "expected_file_sha256": "{sha}"}}}}\n</tool_call>\nFor example, we could also do this.'
+        }
+        self.assertEqual(_extract_tool_calls(ambiguous_msg), [])
+
+    def test_diagnostic_test_execution_behavior(self) -> None:
+        """Verify diagnostic test permissions: rejection by default, read-only phase when allowed."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "main.py").write_text("x = 1\n", encoding="utf-8")
+            cmd = ["python3", "-c", "import sys; sys.exit(0)"]
+
+            # Default: require_modifications_for_tests=True without allow_diagnostic_test_before_patch
+            executor_strict = CodingToolExecutor(
+                ws,
+                cmd,
+                require_modifications_for_tests=True,
+                allow_diagnostic_test_before_patch=False,
+            )
+            strict_res = executor_strict.execute("run_tests", {})
+            self.assertEqual(strict_res["status"], "error")
+            self.assertIn("No workspace files have been modified yet", strict_res["error"])
+
+            # Permissive diagnostic mode: allow_diagnostic_test_before_patch=True
+            executor_diag = CodingToolExecutor(
+                ws,
+                cmd,
+                require_modifications_for_tests=True,
+                allow_diagnostic_test_before_patch=True,
+            )
+            diag_res = executor_diag.execute("run_tests", {})
+            self.assertEqual(diag_res["status"], "passed")
+            self.assertEqual(diag_res["phase"], "DIAGNOSTIC_TESTS_EXECUTED")
+            self.assertTrue(diag_res["passed"])
+
+    def test_stage8b1_protocol_preset_and_mock_repair(self) -> None:
+        """Verify Stage 8B.1 protocol preflight, task matrix, and successful mock structured repair."""
+        proto = create_stage8b1_structured_editing_protocol()
+        self.assertEqual(proto.conditions, ("legacy_editing", "structured_editing"))
+        self.assertEqual(len(proto.tasks), 2)
+        task_ids = [t.task_id for t in proto.tasks]
+        self.assertEqual(task_ids, ["rsa-assert-int-bool", "rsa-int2bytes-fill-size"])
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage8b1-recovery-v1")
+        self.assertEqual(proto.budgets["total_attempts"], 4)
+
+        # Preflight validation must pass cleanly
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+        test_violations = proto.validate_test_integrity()
+        self.assertEqual(test_violations, [])
+
+        # End-to-end mock execution of structured_editing condition
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            pkg_dir = ws / "pkg"
+            pkg_dir.mkdir()
+            target_f = pkg_dir / "target.py"
+            initial_code = "def fix_me():\n    return False\n"
+            target_f.write_text(initial_code, encoding="utf-8")
+            init_sha = hashlib.sha256(initial_code.encode("utf-8")).hexdigest()
+
+            turn_counter = [0]
+
+            def mock_responder(request: httpx2.Request) -> httpx2.Response:
+                turn_counter[0] += 1
+                curr_turn = turn_counter[0]
+                if curr_turn == 1:
+                    # Turn 1: read_file
+                    tc = {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": {"path": "pkg/target.py", "structured": True},
+                        },
+                    }
+                elif curr_turn == 2:
+                    # Turn 2: replace_lines
+                    tc = {
+                        "id": "call_2",
+                        "type": "function",
+                        "function": {
+                            "name": "replace_lines",
+                            "arguments": {
+                                "path": "pkg/target.py",
+                                "start_line": 2,
+                                "end_line": 2,
+                                "replacement": "    return True\n",
+                                "expected_file_sha256": init_sha,
+                            },
+                        },
+                    }
+                else:
+                    # Turn 3: run_tests
+                    tc = {
+                        "id": "call_3",
+                        "type": "function",
+                        "function": {
+                            "name": "run_tests",
+                            "arguments": {},
+                        },
+                    }
+
+                body = {
+                    "model": "qwen3:4b",
+                    "message": {"role": "assistant", "content": "", "tool_calls": [tc]},
+                    "prompt_eval_count": 200,
+                    "prompt_eval_cached_count": 100,
+                    "eval_count": 50,
+                    "total_duration": 500000000,
+                    "done_reason": "stop",
+                }
+                return httpx2.Response(200, json=body)
+
+            client = httpx2.Client(
+                base_url="http://localhost:11434",
+                transport=httpx2.MockTransport(mock_responder),
+            )
+            cfg = OllamaAgentConfig(
+                model="qwen3:4b",
+                allow_local_inference=True,
+                recovery_policy_version="stage8b1-recovery-v1",
+            )
+            with OllamaTargetAgent(cfg, http_client=client) as agent:
+                run = agent.run_task(
+                    task_id="rsa-assert-int-bool",
+                    issue_description="fix_me must return True",
+                    test_command=(
+                        "python3",
+                        "-c",
+                        "from pkg.target import fix_me; assert fix_me() is True",
+                    ),
+                    workspace=ws,
+                    condition="structured_editing",
+                    target_file="pkg/target.py",
+                    allowed_source_prefixes=["pkg"],
+                )
+                self.assertTrue(run.success)
+                self.assertEqual(run.execution_phase, "TESTS_PASSED")
+                self.assertTrue(run.valid_patch_submitted)
+                self.assertEqual(run.patch_applied_count, 1)
+                self.assertIn("pkg/target.py", run.modified_files)
+                self.assertEqual(run.turns, 3)
 
 
 if __name__ == "__main__":

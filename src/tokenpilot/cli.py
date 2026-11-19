@@ -181,9 +181,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage7-6-reliability-ablation",
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -223,6 +224,7 @@ def main(argv: list[str] | None = None) -> None:
             "stage7-6-reliability-ablation",
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
         ],
         default="stage7-pilot",
     )
@@ -268,12 +270,19 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage7_pilot_protocol,
                 create_stage7_reliable_pilot_protocol,
                 create_stage8a_navigation_ablation_protocol,
+                create_stage8b1_structured_editing_protocol,
                 create_stage8b_repair_reliability_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage8b-repair-reliability":
+            if args.preset == "stage8b1-structured-editing":
+                proto = create_stage8b1_structured_editing_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage8b-repair-reliability":
                 proto = create_stage8b_repair_reliability_protocol(
                     task=target_task,
                     repetitions=args.repetitions,
@@ -391,52 +400,68 @@ def main(argv: list[str] | None = None) -> None:
             "stage7-6-reliability-ablation",
             "stage8a-navigation-ablation",
             "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
         ):
-            if preset_name == "stage8b-repair-reliability":
+            if preset_name == "stage8b1-structured-editing":
+                preset_filename = "stage8b1_structured_editing.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('legacy_editing', 'structured_editing')"
+            elif preset_name == "stage8b-repair-reliability":
                 preset_filename = "stage8b_repair_reliability.json"
                 pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control')"
             elif preset_name == "stage8a-navigation-ablation":
                 preset_filename = "stage8a_navigation_ablation.json"
                 pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control')"
             elif preset_name == "stage7-pilot":
                 preset_filename = "stage7_pilot.json"
                 pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
                 pinned_turns = "6"
                 pinned_timeouts = ("120", "120.0")
                 expected_conds = "('baseline', 'static')"
             elif preset_name == "stage7-active-static-pilot":
                 preset_filename = "stage7_active_static_pilot.json"
                 pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
                 pinned_turns = "6"
                 pinned_timeouts = ("120", "120.0")
                 expected_conds = "('baseline', 'active_static')"
             elif preset_name == "stage7-6-reliability-ablation":
                 preset_filename = "stage7_6_reliability_ablation.json"
                 pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'static', 'active_static')"
             elif preset_name == "stage7-5-verified-repair":
                 preset_filename = "stage7_5_verified_repair.json"
                 pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'active_static')"
             elif preset_name == "stage7-cost-benchmark":
                 preset_filename = "stage7_cost_benchmark.json"
                 pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'active_static')"
             else:  # stage7-reliable-pilot
                 preset_filename = "stage7_reliable_pilot.json"
                 pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
                 expected_conds = "('baseline', 'active_static')"
@@ -457,7 +482,7 @@ def main(argv: list[str] | None = None) -> None:
                 return None
 
             user_task = _get_flag("--task")
-            if user_task is not None and user_task not in ("all", pinned_task):
+            if user_task is not None and user_task != "all" and user_task not in allowed_tasks:
                 conflicts.append(f"--task '{user_task}' (preset pins '{pinned_task}')")
 
             user_rep = _get_flag("--repetitions")

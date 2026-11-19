@@ -1,0 +1,158 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-legacy_editing-rsa-assert-int-bool-1",
+      "condition": "legacy_editing",
+      "effective_treatment": "legacy_editing",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-legacy_editing-rsa-int2bytes-fill-size-1",
+      "condition": "legacy_editing",
+      "effective_treatment": "legacy_editing",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-structured_editing-rsa-assert-int-bool-1",
+      "condition": "structured_editing",
+      "effective_treatment": "structured_editing",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-structured_editing-rsa-int2bytes-fill-size-1",
+      "condition": "structured_editing",
+      "effective_treatment": "structured_editing",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_estimated_compute_usd": "0.800000",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 120.0,
+    "max_total_tokens": 150000,
+    "max_total_turns": 24,
+    "max_total_wall_clock_seconds": 1440.0,
+    "max_turns_per_attempt": 6,
+    "total_attempts": 4
+  },
+  "canonical_prompts": {
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (note exact line numbers and the file_sha256).\n2. Apply fix with replace_lines using start_line, end_line, replacement code, and expected_file_sha256.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines.\n- In replace_lines, specify exact 1-based start_line and end_line, replacement text, and expected_file_sha256 from read_file.\n- Invoke run_tests ONLY after replace_lines has successfully modified the code.",
+    "system_prompt_sha256": "3f0faf4b2856202cf77443d7651f91e5b649430e6ad4495ed8f158571840941f",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with replace_lines, and verify by calling run_tests."
+  },
+  "conditions": [
+    "legacy_editing",
+    "structured_editing"
+  ],
+  "created_at": "2026-11-19T09:30:00Z",
+  "execution_order": [
+    [
+      "rsa-assert-int-bool",
+      "legacy_editing",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "legacy_editing",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "structured_editing",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "structured_editing",
+      1
+    ]
+  ],
+  "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "f133b27e048f49a53e2f1cf278779bd04766ffb0605b0dbd3c43d546916f4b0b",
+  "protocol_id": "protocol-stage8b1-structured-editing-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 6,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 120.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage8b1-recovery-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "target_model": "qwen3:4b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_assert_int_rejects_bool",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "training",
+      "target_file": "rsa/core.py",
+      "task_id": "rsa-assert-int-bool",
+      "task_type": "direct_file_control",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_integers",
+        "-k",
+        "test_assert_int_rejects_bool"
+      ],
+      "trusted_test_relpath": "tests/test_integers.py",
+      "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b",
+      "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    },
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "training",
+      "target_file": "rsa/transform.py",
+      "task_id": "rsa-int2bytes-fill-size",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_transform",
+        "-k",
+        "test_raises_ValueError_when_negative_fill_size"
+      ],
+      "trusted_test_relpath": "tests/test_transform.py",
+      "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
+      "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    }
+  ]
+}

@@ -27,6 +27,10 @@ from ..ollama_agent import (
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
     STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B1_LEGACY_SYSTEM_PROMPT,
+    STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+    STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
     STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
     STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
     STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
@@ -39,6 +43,7 @@ from .tasks import (
     RSA_REPO_SOURCE,
     TASK_ASSERT_INT,
     TASK_INT2BYTES,
+    TASK_INT2BYTES_PROSPECTIVE,
     TINYDB_REPO_SOURCE,
     CodingTask,
 )
@@ -342,6 +347,8 @@ class ExperimentProtocol:
             STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
             STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
             STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+            STAGE8B1_LEGACY_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -359,6 +366,8 @@ class ExperimentProtocol:
         allowed_user_templates = (
             BASELINE_USER_PROMPT_TEMPLATE,
             STAGE8B_USER_PROMPT_TEMPLATE,
+            STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+            STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
         )
         if user_template not in allowed_user_templates:
             violations.append(
@@ -1023,6 +1032,52 @@ def create_stage8b_repair_reliability_protocol(
         user_prompt_template=STAGE8B_USER_PROMPT_TEMPLATE,
         active_static_user_prompt_template=STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
         prompt_control_user_prompt_template=STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b1_structured_editing_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b1-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T09:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B.1 structured line editing vs legacy patch protocol.
+
+    Ablation arms:
+      - legacy_editing: Legacy apply_patch tool in clean workspace
+      - structured_editing: Structured replace_lines tool with 64-char sha256 verification and structured read
+    Evaluated across training tasks: rsa-assert-int-bool and rsa-int2bytes-fill-size.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b1-structured-editing-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=("legacy_editing", "structured_editing"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
         max_truncation_recoveries=max_truncation_recoveries,
         max_no_tool_recoveries=max_no_tool_recoveries,
         max_invalid_arg_recoveries=max_invalid_arg_recoveries,
