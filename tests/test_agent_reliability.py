@@ -3,6 +3,7 @@ pythonic call extraction, bounded recovery, task repair, and independent grading
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import tempfile
@@ -24,6 +25,7 @@ from tokenpilot.ollama_agent import (
     CODING_AGENT_SYSTEM_PROMPT,
     CODING_AGENT_SYSTEM_PROMPT_V1,
     RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+    CodingToolExecutor,
     OllamaAgentConfig,
     OllamaTargetAgent,
     TurnDiagnostic,
@@ -917,8 +919,46 @@ class AgentReliabilityTests(unittest.TestCase):
 
     def test_independent_grading_integrity_rejects_broken_patch(self) -> None:
         """Verify independent grader rejects execution when tests fail despite model claims."""
+        turn_count = [0]
+
         def claiming_success_responder(request: httpx2.Request) -> httpx2.Response:
-            # Model patches with wrong code (does not make x == 2)
+            turn_count[0] += 1
+            if turn_count[0] == 1:
+                # Model patches with wrong code (does not make x == 2)
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "model": "qwen3:4b",
+                        "message": {
+                            "role": "assistant",
+                            "content": "Fixed!",
+                            "tool_calls": [
+                                {
+                                    "id": "c1",
+                                    "function": {
+                                        "name": "apply_patch",
+                                        "arguments": {
+                                            "path": "main.py",
+                                            "target": "x = 1\n",
+                                            "replacement": "x = 99\n",
+                                        },
+                                    },
+                                },
+                                {
+                                    "id": "c2",
+                                    "function": {
+                                        "name": "run_tests",
+                                        "arguments": {},
+                                    },
+                                },
+                            ],
+                        },
+                        "prompt_eval_count": 100,
+                        "eval_count": 30,
+                        "done_reason": "stop",
+                    },
+                )
             return httpx2.Response(
                 200,
                 request=request,
@@ -926,26 +966,15 @@ class AgentReliabilityTests(unittest.TestCase):
                     "model": "qwen3:4b",
                     "message": {
                         "role": "assistant",
-                        "content": "Fixed!",
+                        "content": "Retrying verification",
                         "tool_calls": [
                             {
-                                "id": "c1",
-                                "function": {
-                                    "name": "apply_patch",
-                                    "arguments": {
-                                        "path": "main.py",
-                                        "target": "x = 1\n",
-                                        "replacement": "x = 99\n",
-                                    },
-                                },
-                            },
-                            {
-                                "id": "c2",
+                                "id": "c_retry",
                                 "function": {
                                     "name": "run_tests",
                                     "arguments": {},
                                 },
-                            },
+                            }
                         ],
                     },
                     "prompt_eval_count": 100,
@@ -954,8 +983,8 @@ class AgentReliabilityTests(unittest.TestCase):
                 },
             )
 
-        client = httpx2.Client(transport=httpx2.MockTransport(claiming_success_responder))
-        config = OllamaAgentConfig(max_turns=6, allow_local_inference=True)
+        client = httpx2.Client(base_url="http://localhost:11434", transport=httpx2.MockTransport(claiming_success_responder))
+        config = OllamaAgentConfig(max_turns=3, allow_local_inference=True)
         agent = OllamaTargetAgent(config, http_client=client)
 
         run = agent.run_task(
@@ -1641,6 +1670,272 @@ class AgentReliabilityTests(unittest.TestCase):
         self.assertEqual(proto.budgets["total_attempts"], 4)
         self.assertEqual(proto.budgets["max_total_turns"], 32)
         self.assertEqual(proto.budgets["max_total_tokens"], 150_000)
+
+        # Preflight validation must pass cleanly
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+        test_violations = proto.validate_test_integrity()
+        self.assertEqual(test_violations, [])
+
+    def test_stage8b_leakage_free_prompts(self) -> None:
+        """Verify Stage 8B prompt templates eliminate test command leakage and maintain token length matching."""
+        from tokenpilot.ollama_agent import (
+            STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+            STAGE8B_USER_PROMPT_TEMPLATE,
+        )
+
+        for tmpl in (
+            STAGE8B_USER_PROMPT_TEMPLATE,
+            STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        ):
+            self.assertNotIn("test_command", tmpl)
+            self.assertNotIn("Failing Test Command", tmpl)
+            self.assertIn("run_tests", tmpl)
+
+        # Verify length matching (word count within 1 word)
+        act_words = len(STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE.split())
+        ctrl_words = len(STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE.split())
+        self.assertLessEqual(abs(act_words - ctrl_words), 1)
+
+        # Verify system prompt enforces tool discipline
+        self.assertIn("Invoke exactly ONE tool per turn", STAGE8B_CODING_AGENT_SYSTEM_PROMPT)
+        self.assertIn("Do not call run_tests in the same turn as apply_patch", STAGE8B_CODING_AGENT_SYSTEM_PROMPT)
+
+    def test_robust_patch_application_mechanisms(self) -> None:
+        """Verify line-anchored replacement, hash preconditions, newline normalization, and edit history audit."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            src_dir = ws / "pkg"
+            src_dir.mkdir(parents=True)
+            fpath = src_dir / "mod.py"
+            original_code = (
+                "def func(x: int) -> int:\n"
+                "    if x < 0:\n"
+                "        raise ValueError('x negative')\n"
+                "    return x * 2\n"
+            )
+            fpath.write_text(original_code, encoding="utf-8")
+            orig_hash = hashlib.sha256(original_code.encode("utf-8")).hexdigest()
+
+            executor = CodingToolExecutor(
+                workspace_root=ws,
+                allowlisted_test_command=["python3", "-c", "import sys; sys.exit(0)"],
+                allowed_source_prefixes=["pkg"],
+            )
+
+            # 1. Stale expected_file_hash precondition rejection
+            res_stale = executor.execute(
+                "apply_patch",
+                {
+                    "path": "pkg/mod.py",
+                    "target": "    return x * 2\n",
+                    "replacement": "    return x * 3\n",
+                    "expected_file_hash": "deadbeef1234",
+                },
+            )
+            self.assertEqual(res_stale["status"], "error")
+            self.assertIn("Stale file precondition", res_stale["error"])
+
+            # 2. Line-range anchored matching
+            res_range = executor.execute(
+                "apply_patch",
+                {
+                    "path": "pkg/mod.py",
+                    "target": "    if x < 0:\n        raise ValueError('x negative')\n",
+                    "replacement": "    if x <= 0:\n        raise ValueError('x non-positive')\n",
+                    "start_line": 2,
+                    "end_line": 3,
+                    "expected_file_hash": orig_hash[:8],
+                },
+            )
+            self.assertEqual(res_range["status"], "success")
+            self.assertEqual(res_range["matched_mode"], "line_range_exact")
+            self.assertIn("pkg/mod.py", executor.modified_files)
+
+            # 3. Normalized CRLF vs LF matching
+            res_crlf = executor.execute(
+                "apply_patch",
+                {
+                    "path": "pkg/mod.py",
+                    "target": "    return x * 2\r\n",
+                    "replacement": "    return x * 4\r\n",
+                },
+            )
+            self.assertEqual(res_crlf["status"], "success")
+            self.assertEqual(res_crlf["matched_mode"], "exact_substring_normalized_newlines")
+
+            # 4. Out-of-bounds start_line rejection
+            res_oob = executor.execute(
+                "apply_patch",
+                {
+                    "path": "pkg/mod.py",
+                    "target": "xyz",
+                    "replacement": "abc",
+                    "start_line": 999,
+                },
+            )
+            self.assertEqual(res_oob["status"], "error")
+            self.assertIn("exceeds total file lines", res_oob["error"])
+
+            # 5. Non-allowlisted directory rejection
+            other_dir = ws / "other"
+            other_dir.mkdir(parents=True)
+            (other_dir / "bad.py").write_text("x = 1\n", encoding="utf-8")
+            res_prefix = executor.execute(
+                "apply_patch",
+                {
+                    "path": "other/bad.py",
+                    "target": "x = 1\n",
+                    "replacement": "x = 2\n",
+                },
+            )
+            self.assertEqual(res_prefix["status"], "error")
+            self.assertIn("forbidden", res_prefix["error"])
+
+            # 6. Verify audit history tracking
+            self.assertEqual(len(executor.edit_history), 2)
+            self.assertEqual(executor.edit_history[0]["path"], "pkg/mod.py")
+            self.assertIn("new_file_hash", executor.edit_history[0])
+
+    def test_execution_state_and_precondition_enforcement(self) -> None:
+        """Verify run_tests requires preceding valid patch, and failed patch suppresses subsequent test in same batch."""
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "pkg").mkdir()
+            (ws / "pkg" / "a.py").write_text("def foo(): return 1\n", encoding="utf-8")
+
+            executor = CodingToolExecutor(
+                workspace_root=ws,
+                allowlisted_test_command=["python3", "-c", "import sys; sys.exit(0)"],
+                require_modifications_for_tests=True,
+            )
+
+            # Calling run_tests before applying any patch fails closed
+            res_pretest = executor.execute("run_tests", {})
+            self.assertEqual(res_pretest["status"], "error")
+            self.assertIn("Cannot run tests before applying a fix", res_pretest["error"])
+
+            # Now test batch suppression in MockTransport agent run
+            turn_count = [0]
+
+            def batch_responder(request: httpx2.Request) -> httpx2.Response:
+                turn_count[0] += 1
+                turn = turn_count[0]
+
+                if turn == 1:
+                    # Assistant emits failed apply_patch AND run_tests in same turn
+                    return httpx2.Response(
+                        200,
+                        request=request,
+                        json={
+                            "done": True,
+                            "done_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "c1",
+                                        "function": {
+                                            "name": "apply_patch",
+                                            "arguments": {"path": "pkg/a.py", "target": "NONEXISTENT", "replacement": "new"},
+                                        },
+                                    },
+                                    {
+                                        "id": "c2",
+                                        "function": {
+                                            "name": "run_tests",
+                                            "arguments": {},
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    )
+                # Next turn emits valid apply_patch
+                if turn == 2:
+                    return httpx2.Response(
+                        200,
+                        request=request,
+                        json={
+                            "done": True,
+                            "done_reason": "stop",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "c3",
+                                        "function": {
+                                            "name": "apply_patch",
+                                            "arguments": {"path": "pkg/a.py", "target": "return 1", "replacement": "return 2"},
+                                        },
+                                    }
+                                ],
+                            },
+                        },
+                    )
+                # Turn 3 emits run_tests
+                return httpx2.Response(
+                    200,
+                    request=request,
+                    json={
+                        "done": True,
+                        "done_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "c4",
+                                    "function": {
+                                        "name": "run_tests",
+                                        "arguments": {},
+                                    },
+                                }
+                            ],
+                        },
+                    },
+                )
+
+            client = httpx2.Client(base_url="http://localhost:11434", transport=httpx2.MockTransport(batch_responder))
+            cfg = OllamaAgentConfig(
+                model="qwen3:4b",
+                allow_local_inference=True,
+                recovery_policy_version="stage8b-recovery-v1",
+            )
+            with OllamaTargetAgent(cfg, http_client=client) as agent:
+                run = agent.run_task(
+                    task_id="rsa-int2bytes-fill-size",
+                    issue_description="test issue",
+                    test_command=("python3", "-c", "import sys; sys.exit(0)"),
+                    workspace=ws,
+                    condition="baseline",
+                    target_file="pkg/a.py",
+                    allowed_source_prefixes=["pkg"],
+                )
+                self.assertTrue(run.success)
+                self.assertEqual(run.execution_phase, "TESTS_PASSED")
+                self.assertTrue(run.valid_patch_submitted)
+                self.assertEqual(run.patch_applied_count, 1)
+
+    def test_protocol_preset_stage8b_repair_reliability(self) -> None:
+        """Verify stage8b-repair-reliability protocol loads, validates, and sets correct bounds."""
+        from tokenpilot.benchmark.protocol import create_stage8b_repair_reliability_protocol
+
+        proto = create_stage8b_repair_reliability_protocol()
+        self.assertEqual(
+            proto.conditions,
+            ("baseline", "passive_static", "active_static", "prompt_control"),
+        )
+        self.assertEqual(len(proto.tasks), 1)
+        self.assertEqual(proto.tasks[0].task_id, "rsa-int2bytes-fill-size")
+        self.assertEqual(proto.tasks[0].split, "training")
+        self.assertEqual(proto.runtime_config["recovery_policy_version"], "stage8b-recovery-v1")
+        self.assertEqual(proto.budgets["total_attempts"], 4)
 
         # Preflight validation must pass cleanly
         violations = proto.validate_prompt_integrity()

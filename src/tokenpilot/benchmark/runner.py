@@ -282,6 +282,9 @@ class ConditionSummary:
     total_navigation_artifact_reads: int = 0
     localized_target_count: int = 0
     total_patches_applied: int = 0
+    valid_patch_count: int = 0
+    valid_patch_rate: float = 0.0
+    target_localization_rate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -1117,7 +1120,10 @@ class BenchmarkRunner:
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
             loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            loc_rate = loc_count / attempted if attempted else 0.0
             patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
+            valid_patches = sum(1 for r in runs if getattr(r, "valid_patch_submitted", False))
+            valid_rate = valid_patches / attempted if attempted else 0.0
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1143,6 +1149,9 @@ class BenchmarkRunner:
                 total_navigation_artifact_reads=nav_reads,
                 localized_target_count=loc_count,
                 total_patches_applied=patches_applied,
+                valid_patch_count=valid_patches,
+                valid_patch_rate=valid_rate,
+                target_localization_rate=loc_rate,
             )
 
         # 6. Per-task results
@@ -1378,10 +1387,14 @@ class BenchmarkRunner:
                 "success": r.success,
                 "task_id": r.task_id,
                 "telemetry_complete": r.telemetry_complete,
+                "tokens_before_first_target_read": getattr(r, "tokens_before_first_target_read", None),
                 "tool_calls": r.tool_calls,
                 "turn_diagnostics": [asdict(d) for d in r.turn_diagnostics],
                 "turns": r.turns,
                 "uncached_tokens": r.uncached_tokens,
+                "valid_patch_submitted": getattr(r, "valid_patch_submitted", False),
+                "execution_phase": getattr(r, "execution_phase", "INITIAL"),
+                "first_target_read_turn": getattr(r, "first_target_read_turn", None),
                 "wall_clock_ms": r.wall_clock_ms,
             }
             for r in all_runs
@@ -1769,7 +1782,10 @@ class BenchmarkRunner:
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
             loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            loc_rate = loc_count / attempted if attempted else 0.0
             patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
+            valid_patches = sum(1 for r in runs if getattr(r, "valid_patch_submitted", False))
+            valid_rate = valid_patches / attempted if attempted else 0.0
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1795,6 +1811,9 @@ class BenchmarkRunner:
                 total_navigation_artifact_reads=nav_reads,
                 localized_target_count=loc_count,
                 total_patches_applied=patches_applied,
+                valid_patch_count=valid_patches,
+                valid_patch_rate=valid_rate,
+                target_localization_rate=loc_rate,
             )
 
         # Per-task results
