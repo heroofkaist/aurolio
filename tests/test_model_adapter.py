@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx2
 
 from tokenpilot.benchmark.protocol import (
+    create_stage9a1_stronger_model_baseline_protocol,
     create_stage9a_stronger_model_baseline_protocol,
 )
 from tokenpilot.ollama_agent import (
@@ -32,6 +33,7 @@ from tokenpilot.ollama_agent import (
     OllamaAgentConfig,
     OllamaTargetAgent,
     ProtocolToolPromptMismatchError,
+    _extract_tool_calls,
     resolve_model_spec,
     validate_arm_prompt_consistency,
 )
@@ -583,6 +585,39 @@ class TestStage9AProtocolAdherence(unittest.TestCase):
 
         violations = proto.validate_prompt_integrity()
         self.assertEqual(violations, [])
+
+    def test_stage9a1_baseline_protocol_integrity(self) -> None:
+        proto = create_stage9a1_stronger_model_baseline_protocol()
+        self.assertEqual(proto.runtime_config["model"], "qwen2.5-coder:7b")
+        self.assertEqual(proto.runtime_config["max_turns"], 8)
+        self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(
+            proto.model_digest,
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
+        self.assertEqual(proto.conditions, ("baseline",))
+        self.assertEqual(len(proto.tasks), 2)
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+
+    def test_unadorned_json_tool_call_extraction_native_origin(self) -> None:
+        """Verify unadorned JSON tool call from qwen2.5-coder:7b extracts with native_ollama origin."""
+        msg = {
+            "role": "assistant",
+            "content": '{"name": "read_file", "arguments": {"path": "rsa/transform.py"}}',
+        }
+        extracted = _extract_tool_calls(msg, include_origin=True)
+        self.assertEqual(len(extracted), 1)
+        self.assertEqual(extracted[0]["function"]["name"], "read_file")
+        self.assertEqual(extracted[0]["function"]["arguments"]["path"], "rsa/transform.py")
+        self.assertEqual(extracted[0]["origin"], "native_ollama")
+
+    def test_qwen25_coder_digest_pinned_in_known_specs(self) -> None:
+        spec = KNOWN_MODEL_SPECS["qwen2.5-coder:7b"]
+        self.assertEqual(
+            spec.digest,
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
 
     def test_validate_arm_prompt_consistency_rejects_missing_tool_in_stage9a(self) -> None:
         """Verify that arm prompt referencing replace_lines_v2 when only apply_patch is advertised fails closed."""

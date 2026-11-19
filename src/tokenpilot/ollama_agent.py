@@ -622,7 +622,7 @@ KNOWN_MODEL_SPECS: dict[str, ModelSpec] = {
     "qwen2.5-coder:7b": ModelSpec(
         model_id="qwen2.5-coder:7b",
         family="qwen2.5-coder",
-        digest=None,
+        digest="dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
         context_window=16384,
         max_tokens=4096,
         temperature=0.0,
@@ -1901,8 +1901,28 @@ def _extract_tool_calls(
     if total_candidates > 1:
         return []
 
-    # No approved delimited candidate envelope exists; fail closed on unmarked prose/JSON/snippets
+    # No approved delimited candidate envelope exists; check if entire content is an unadorned native JSON tool call
     if total_candidates == 0:
+        if clean_content.startswith("{") and clean_content.endswith("}"):
+            top_data: Any = None
+            try:
+                top_data = json.loads(clean_content)
+            except (json.JSONDecodeError, ValueError, TypeError):
+                top_data = None
+            if isinstance(top_data, dict) and top_data.get("name") in TOOL_PARAM_SCHEMAS:
+                name = str(top_data["name"])
+                args = top_data.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        args = {}
+                validated = _validate_tool_call_shape(name, args, default_path=default_path)
+                if validated is not None:
+                    res = {"id": "call", "function": validated}
+                    if include_origin:
+                        res["origin"] = "native_ollama"
+                    return [res]
         return []
 
     # Exactly one candidate block exists

@@ -172,6 +172,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
+        "--preset",
+        dest="protocol_preset",
         choices=[
             "stage7-pilot",
             "stage7-active-static-pilot",
@@ -184,9 +186,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -217,6 +220,8 @@ def main(argv: list[str] | None = None) -> None:
     proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
     proto_export.add_argument(
         "--preset",
+        "--protocol-preset",
+        dest="preset",
         choices=[
             "stage7-pilot",
             "stage7-active-static-pilot",
@@ -229,14 +234,15 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
         ],
         default="stage7-pilot",
     )
     proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
     proto_export.add_argument("--task", type=str, default="rsa-int2bytes-fill-size")
     proto_export.add_argument("--repetitions", type=int, default=1)
-    proto_export.add_argument("--max-turns", type=int, default=6)
-    proto_export.add_argument("--timeout", type=float, default=120.0)
+    proto_export.add_argument("--max-turns", type=int, default=8)
+    proto_export.add_argument("--timeout", type=float, default=180.0)
 
     proto_val = protocol_sub.add_parser("validate", help="Validate test file hashes against frozen protocol")
     proto_val.add_argument("path", type=Path, help="Path to protocol JSON file")
@@ -277,12 +283,23 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage8b1_structured_editing_protocol,
                 create_stage8b2_small_model_reliability_protocol,
                 create_stage8b_repair_reliability_protocol,
+                create_stage9a1_stronger_model_baseline_protocol,
                 create_stage9a_stronger_model_baseline_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage9a-stronger-model-baseline":
+            if args.preset == "stage9a1-stronger-model-baseline":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9a1_stronger_model_baseline_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage9a-stronger-model-baseline":
                 chosen_model = getattr(args, "model", None)
                 if not chosen_model or chosen_model == "qwen3:4b":
                     chosen_model = "qwen2.5-coder:7b"
@@ -425,13 +442,21 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b1-structured-editing",
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
         ):
-            if preset_name == "stage9a-stronger-model-baseline":
-                preset_filename = "stage9a_stronger_model_baseline.json"
+            if preset_name == "stage9a1-stronger-model-baseline":
+                preset_filename = "stage9a1_stronger_model_baseline.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
                 allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
                 pinned_turns = "8"
                 pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline',)"
+            elif preset_name == "stage9a-stronger-model-baseline":
+                preset_filename = "stage9a_stronger_model_baseline.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = ("6", "8")
+                pinned_timeouts = ("120", "120.0", "180", "180.0")
                 expected_conds = "('baseline',)"
             elif preset_name == "stage8b2-small-model-reliability":
                 preset_filename = "stage8b2_small_model_reliability.json"
@@ -528,8 +553,14 @@ def main(argv: list[str] | None = None) -> None:
                 conflicts.append(f"--repetitions {user_rep} (preset pins 1)")
 
             user_turns = _get_flag("--max-turns")
-            if user_turns is not None and user_turns != pinned_turns:
-                conflicts.append(f"--max-turns {user_turns} (preset pins {pinned_turns})")
+            is_turn_mismatch = (
+                user_turns not in pinned_turns
+                if isinstance(pinned_turns, tuple)
+                else user_turns != pinned_turns
+            )
+            if user_turns is not None and is_turn_mismatch:
+                expected_disp = ", ".join(pinned_turns) if isinstance(pinned_turns, tuple) else pinned_turns
+                conflicts.append(f"--max-turns {user_turns} (preset pins {expected_disp})")
 
             user_timeout = _get_flag("--timeout")
             if user_timeout is not None and user_timeout not in pinned_timeouts:
