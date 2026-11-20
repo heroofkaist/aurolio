@@ -4,11 +4,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..benchmark.tasks import CodingTask
-from ..ollama_agent import CodingAgentRun
 from .gate import GateDecisionType, OptimizationGate
+
+if TYPE_CHECKING:
+    from ..ollama_agent import CodingAgentRun
 
 
 @dataclass(frozen=True)
