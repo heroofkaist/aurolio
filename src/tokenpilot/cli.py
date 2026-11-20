@@ -194,9 +194,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage10a-adaptive-recovery-pilot",
             "stage10b-development-pilot",
             "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot, stage10a-adaptive-recovery-pilot, stage10b-development-pilot, stage10b-holdout-evaluation)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot, stage10a-adaptive-recovery-pilot, stage10b-development-pilot, stage10b-holdout-evaluation, stage10d-prospective-benchmark)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -223,6 +224,11 @@ def main(argv: list[str] | None = None) -> None:
         "--authorize-holdout-evaluation",
         action="store_true",
         help="Explicit operator authorization required to execute benchmarks containing sealed holdout tasks",
+    )
+    benchmark_parser.add_argument(
+        "--allow-offline",
+        action="store_true",
+        help="Allow preflight check to pass without a running local model daemon (only valid for non-holdout development protocols)",
     )
     benchmark_parser.add_argument("--dry-run", action="store_true")
     benchmark_parser.add_argument(
@@ -261,6 +267,7 @@ def main(argv: list[str] | None = None) -> None:
             "stage10a-adaptive-recovery-pilot",
             "stage10b-development-pilot",
             "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
         ],
         default="stage7-pilot",
     )
@@ -315,11 +322,22 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage10a_adaptive_recovery_protocol,
                 create_stage10b_development_pilot_protocol,
                 create_stage10b_holdout_evaluation_protocol,
+                create_stage10d_prospective_benchmark_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage10b-development-pilot":
+            if args.preset == "stage10d-prospective-benchmark":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10d_prospective_benchmark_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10b-development-pilot":
                 chosen_model = getattr(args, "model", None)
                 if not chosen_model or chosen_model == "qwen3:4b":
                     chosen_model = "qwen2.5-coder:7b"
@@ -517,8 +535,16 @@ def main(argv: list[str] | None = None) -> None:
             "stage10a-adaptive-recovery-pilot",
             "stage10b-development-pilot",
             "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
         ):
-            if preset_name == "stage10b-development-pilot":
+            if preset_name == "stage10d-prospective-benchmark":
+                preset_filename = "stage10d_prospective_benchmark.json"
+                pinned_task = "rsa-byte-size-negative, tinydb-queries-matches-flags"
+                allowed_tasks = ("rsa-byte-size-negative", "tinydb-queries-matches-flags")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10b-development-pilot":
                 preset_filename = "stage10b_development_pilot.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size, tinydb-operations-increment-type, tinydb-queries-matches-flags"
                 allowed_tasks = (
@@ -751,71 +777,107 @@ def main(argv: list[str] | None = None) -> None:
             project_root = Path(__file__).resolve().parents[2]
             git_meta = get_git_metadata(project_root)
 
-            if getattr(args, "preflight_only", False):
-                expected_hash = protocol.compute_protocol_hash()
-                hash_valid = expected_hash == protocol.protocol_hash
+            # Query local model status upfront
+            model_accessible = False
+            model_digest_matches = False
+            observed_digest = None
+            target_digest = getattr(protocol, "model_digest", None) or protocol.runtime_config.get("model_digest")
+            try:
+                import urllib.request
 
-                cfg_valid = len(cfg_mismatches) == 0
-                tests_valid = len(test_violations) == 0
-                prompts_valid = len(prompt_violations) == 0
+                with urllib.request.urlopen(
+                    f"{agent_config.endpoint.rstrip('/')}/api/tags", timeout=5.0
+                ) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    for m in data.get("models", []):
+                        if m.get("name") == agent_config.model or m.get("model") == agent_config.model:
+                            model_accessible = True
+                            observed_digest = m.get("digest")
+                            if (not target_digest) or (observed_digest == target_digest):
+                                model_digest_matches = True
+                            break
+            except (OSError, ValueError, TimeoutError) as preflight_err:
+                logger.debug("Ollama model preflight query failed: %s", preflight_err)
 
-                model_accessible = False
-                model_digest_matches = False
-                observed_digest = None
-                try:
-                    import urllib.request
+            clean_tree = not git_meta["is_dirty"]
+            git_commit = git_meta.get("git_commit")
+            head_valid = bool(git_commit and git_commit != "unknown" and len(git_commit) == 40)
+            tree_valid = bool(clean_tree and head_valid) if require_clean else clean_tree
 
-                    with urllib.request.urlopen(
-                        f"{agent_config.endpoint.rstrip('/')}/api/tags", timeout=5.0
-                    ) as resp:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        for m in data.get("models", []):
-                            if m.get("name") == agent_config.model or m.get("model") == agent_config.model:
-                                model_accessible = True
-                                observed_digest = m.get("digest")
-                                target_digest = protocol.runtime_config.get("model_digest")
-                                if (not target_digest) or (observed_digest == target_digest):
-                                    model_digest_matches = True
-                                break
-                except (OSError, ValueError, TimeoutError) as preflight_err:
-                    logger.debug("Ollama model preflight query failed: %s", preflight_err)
+            digest_conflict = bool(
+                model_accessible
+                and target_digest
+                and not model_digest_matches
+            )
+            allow_offline = bool(getattr(args, "allow_offline", False)) and not is_holdout
 
-                clean_tree = not git_meta["is_dirty"]
-                git_commit = git_meta.get("git_commit")
-
-                digest_conflict = bool(
+            if allow_offline:
+                model_valid = not digest_conflict
+            else:
+                model_valid = bool(
                     model_accessible
-                    and protocol.runtime_config.get("model_digest")
-                    and not model_digest_matches
-                )
-                all_preflight_passed = (
-                    hash_valid
-                    and cfg_valid
-                    and tests_valid
-                    and prompts_valid
-                    and not digest_conflict
+                    and (model_digest_matches or not target_digest)
                 )
 
+            operator_authorized = bool(getattr(args, "authorize_holdout_evaluation", False))
+            auth_valid = operator_authorized if is_holdout else True
+
+            valid_splits = {"training", "development", "validation", "holdout"}
+            splits_valid = all(getattr(t, "split", "") in valid_splits for t in protocol.tasks)
+
+            budgets = protocol.budgets or {}
+            budgets_valid = (
+                int(budgets.get("max_total_tokens", 0)) > 0
+                and int(budgets.get("max_turns_per_attempt", 0)) > 0
+                and float(budgets.get("max_total_wall_clock_seconds", 0.0)) > 0.0
+            )
+
+            expected_hash = protocol.compute_protocol_hash()
+            hash_valid = expected_hash == protocol.protocol_hash
+            cfg_valid = len(cfg_mismatches) == 0
+            tests_valid = len(test_violations) == 0
+            prompts_valid = len(prompt_violations) == 0
+
+            all_preflight_passed = bool(
+                hash_valid
+                and cfg_valid
+                and tests_valid
+                and prompts_valid
+                and (tree_valid if require_clean else True)
+                and model_valid
+                and auth_valid
+                and splits_valid
+                and budgets_valid
+            )
+
+            if getattr(args, "preflight_only", False):
                 preflight_result = {
                     "status": "PREFLIGHT_PASSED" if all_preflight_passed else "PREFLIGHT_FAILED",
                     "protocol_id": protocol.protocol_id,
                     "protocol_hash": protocol.protocol_hash,
                     "protocol_hash_valid": hash_valid,
                     "git_commit": git_commit,
+                    "git_head_valid": head_valid,
                     "working_tree_clean": clean_tree,
                     "require_clean_tree": require_clean,
+                    "tree_valid": tree_valid,
                     "target_model": agent_config.model,
                     "model_accessible": model_accessible,
                     "model_digest_matches": model_digest_matches,
                     "observed_model_digest": observed_digest,
-                    "expected_model_digest": protocol.runtime_config.get("model_digest"),
+                    "expected_model_digest": target_digest,
+                    "model_valid": model_valid,
                     "config_valid": cfg_valid,
                     "tests_valid": tests_valid,
                     "prompts_valid": prompts_valid,
                     "is_holdout_protocol": is_holdout,
-                    "operator_authorized": bool(getattr(args, "authorize_holdout_evaluation", False)),
+                    "operator_authorized": operator_authorized,
+                    "auth_valid": auth_valid,
+                    "splits_valid": splits_valid,
+                    "budgets_valid": budgets_valid,
+                    "allow_offline": allow_offline,
                     "tasks": [t.task_id for t in protocol.tasks],
-                    "splits": {t.task_id: t.split for t in protocol.tasks},
+                    "splits": {t.task_id: getattr(t, "split", "unknown") for t in protocol.tasks},
                     "violations": {
                         "cfg_mismatches": cfg_mismatches,
                         "test_violations": test_violations,
@@ -828,18 +890,24 @@ def main(argv: list[str] | None = None) -> None:
                     raise SystemExit(1)
                 return
 
-            if require_clean and git_meta["is_dirty"] and not args.dry_run:
+            if require_clean and not tree_valid and not args.dry_run:
                 raise RuntimeError(
-                    "Cannot execute benchmark evaluation: TokenPilot working tree has uncommitted modifications. "
-                    "Holdout evaluation and clean-tree execution require a clean git commit. "
+                    "Cannot execute benchmark evaluation: TokenPilot working tree has uncommitted modifications "
+                    "or unknown git HEAD. Holdout evaluation and clean-tree execution require a clean, committed git state. "
                     "Commit all modified and untracked files before running inference."
                 )
 
-            if is_holdout and not getattr(args, "authorize_holdout_evaluation", False) and not args.dry_run:
+            if is_holdout and not operator_authorized and not args.dry_run:
                 raise PermissionError(
                     f"Protocol '{protocol.protocol_id}' contains sealed holdout tasks. "
                     "Executing holdout evaluation requires explicit operator authorization via '--authorize-holdout-evaluation'. "
                     "To inspect protocol integrity without live model inference, pass '--preflight-only' or '--dry-run'."
+                )
+
+            if not model_valid and not args.dry_run:
+                raise RuntimeError(
+                    f"Cannot execute benchmark evaluation: target model '{agent_config.model}' is not accessible "
+                    f"or digest does not match pinned protocol digest '{target_digest}'."
                 )
 
             if args.dry_run:
@@ -854,11 +922,16 @@ def main(argv: list[str] | None = None) -> None:
                             "execution_order": [list(x) for x in protocol.execution_order],
                             "preflight_validation": {
                                 "config_mismatches": cfg_mismatches,
-                                "config_valid": len(cfg_mismatches) == 0,
+                                "config_valid": cfg_valid,
                                 "test_violations": test_violations,
-                                "tests_valid": len(test_violations) == 0,
+                                "tests_valid": tests_valid,
                                 "prompt_violations": prompt_violations,
-                                "prompts_valid": len(prompt_violations) == 0,
+                                "prompts_valid": prompts_valid,
+                                "tree_valid": tree_valid,
+                                "model_valid": model_valid,
+                                "auth_valid": auth_valid,
+                                "splits_valid": splits_valid,
+                                "budgets_valid": budgets_valid,
                             },
                             "protocol_hash": protocol.protocol_hash,
                             "protocol_id": protocol.protocol_id,
@@ -877,6 +950,14 @@ def main(argv: list[str] | None = None) -> None:
             if test_violations:
                 raise ValueError(
                     f"Test suite integrity mismatch with frozen protocol: {'; '.join(test_violations)}"
+                )
+            if prompt_violations:
+                raise ValueError(
+                    f"Prompt template integrity mismatch with frozen protocol: {'; '.join(prompt_violations)}"
+                )
+            if not hash_valid:
+                raise ValueError(
+                    f"Protocol hash mismatch: expected {protocol.protocol_hash}, computed {expected_hash}"
                 )
 
             runner = BenchmarkRunner(agent_config)

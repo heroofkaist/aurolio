@@ -242,6 +242,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
     Evaluates full git porcelain status without -uno, explicitly ignoring designated
     output, scratch, and cache directories while flagging untracked inputs in source,
     test, protocol, and repo directories as dirty.
+    Fails closed: if git inspection fails or returns unknown commit, marks is_dirty=True.
     """
     target = repo_path or Path(__file__).resolve().parents[2]
     try:
@@ -263,7 +264,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
         )
         commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else "unknown"
         is_dirty = False
-        if status_proc.returncode == 0:
+        if status_proc.returncode == 0 and commit_proc.returncode == 0 and commit != "unknown":
             for raw_line in status_proc.stdout.splitlines():
                 line = raw_line.rstrip()
                 if not line:
@@ -277,6 +278,8 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
                 else:
                     is_dirty = True
                     break
+        else:
+            is_dirty = True
 
         return {
             "git_commit": commit,
@@ -285,7 +288,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
     except (subprocess.SubprocessError, OSError):
         return {
             "git_commit": "unknown",
-            "is_dirty": False,
+            "is_dirty": True,
         }
 
 
