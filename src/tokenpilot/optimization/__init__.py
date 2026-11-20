@@ -1,5 +1,11 @@
 """Deterministic, offline environment optimization primitives and adaptive gate."""
 from .ablation import AblationComparisonResult, PolicyArmSummary, run_policy_ablation
+from .adaptive_navigation import (
+    AdaptiveGateState,
+    AdaptiveNavigationGate,
+    AdaptiveRecoveryIntervention,
+    AdaptiveStrategy,
+)
 from .gate import (
     BreakEvenAnalysis,
     GateDecision,
@@ -19,6 +25,10 @@ from .gate import (
 
 __all__ = [
     "AblationComparisonResult",
+    "AdaptiveGateState",
+    "AdaptiveNavigationGate",
+    "AdaptiveRecoveryIntervention",
+    "AdaptiveStrategy",
     "BreakEvenAnalysis",
     "GateDecision",
     "GateDecisionType",

@@ -1616,3 +1616,99 @@ def create_stage9b_navigation_cost_pilot_protocol(
         max_total_tokens=250_000,
         max_compute_cost_usd=Decimal("1.00"),
     )
+
+
+def create_stage10a_adaptive_recovery_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T05:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10A 3-arm triggered adaptive navigation recovery protocol.
+
+    Arms:
+      - Arm A (baseline): Pure repository, standard prompt, gate disabled.
+      - Arm B (minimal_error_hint): Pure repository, gate offers short list of real nearby package source paths on failure.
+      - Arm C (adaptive_contextual_retrieval): Pure repository, gate ranks up to 3 candidate files via AST symbol matching on failure.
+
+    Tasks: rsa-assert-int-bool (control) and rsa-int2bytes-fill-size (navigation sensitive).
+    Model: qwen2.5-coder:7b with verified local digest.
+    Execution order: counterbalanced across 6 attempts to neutralize warm-up and task ordering effects:
+      1. rsa-assert-int-bool, baseline
+      2. rsa-int2bytes-fill-size, adaptive_contextual_retrieval
+      3. rsa-assert-int-bool, minimal_error_hint
+      4. rsa-int2bytes-fill-size, minimal_error_hint
+      5. rsa-assert-int-bool, adaptive_contextual_retrieval
+      6. rsa-int2bytes-fill-size, baseline
+    Budgets: 8 turns/attempt, 180s timeout/turn, 1,800s wall clock, 150,000 tokens, $1.00 max compute.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "minimal_error_hint",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    # Counterbalanced execution order:
+    exec_order = [
+        ("rsa-assert-int-bool", "baseline", 1),
+        ("rsa-int2bytes-fill-size", "adaptive_contextual_retrieval", 1),
+        ("rsa-assert-int-bool", "minimal_error_hint", 1),
+        ("rsa-int2bytes-fill-size", "minimal_error_hint", 1),
+        ("rsa-assert-int-bool", "adaptive_contextual_retrieval", 1),
+        ("rsa-int2bytes-fill-size", "baseline", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10a-adaptive-recovery-pilot-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1800.0,
+        max_total_tokens=150_000,
+        max_compute_cost_usd=Decimal("1.00"),
+    )

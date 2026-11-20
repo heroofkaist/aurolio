@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 import httpx2
 
+from .optimization.adaptive_navigation import AdaptiveNavigationGate
 from .tools import ToolEvent, _arguments_sha256
 
 logger = logging.getLogger(__name__)
@@ -1692,6 +1693,11 @@ class CodingAgentRun:
     execution_phase: str = "INITIAL"
     model: str = "qwen3:4b"
     model_digest: str | None = None
+    adaptive_gate_state: str = "NORMAL"
+    adaptive_gate_interventions: int = 0
+    adaptive_gate_overhead_ms: float = 0.0
+    adaptive_gate_strategy: str = "none"
+    adaptive_gate_triggered: bool = False
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -2278,6 +2284,7 @@ class OllamaTargetAgent:
         active_static_user_prompt_template: str | None = None,
         prompt_control_user_prompt_template: str | None = None,
         condition_prompts: Mapping[str, Mapping[str, Any]] | None = None,
+        adaptive_gate_strategy: str | None = None,
     ) -> CodingAgentRun:
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
@@ -2302,6 +2309,23 @@ class OllamaTargetAgent:
             or is_structured_condition
             or is_structured_v2_condition
         )
+
+        if adaptive_gate_strategy is not None:
+            resolved_gate_strategy = adaptive_gate_strategy
+        elif condition == "minimal_error_hint":
+            resolved_gate_strategy = "minimal_error_hint"
+        elif condition in ("adaptive_contextual_retrieval", "contextual_retrieval"):
+            resolved_gate_strategy = "deterministic_contextual_retrieval"
+        else:
+            resolved_gate_strategy = "none"
+
+        adaptive_gate = AdaptiveNavigationGate(
+            workspace_root=workspace,
+            strategy=resolved_gate_strategy,
+            allowed_source_prefixes=allowed_source_prefixes,
+            task_description=issue_description,
+        )
+
         executor = CodingToolExecutor(
             workspace,
             test_command,
@@ -2874,6 +2898,11 @@ class OllamaTargetAgent:
                     last_read_path = str(args["path"])
 
                 tool_result = executor.execute(name, args)
+                gate_rec = adaptive_gate.observe_tool_result(name, args, tool_result, turn=turn)
+                if gate_rec is not None:
+                    tool_result["hint"] = gate_rec["hint"]
+                    tool_result["recovery_offered"] = True
+
                 if tool_result.get("status") == "error":
                     failed_tool_calls += 1
                     if name in ("apply_patch", "replace_lines", "replace_lines_v2"):
@@ -3109,4 +3138,9 @@ class OllamaTargetAgent:
             execution_phase=execution_phase,
             model=self.config.model,
             model_digest=self.config.pinned_digest or (self.config.model_spec.digest if self.config.model_spec else None),
+            adaptive_gate_state=adaptive_gate.state.value,
+            adaptive_gate_interventions=adaptive_gate.interventions_count,
+            adaptive_gate_overhead_ms=round(adaptive_gate.total_overhead_ms, 2),
+            adaptive_gate_strategy=resolved_gate_strategy,
+            adaptive_gate_triggered=(adaptive_gate.interventions_count > 0),
         )

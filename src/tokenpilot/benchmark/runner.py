@@ -98,7 +98,18 @@ def prepare_benchmark_workspace(
     shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
     snapshot = WorkspaceSnapshot.capture(target_workspace)
 
-    if condition in ("baseline", "no_change", "prompt_control", "search_first_control", "legacy_editing", "structured_editing", "structured_v2_editing"):
+    if condition in (
+        "baseline",
+        "no_change",
+        "prompt_control",
+        "search_first_control",
+        "legacy_editing",
+        "structured_editing",
+        "structured_v2_editing",
+        "minimal_error_hint",
+        "adaptive_contextual_retrieval",
+        "contextual_retrieval",
+    ):
         # Pure repo environment; no navigation index files added
         return None
 
@@ -1392,6 +1403,11 @@ class BenchmarkRunner:
         serialized_runs = [
             {
                 "accessed_navigation_artifact": r.accessed_navigation_artifact,
+                "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": getattr(r, "adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": getattr(r, "adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": getattr(r, "adaptive_gate_triggered", False),
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
                 "cache_telemetry_complete": r.cache_telemetry_complete,
                 "cached_tokens": r.cached_tokens,
@@ -1404,6 +1420,8 @@ class BenchmarkRunner:
                 "input_tokens": r.input_tokens,
                 "integrity_verified": r.integrity_verified,
                 "localized_target_file": getattr(r, "localized_target_file", False),
+                "model": getattr(r, "model", None),
+                "model_digest": getattr(r, "model_digest", None),
                 "model_duration_ms": r.model_duration_ms,
                 "modified_files": list(r.modified_files),
                 "native_tool_calls": getattr(r, "native_tool_calls", 0),
@@ -2156,6 +2174,11 @@ class BenchmarkRunner:
         serialized_runs = [
             {
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
+                "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": getattr(r, "adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": getattr(r, "adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": getattr(r, "adaptive_gate_triggered", False),
                 "repetition": r.repetition,
                 "split": r.split,
                 "task_id": r.task_id,
@@ -2170,6 +2193,8 @@ class BenchmarkRunner:
                 "cached_tokens": r.cached_tokens,
                 "uncached_tokens": r.uncached_tokens,
                 "output_tokens": r.output_tokens,
+                "model": getattr(r, "model", None),
+                "model_digest": getattr(r, "model_digest", None),
                 "model_duration_ms": r.model_duration_ms,
                 "wall_clock_ms": r.wall_clock_ms,
                 "failure_reason": r.failure_reason,

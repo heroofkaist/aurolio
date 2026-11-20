@@ -156,4 +156,19 @@
      - `text_envelope`: Delimited `<tool_call>` tags or ```tool_call code blocks.
   3. Execution of a controlled 5-arm within-model navigation pilot (`baseline`, `passive_static`, `active_static`, `prompt_control`, `search_first_control`) on `qwen2.5-coder:7b` to establish valid causal attribution.
 
+---
+
+## Erratum E-20261120-09: Stage 9B Scope Qualification & Overgeneralization Boundary Note
+
+- **Affected Document**: `docs/research/stage9b_navigation_cost_pilot.md` (Sections 1, 5, 8)
+- **Reported Overgeneralization & Epistemological Boundaries**:
+  1. **Exploratory Sample Size ($N=2$ Tasks per Arm)**: The Stage 9B five-arm evaluation evaluated 2 tasks across 5 conditions (10 attempts total). As recorded in `summary.json` (`significance_note: insufficient sample size (N < 30) for statistical hypothesis testing`), $N=2$ is an exploratory sample size. Claims stating that static navigation indexing is "fundamentally flawed" or "dead as a cost reduction technique" are overgeneralized. The result is strictly a negative exploratory finding for the specific static catalog implementation tested under this model and task configuration.
+  2. **Development / Training Split Boundary**: Both evaluated tasks (`rsa-assert-int-bool` and `rsa-int2bytes-fill-size`) belong to the `training` split. Sealed holdout tasks were not evaluated; therefore, these findings reflect exposed development debugging, not generalized benchmark evaluation.
+  3. **Execution Order & Hardware Warm-up Confounding**: Conditions ran in fixed order (`baseline` $\to$ `passive_static` $\to$ `active_static` $\to$ `prompt_control` $\to$ `search_first_control`) rather than a fully counterbalanced Latin square design. In `baseline`, Task 0 took 6.06 seconds during initial Apple Silicon Metal GPU JIT kernel compilation and model weight warmup. In `passive_static`, Task 0 ran in 3.63 seconds under already warmed-up runtime conditions. Because `CATALOG.md` was accessed 0 times in `passive_static` and token consumption was 100.0% identical (6,605 tokens), the compute cost difference ($0.003903 baseline vs. $0.002537 passive static) was an artifact of hardware warmup, NOT a TokenPilot optimization benefit.
+  4. **Policy-Specific Search Traps**: The catastrophic search failure of `search_first_control` (0/2 passed) applies specifically to the exact wording of `STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE` interacting with `qwen2.5-coder:7b`, not to all search-first policies or all coding agents.
+- **Scientific Re-alignment**:
+  - Stage 9B is formally categorized as a **negative exploratory result** for the specific static catalog treatments tested.
+  - Future optimization research in Stage 10 will investigate adaptive, triggered recovery mechanisms rather than assuming static catalogs are universally invalid or that searching cannot be made bounded and effective.
+
+
 

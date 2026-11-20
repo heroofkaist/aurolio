@@ -136,6 +136,11 @@ VALID_CONFIGURATION_PROVENANCES = frozenset({
 
 RUN_ALLOWED_KEYS = frozenset({
     "accessed_navigation_artifact",
+    "adaptive_gate_interventions",
+    "adaptive_gate_overhead_ms",
+    "adaptive_gate_state",
+    "adaptive_gate_strategy",
+    "adaptive_gate_triggered",
     "attempt_id",
     "cache_telemetry_complete",
     "cached_tokens",
@@ -152,6 +157,8 @@ RUN_ALLOWED_KEYS = frozenset({
     "input_tokens",
     "integrity_verified",
     "localized_target_file",
+    "model",
+    "model_digest",
     "model_duration_ms",
     "modified_files",
     "native_tool_calls",
@@ -679,6 +686,11 @@ def export_evidence_bundle(
             attempt_id = r.get("attempt_id") or f"run-{c}-{t}-{rep}"
             rec = {
                 "accessed_navigation_artifact": r.get("accessed_navigation_artifact", False),
+                "adaptive_gate_interventions": r.get("adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": r.get("adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": r.get("adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": r.get("adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": r.get("adaptive_gate_triggered", False),
                 "attempt_id": attempt_id,
                 "cache_telemetry_complete": r.get("cache_telemetry_complete", True),
                 "cached_tokens": r.get("cached_tokens"),
@@ -694,6 +706,8 @@ def export_evidence_bundle(
                 "input_tokens": in_tok,
                 "integrity_verified": r.get("integrity_verified", True),
                 "localized_target_file": r.get("localized_target_file", False),
+                "model": r.get("model"),
+                "model_digest": r.get("model_digest"),
                 "model_duration_ms": r.get("model_duration_ms", 0.0),
                 "modified_files": r.get("modified_files", []),
                 "native_tool_calls": r.get("native_tool_calls", 0),
