@@ -170,5 +170,38 @@
   - Stage 9B is formally categorized as a **negative exploratory result** for the specific static catalog treatments tested.
   - Future optimization research in Stage 10 will investigate adaptive, triggered recovery mechanisms rather than assuming static catalogs are universally invalid or that searching cannot be made bounded and effective.
 
+---
+
+## Erratum E-20261120-10: Stage 10B Dirty Working Tree Provenance & Holdout Split Mixing
+
+- **Affected Artifacts**:
+  - `benchmarks/evidence/stage10b_development_run/manifest.json` (`tokenpilot_dirty_working_tree = true`, `tokenpilot_git_commit = "46080e588738fb43d43b03b8a7cad274f84405e4"`)
+  - `benchmarks/protocols/stage10b_holdout_evaluation.json` (`protocol_id: protocol-stage10b-holdout-evaluation-rsa-byte-size-negative-tinydb-storage-readonly-write-rep1`)
+  - `docs/research/stage10b_generalization_readiness.md`
+- **Reported Anomalies**:
+  1. **Uncommitted Working Tree at Execution Time**:
+     The Stage 10B live development benchmark (16 runs) was executed from a working tree containing uncommitted implementation changes (conservative token bounds, clean candidate omission, refined search loop triggers, cheap symbol lookup arm, runner gate overhead tracking, and the new 4-task development protocol). Because these code edits were committed post-run in commit `acd1fb2`, the evidence manifest recorded commit `46080e5` (the Stage 10A HEAD commit) with `tokenpilot_dirty_working_tree = true`. Because the exact working tree diff was not independently snapshotted at execution time, Stage 10B cannot be claimed as strictly commit-reproducible from `46080e5`.
+  2. **Holdout Protocol Split Mixing**:
+     The frozen protocol `benchmarks/protocols/stage10b_holdout_evaluation.json` was titled "holdout evaluation", but its constituent task specifications belong to two distinct splits:
+     - `rsa-byte-size-negative`: formally assigned to the `validation` split in `src/tokenpilot/benchmark/tasks.py`.
+     - `tinydb-storage-readonly-write`: formally assigned to the `holdout` split in `src/tokenpilot/benchmark/tasks.py`.
+     Labeling the entire protocol as a "sealed holdout evaluation" was a split-naming inconsistency.
+  3. **Development Scope Boundary**:
+     While Stage 10B demonstrated a -20.4% reduction in fully loaded cost per successful repair ($0.012260 vs $0.015407) across its 4 development tasks, total execution cost increased by +59.1% ($0.024519 vs $0.015407) and total tokens increased by +2.74% (39,926 vs 38,861) due to Baseline failing early and unproductively on `rsa-int2bytes-fill-size` (giving up at Turn 2). In accordance with TokenPilot evidence schemas, net economic savings are negative (-$0.009112) and `comparison_eligible = false`. The development pilot is promising but does not constitute validated commercial generalization.
+- **Formal Scientific Policy**:
+  - In accordance with ledger immutability rules, historical frozen evidence in `stage10b_development_run/` is preserved unchanged.
+  - Stage 10B is formally designated as an exploratory development pilot, not an independent generalization benchmark.
+  - In accordance with pre-registration integrity commitments, `stage10b_holdout_evaluation.json` was **never executed** during Stage 10B. It is classified as an exploratory mixed protocol.
+- **Remediation in Stage 10C**:
+  1. **Fail-Closed Clean Git Tree Enforcement**:
+     An explicit execution gate (`--require-clean-tree`) was introduced into `src/tokenpilot/cli.py`. Benchmark runs evaluating holdout tasks or designated scientific presets automatically fail closed before model inference if `git status --porcelain -uno` detects uncommitted modifications.
+  2. **Explicit Operator Authorization Gate**:
+     Holdout evaluation requires an explicit, separate CLI flag (`--authorize-holdout-evaluation`). Without this flag, the runner halts with a `PermissionError`.
+  3. **Dry-Run Preflight Command**:
+     Implemented `tokenpilot benchmark --preflight-only` to verify protocol hashes, ground-truth test SHA-256 digests, prompt schemas, tool schemas, Ollama model digests, and git tree cleanliness without triggering any LLM inference, paid API billing, or workspace mutations.
+  4. **Holdout Split Purity & Prospective Planning**:
+     A comprehensive holdout isolation audit and formal prospective benchmark specification were authored in `docs/research/stage10c_independent_evaluation_readiness.md`.
+
+
 
 
