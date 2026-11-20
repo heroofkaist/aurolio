@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ from .experiment import (
 )
 from .optimization.engine import load_optimization_config, run_optimization
 from .researcher_smoke import load_researcher_smoke_config, run_researcher_smoke
+
+logger = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -205,6 +208,21 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         default=None,
         help="Export a verifiable evidence bundle to directory (manifest, runs, summary, methodology, checksums)",
+    )
+    benchmark_parser.add_argument(
+        "--require-clean-tree",
+        action="store_true",
+        help="Enforce that the repository working tree has no uncommitted modifications; fail closed before inference if dirty",
+    )
+    benchmark_parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="Execute preflight integrity, environment, and model checks without running model inference",
+    )
+    benchmark_parser.add_argument(
+        "--authorize-holdout-evaluation",
+        action="store_true",
+        help="Explicit operator authorization required to execute benchmarks containing sealed holdout tasks",
     )
     benchmark_parser.add_argument("--dry-run", action="store_true")
     benchmark_parser.add_argument(
@@ -672,7 +690,7 @@ def main(argv: list[str] | None = None) -> None:
 
         if protocol is not None:
             allow_local_inference = bool(args.allow_local_inference)
-            if not allow_local_inference and not args.dry_run:
+            if not allow_local_inference and not args.dry_run and not getattr(args, "preflight_only", False):
                 raise PermissionError(
                     "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
                 )
@@ -723,6 +741,102 @@ def main(argv: list[str] | None = None) -> None:
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
             test_violations = protocol.validate_test_integrity()
             prompt_violations = protocol.validate_prompt_integrity()
+
+            # Holdout detection and execution gate
+            is_holdout = any(t.split == "holdout" for t in protocol.tasks) or "holdout" in str(preset_name)
+            require_clean = bool(getattr(args, "require_clean_tree", False) or is_holdout)
+
+            from .evidence import get_git_metadata
+
+            project_root = Path(__file__).resolve().parents[2]
+            git_meta = get_git_metadata(project_root)
+
+            if getattr(args, "preflight_only", False):
+                expected_hash = protocol.compute_protocol_hash()
+                hash_valid = expected_hash == protocol.protocol_hash
+
+                cfg_valid = len(cfg_mismatches) == 0
+                tests_valid = len(test_violations) == 0
+                prompts_valid = len(prompt_violations) == 0
+
+                model_accessible = False
+                model_digest_matches = False
+                observed_digest = None
+                try:
+                    import urllib.request
+
+                    with urllib.request.urlopen(
+                        f"{agent_config.endpoint.rstrip('/')}/api/tags", timeout=5.0
+                    ) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        for m in data.get("models", []):
+                            if m.get("name") == agent_config.model or m.get("model") == agent_config.model:
+                                model_accessible = True
+                                observed_digest = m.get("digest")
+                                target_digest = protocol.runtime_config.get("model_digest")
+                                if (not target_digest) or (observed_digest == target_digest):
+                                    model_digest_matches = True
+                                break
+                except (OSError, ValueError, TimeoutError) as preflight_err:
+                    logger.debug("Ollama model preflight query failed: %s", preflight_err)
+
+                clean_tree = not git_meta["is_dirty"]
+                git_commit = git_meta.get("git_commit")
+
+                all_preflight_passed = (
+                    hash_valid
+                    and cfg_valid
+                    and tests_valid
+                    and prompts_valid
+                    and model_accessible
+                    and (model_digest_matches or not protocol.runtime_config.get("model_digest"))
+                )
+
+                preflight_result = {
+                    "status": "PREFLIGHT_PASSED" if all_preflight_passed else "PREFLIGHT_FAILED",
+                    "protocol_id": protocol.protocol_id,
+                    "protocol_hash": protocol.protocol_hash,
+                    "protocol_hash_valid": hash_valid,
+                    "git_commit": git_commit,
+                    "working_tree_clean": clean_tree,
+                    "require_clean_tree": require_clean,
+                    "target_model": agent_config.model,
+                    "model_accessible": model_accessible,
+                    "model_digest_matches": model_digest_matches,
+                    "observed_model_digest": observed_digest,
+                    "expected_model_digest": protocol.runtime_config.get("model_digest"),
+                    "config_valid": cfg_valid,
+                    "tests_valid": tests_valid,
+                    "prompts_valid": prompts_valid,
+                    "is_holdout_protocol": is_holdout,
+                    "operator_authorized": bool(getattr(args, "authorize_holdout_evaluation", False)),
+                    "tasks": [t.task_id for t in protocol.tasks],
+                    "splits": {t.task_id: t.split for t in protocol.tasks},
+                    "violations": {
+                        "cfg_mismatches": cfg_mismatches,
+                        "test_violations": test_violations,
+                        "prompt_violations": prompt_violations,
+                    },
+                    "budgets": protocol.budgets,
+                }
+                print(json.dumps(preflight_result, indent=2))
+                if not all_preflight_passed:
+                    raise SystemExit(1)
+                return
+
+            if require_clean and git_meta["is_dirty"] and not args.dry_run:
+                raise RuntimeError(
+                    "Cannot execute benchmark evaluation: TokenPilot working tree has uncommitted modifications. "
+                    "Holdout evaluation and clean-tree execution require a clean git commit. "
+                    "Commit all modified and untracked files before running inference."
+                )
+
+            if is_holdout and not getattr(args, "authorize_holdout_evaluation", False) and not args.dry_run:
+                raise PermissionError(
+                    f"Protocol '{protocol.protocol_id}' contains sealed holdout tasks. "
+                    "Executing holdout evaluation requires explicit operator authorization via '--authorize-holdout-evaluation'. "
+                    "To inspect protocol integrity without live model inference, pass '--preflight-only' or '--dry-run'."
+                )
 
             if args.dry_run:
                 print(

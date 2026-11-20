@@ -18,6 +18,7 @@ Tests cover:
 """
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -495,6 +496,79 @@ class TestStage10BHardenedGate(unittest.TestCase):
             self.assertEqual(rec["suggested_paths"][0], "valid.py")
             # misleading.py must NOT claim to define target_calc
             self.assertNotIn("misleading.py (defines: target_calc", rec["hint"])
+
+
+class TestStage10CExecutionGateAndReadiness(unittest.TestCase):
+    """Stage 10C execution gate, holdout isolation, and preflight tests."""
+
+    def test_conservative_token_count_comprehensive_bounds(self) -> None:
+        """Verify conservative_token_count upper-bounding invariants across diverse inputs."""
+        self.assertEqual(conservative_token_count(""), 0)
+        self.assertEqual(conservative_token_count("   "), 1)
+        # Word of length 6: (6 + 2) // 3 = 2 tokens
+        self.assertEqual(conservative_token_count("symbol"), 2)
+        # Dense punctuation: 10 symbols -> at least 10 tokens
+        punct = "!@#$%^&*()"
+        self.assertGreaterEqual(conservative_token_count(punct), 10)
+        # Mixed identifier with underscores and numbers
+        mixed = "def_long_identifier_v2_transformed"
+        self.assertGreaterEqual(conservative_token_count(mixed), len(mixed) // 3)
+        # Multibyte UTF-8 characters: Korean (3 bytes/char) and emoji (4 bytes/char)
+        korean = "한글"
+        self.assertGreaterEqual(conservative_token_count(korean), 6)
+        emoji = "🚀✨"
+        self.assertGreaterEqual(conservative_token_count(emoji), 7)
+
+    def test_holdout_metadata_isolation(self) -> None:
+        """Verify AdaptiveNavigationGate has no access to sensitive benchmark metadata."""
+        from tokenpilot.benchmark.tasks import TASK_TINYDB_STORAGE_READONLY_WRITE
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "tinydb").mkdir()
+            (root / "tinydb" / "storages.py").write_text("class JSONStorage: pass\n", encoding="utf-8")
+            (root / "tinydb" / "queries.py").write_text("class Query: pass\n", encoding="utf-8")
+
+            # Initialize gate strictly with task description and workspace root
+            gate = AdaptiveNavigationGate(
+                root,
+                strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL,
+                task_description=TASK_TINYDB_STORAGE_READONLY_WRITE.description,
+            )
+
+            # Gate must not possess target_file, failing_test_name, or test_command attributes
+            self.assertFalse(hasattr(gate, "target_file"))
+            self.assertFalse(hasattr(gate, "failing_test_name"))
+            self.assertFalse(hasattr(gate, "test_command"))
+            self.assertFalse(hasattr(gate, "reference_fix_description"))
+
+    def test_clean_tree_and_holdout_execution_gates(self) -> None:
+        """Verify execution gates fail closed when dirty or when holdout is un-authorized."""
+        import io
+        from contextlib import redirect_stdout
+
+        from tokenpilot.cli import main
+
+        # 1. Preflight on development pilot succeeds with allow-local-inference
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            main(["benchmark", "--preset", "stage10b-development-pilot", "--allow-local-inference", "--preflight-only"])
+        out = json.loads(buf.getvalue())
+        self.assertEqual(out["status"], "PREFLIGHT_PASSED")
+        self.assertFalse(out["is_holdout_protocol"])
+
+        # 2. Preflight on holdout evaluation succeeds and flags is_holdout_protocol=True
+        buf_h = io.StringIO()
+        with redirect_stdout(buf_h):
+            main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference", "--preflight-only"])
+        out_h = json.loads(buf_h.getvalue())
+        self.assertEqual(out_h["status"], "PREFLIGHT_PASSED")
+        self.assertTrue(out_h["is_holdout_protocol"])
+        self.assertTrue(out_h["require_clean_tree"])
+
+        # 3. Running holdout without --authorize-holdout-evaluation raises PermissionError or RuntimeError (if dirty)
+        with self.assertRaises((PermissionError, RuntimeError)):
+            main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference"])
 
 
 if __name__ == "__main__":
