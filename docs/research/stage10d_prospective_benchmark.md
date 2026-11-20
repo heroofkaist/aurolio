@@ -131,9 +131,9 @@ TokenPilot investigated the 4 candidate repositories proposed in Stage 10C along
 | Repository | Upstream URL | Pinned Commit SHA | License | Architectural Pattern | Primary Test Framework |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`pallets/click`** | `https://github.com/pallets/click` | `08b803cf32ceb2ae6a772c62d5da42757a897d44` | BSD-3-Clause | Command parser, formatting, termui | `pytest` |
-| **`marshmallow-code/marshmallow`** | `https://github.com/marshmallow-code/marshmallow` | `5761beab39504f469956d2039757f502280d96d2` | MIT | Schema serialization, validation | `pytest` |
-| **`psf/requests`** | `https://github.com/psf/requests` | `6f205ff4220b3294c732454a8a30cb28383a81cf` | Apache-2.0 | HTTP client, session models, auth | `pytest` + `pytest-httpbin` |
-| **`urllib3/urllib3`** | `https://github.com/urllib3/urllib3` | `01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9` | MIT | Connection pooling, transport | `pytest` + `pytest-socket` |
+| **`marshmallow-code/marshmallow`** | `https://github.com/marshmallow-code/marshmallow` | `5761beab3985d654d712f9326e08bfb2e2ec9c4c` | MIT | Schema serialization, validation | `pytest` |
+| **`psf/requests`** | `https://github.com/psf/requests` | `6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6` | Apache-2.0 | HTTP client, session models, auth | `pytest` + `pytest-httpbin` |
+| **`urllib3/urllib3`** | `https://github.com/urllib3/urllib3` | `01cd60b539f808a65e9c5aa93db1c48292432176` | MIT | Connection pooling, transport | `pytest` + `pytest-socket` |
 | **`sybrenstuvel/python-rsa`** | `https://github.com/sybrenstuvel/python-rsa` | `42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea` | Apache-2.0 | Cryptographic primitives, transforms | `unittest` |
 | **`msiemens/tinydb`** | `https://github.com/msiemens/tinydb` | `429b27a513f0ad301632379e55667dd99865fb16` | MIT | Document store, queries, storage | `unittest` |
 
@@ -158,20 +158,20 @@ The benchmark selects 20 legitimate task instances spanning 6 distinct defect ta
 | 1 | `rsa-int2bytes-fill-size` | `python-rsa` | Upstream Historical | Boundary / Off-by-One | Navigation Sensitive | Development | Integrated Executable |
 | 2 | `rsa-byte-size-negative` | `python-rsa` | Upstream Historical | Boundary / Off-by-One | Navigation Sensitive | Validation | Integrated Executable |
 | 3 | `marshmallow-pluck-empty-datakey` | `marshmallow` | Commit `5761beab39` | Boundary / Off-by-One | Direct File Control | Development | Pre-registered |
-| 4 | `urllib3-timeout-negative-validation` | `urllib3` | PR #4821 / Commit `e9b897bcf9` | Boundary / Off-by-One | Direct File Control | Development | Pre-registered |
+| 4 | `urllib3-headerdict-bytes-keys` | `urllib3` | PR #3653 / Commit `b8f512b225` | Boundary / Off-by-One | Direct File Control | Development | Pre-registered |
 | 5 | `rsa-assert-int-bool` | `python-rsa` | Upstream Historical | Type Validation | Direct File Control | Development | Integrated Executable |
-| 6 | `click-choice-normalization` | `click` | Issue #1823 / Commit `42618991a0` | Type Validation | Navigation Sensitive | Validation | Pre-registered |
+| 6 | `click-choice-normalization` | `click` | Commit `32ae2acd34` | Type Validation | Navigation Sensitive | Validation | Pre-registered |
 | 7 | `marshmallow-email-idn` | `marshmallow` | PR #2937 / Commit `f07eadc87d` | Type Validation | Navigation Sensitive | Holdout | Pre-registered |
 | 8 | `tinydb-queries-matches-flags` | `tinydb` | Upstream Historical | State Mutation / Lease Leak | Navigation Sensitive | Validation | Integrated Executable |
 | 9 | `requests-headers-mutability` | `requests` | PR #7431 / Commit `e511bc7277` | State Mutation / Lease Leak | Navigation Sensitive | Validation | Pre-registered |
 | 10 | `requests-session-hooks-copy` | `requests` | PR #7425 / Commit `b684dcb9bb` | State Mutation / Lease Leak | Navigation Sensitive | Holdout | Pre-registered |
 | 11 | `requests-encode-files-getattr` | `requests` | PR #7502 / Commit `6f205ff422` | Contract / Interface Incomp. | Navigation Sensitive | Development | Pre-registered |
-| 12 | `marshmallow-schema-nested-many` | `marshmallow` | Issue #1872 / Commit `65c6f6630f` | Contract / Interface Incomp. | Navigation Sensitive | Holdout | Pre-registered |
-| 13 | `urllib3-headerdict-eq-dict` | `urllib3` | PR #4512 / Commit `c27d49b29e` | Contract / Interface Incomp. | Navigation Sensitive | Validation | Pre-registered |
+| 12 | `marshmallow-schema-nested-many` | `marshmallow` | PR #2854 / Commit `2bf3ae6ac6` | Contract / Interface Incomp. | Navigation Sensitive | Holdout | Pre-registered |
+| 13 | `urllib3-recentlyusedcontainer-key` | `urllib3` | Issue #5346 / PR #5347 / `2aa7e9c352` | Contract / Interface Incomp. | Navigation Sensitive | Validation | Pre-registered |
 | 14 | `urllib3-redirect-cross-origin-host` | `urllib3` | PR #5126 / Commit `01cd60b539` | Contract / Interface Incomp. | Recovery Infeasible Control | Holdout | Pre-registered |
 | 15 | `click-show-envvar-sequence` | `click` | PR #3884 / Commit `8c73ff1344` | Configuration / Parsing | Direct File Control | Development | Pre-registered |
 | 16 | `marshmallow-url-fragment-empty-path` | `marshmallow` | PR #3016 / Commit `902f99c415` | Configuration / Parsing | Navigation Sensitive | Validation | Pre-registered |
-| 17 | `requests-urldefragauth-ipv6` | `requests` | PR #6346 / Commit `86b6a4a159` | Configuration / Parsing | Navigation Sensitive | Holdout | Pre-registered |
+| 17 | `requests-content-type-parse` | `requests` | PR #7309 / Commit `f0198e6dfc` | Configuration / Parsing | Navigation Sensitive | Holdout | Pre-registered |
 | 18 | `click-short-help-abbreviation` | `click` | PR #3865 / Commit `70689853e3` | Resource Teardown / Cleanup | Navigation Sensitive | Holdout | Pre-registered |
 | 19 | `click-command-interrupt-race` | `click` | PR #3818 / Commit `00f257bb8e` | Resource Teardown / Cleanup | Recovery Infeasible Control | Holdout | Pre-registered |
 | 20 | `urllib3-gzip-multimember-bounded` | `urllib3` | PR #5315 / Commit `fdbc9b7007` | Resource Teardown / Cleanup | Navigation Sensitive | Holdout | Pre-registered |
@@ -279,5 +279,55 @@ python3 -m tokenpilot.cli benchmark \
   --output benchmarks/stage10d_prospective_report.json \
   --export-evidence benchmarks/evidence/stage10d_prospective_run
 ```
+
+---
+
+## 10. Stage 10D.1 Remediation & Scientific Audit Summary
+
+Following independent operator review, Stage 10D.1 completed exhaustive remediation across 6 key priorities:
+
+### 1. Upstream Commit and Issue Provenance Remediation
+- Identified and replaced all synthetic/truncated commit SHAs in candidate repositories (`marshmallow-code/marshmallow`, `psf/requests`, `urllib3/urllib3`) with exact, verified 40-character upstream commit hashes.
+- Verified every candidate task against upstream GitHub history, recording both the bugfix commit and the exact parent commit (defect/RED state):
+  - `marshmallow-pluck-empty-datakey`: Commit `5761beab3985d654d712f9326e08bfb2e2ec9c4c` (Parent: `d08471b17880c62b789971ada638707a11d3f8d4`)
+  - `marshmallow-email-idn`: PR #2937 / Commit `f07eadc87dfac25ed505d5cd9d186920f2682733` (Parent: `4acb783c73130f762aa5b0df6b65ff7685d5ff2c`)
+  - `marshmallow-schema-nested-many`: PR #2854 / Commit `2bf3ae6ac656c977ec10808b5eb0e7480ced0311` (Parent: `c860f56d7b7232037c1e1636e499b0d15cb671cc`)
+  - `marshmallow-url-fragment-empty-path`: PR #3016 / Commit `902f99c4151d1f0c4c3b8e8dfbafc7b6a76aeaa6` (Parent: `3207be31474530f7c0685dfbd7b4faca5b35fbf5`)
+  - `click-show-envvar-sequence`: PR #3884 / Commit `8c73ff134480f436faa0d041bd19aaf949aac22c` (Parent: `bb695aaecdef95832d167fc1d508921745aa824e`)
+  - `click-short-help-abbreviation`: PR #3865 / Commit `70689853e39c30e36eb0d83d586cc914a74db9d3` (Parent: `d036881798e34289a49b18a5c550c7cf687e5a7a`)
+  - `click-command-interrupt-race`: PR #3818 / Commit `00f257bb8e714064bea16425007543bbc0800445` (Parent: `b47c0529e99129d4785fecc2cb39a8ec8b4aa5f8`)
+  - `click-choice-normalization`: Commit `32ae2acd3474a57d2450ea849545b2e1258bf76a` (Parent: `bee33141650ce7c91551f5fac9ebfb0c8fca473e`)
+  - `requests-headers-mutability`: PR #7431 / Commit `e511bc72777a94c45d004e010c597925092e1efe` (Parent: `5691f596134c2feb121e595c77a0178921fcce61`)
+  - `requests-session-hooks-copy`: PR #7425 / Commit `b684dcb9bbf3aa557d1238e72062c4a29737dd1c` (Parent: `dc9dbdfb3434c6e58d48fd102f93e5342308817e`)
+  - `requests-encode-files-getattr`: PR #7502 / Commit `6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6` (Parent: `661970d171d9c3e12e4c789c4768db647d8c4da0`)
+  - `requests-content-type-parse`: PR #7309 / Commit `f0198e6dfc431a2293dc16e1b1e8fcddc910a7f3` (Parent: `bc7dd0fc4d56e808bcdd85ac2d797b3107c89259`)
+  - `urllib3-redirect-cross-origin-host`: PR #5126 / Commit `01cd60b539f808a65e9c5aa93db1c48292432176` (Parent: `e349d97f2bf234b95d5dd9e689d056a521dfc3b0`)
+  - `urllib3-gzip-multimember-bounded`: PR #5315 / Commit `fdbc9b7007b69458439df1d374839cd96308568a` (Parent: `c5347bbd39203d68d7b0e3ffb83ced3e3b4b9109`)
+  - `urllib3-recentlyusedcontainer-key`: Issue #5346 / PR #5347 / Commit `2aa7e9c35234a90a1ce09b84dc7b706a6d604674` (Parent: `5feb993421a48a508bc70c78e745337cc6415265`)
+  - `urllib3-headerdict-bytes-keys`: PR #3653 / Commit `b8f512b225c99c552f461c5a8ed250652c41ee93` (Parent: `ca3bfe3774e05ec0b6a88efc1ee650bb67cf19f0`)
+
+### 2. Audit of the 20 Benchmark Task Specifications
+- **Category Balance**: Exactly 4 Boundary/Off-by-One, 3 Type Validation, 3 State Mutation/Lease Leak, 4 Contract/Interface Incompatibility, 3 Configuration/Parsing Edge Cases, and 3 Resource Teardown/Cleanup.
+- **Task Type Balance**: Exactly 4 Direct-File Control, 14 Navigation-Sensitive, and 2 Recovery-Infeasible Control.
+- **Threat Model & Isolation**: Verified zero target-path disclosure in task descriptions across all 14 navigation-sensitive tasks.
+
+### 3. Real Red/Green Grader Verification
+- **Verified Integrated Graders**: 4 tasks in the prospective set (`rsa-assert-int-bool`, `rsa-byte-size-negative`, `rsa-int2bytes-fill-size`, `tinydb-queries-matches-flags`) have verified self-contained test suites in `benchmarks/repos/` that fail (RED) on clean repositories and pass (GREEN) when reference repairs are applied.
+- Across the total local repository benchmark suite (`BENCHMARK_TASKS`), exactly 6 verified executable red/green graders are active.
+- **Candidate Pre-Registered Graders**: 16 tasks remain classified as `candidate_preregistered` because their upstream repositories require full local source checkouts and translation of `pytest`/socket fixtures into self-contained offline `unittest` runners.
+
+### 4. Integration of `validate_split_isolation()` into CLI Preflight and Execution
+- Wired `validate_split_isolation()` into `src/tokenpilot/cli.py` across both `--preflight-only` and live benchmark execution paths.
+- Split violations now invalidate `splits_valid`, populate `preflight_result["violations"]["split_violations"]`, fail preflight with code 1, and raise `ValueError` before benchmark execution.
+- Tested via 20 adversarial preflight tests in `tests/test_preflight_gates.py`.
+
+### 5. Prior-Exposure Corrections & Holdout Purity
+- Fully documented historical exposure across Stages 7 through 10B for `rsa-assert-int-bool` and `rsa-int2bytes-fill-size`.
+- Both tasks are strictly classified as `development` / `training` and permanently barred from holdout splits.
+- All 8 prospective holdout tasks have confirmed zero prior model exposures (`prior_evaluation_exposure = ()`).
+
+### 6. Preservation of Historical Protocols & Verification
+- All 17 frozen protocol JSONs in `benchmarks/protocols/` were re-verified; 100% of cryptographic SHA-256 hashes match.
+- Full offline test suite expanded to 462 tests across 21 test files, passing 100% cleanly offline.
 
 **Antigravity is standing by and halted. Awaiting operator instructions.**

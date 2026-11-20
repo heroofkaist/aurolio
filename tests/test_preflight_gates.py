@@ -331,6 +331,76 @@ class TestSplitIsolation(unittest.TestCase):
         train_violations = validate_split_isolation([TASK_ASSERT_INT])
         self.assertEqual(train_violations, [])
 
+    def test_barred_tasks_cannot_be_holdout(self) -> None:
+        from tokenpilot.benchmark.tasks import validate_split_isolation
+
+        # Any task marked holdout that is in the permanently barred list must be rejected
+        spec_barred = {"task_id": "rsa-int2bytes-fill-size", "split": "holdout"}
+        violations = validate_split_isolation([spec_barred])
+        self.assertTrue(any("permanently barred" in v for v in violations))
+
+    def _mock_model_response(self, model_name: str, digest: str) -> MagicMock:
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "models": [{
+                "name": model_name,
+                "model": model_name,
+                "digest": digest,
+            }]
+        }).encode("utf-8")
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = None
+        return mock_resp
+
+    def test_cli_preflight_reports_split_violations_and_fails_closed(self) -> None:
+        clean_git = {"git_commit": "a" * 40, "is_dirty": False}
+        mock_resp = self._mock_model_response(
+            "qwen2.5-coder:7b",
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
+
+        # Mock validate_split_isolation to return a synthetic violation
+        with (
+            patch("urllib.request.urlopen", return_value=mock_resp),
+            patch("tokenpilot.evidence.get_git_metadata", return_value=clean_git),
+            patch("tokenpilot.cli.validate_split_isolation", return_value=["Simulated split contamination violation"]),
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf), self.assertRaises(SystemExit) as cm:
+                main([
+                    "benchmark",
+                    "--preset",
+                    "stage10d-prospective-benchmark",
+                    "--allow-local-inference",
+                    "--preflight-only",
+                ])
+            self.assertEqual(cm.exception.code, 1)
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["status"], "PREFLIGHT_FAILED")
+            self.assertFalse(out["splits_valid"])
+            self.assertIn("Simulated split contamination violation", out["violations"]["split_violations"])
+
+    def test_cli_execution_fails_on_split_isolation_violation(self) -> None:
+        clean_git = {"git_commit": "a" * 40, "is_dirty": False}
+        mock_resp = self._mock_model_response(
+            "qwen2.5-coder:7b",
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
+
+        with (
+            patch("urllib.request.urlopen", return_value=mock_resp),
+            patch("tokenpilot.evidence.get_git_metadata", return_value=clean_git),
+            patch("tokenpilot.cli.validate_split_isolation", return_value=["Simulated split contamination violation"]),
+            self.assertRaises(ValueError) as cm,
+        ):
+            main([
+                "benchmark",
+                "--preset",
+                "stage10d-prospective-benchmark",
+                "--allow-local-inference",
+            ])
+        self.assertIn("Benchmark split isolation violation", str(cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
