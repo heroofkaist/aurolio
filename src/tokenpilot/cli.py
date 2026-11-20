@@ -189,9 +189,11 @@ def main(argv: list[str] | None = None) -> None:
             "stage9a1-stronger-model-baseline",
             "stage9b-navigation-cost-pilot",
             "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot, stage10a-adaptive-recovery-pilot)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot, stage10a-adaptive-recovery-pilot, stage10b-development-pilot, stage10b-holdout-evaluation)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -239,6 +241,8 @@ def main(argv: list[str] | None = None) -> None:
             "stage9a1-stronger-model-baseline",
             "stage9b-navigation-cost-pilot",
             "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
         ],
         default="stage7-pilot",
     )
@@ -291,11 +295,33 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage9a_stronger_model_baseline_protocol,
                 create_stage9b_navigation_cost_pilot_protocol,
                 create_stage10a_adaptive_recovery_protocol,
+                create_stage10b_development_pilot_protocol,
+                create_stage10b_holdout_evaluation_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage10a-adaptive-recovery-pilot":
+            if args.preset == "stage10b-development-pilot":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10b_development_pilot_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10b-holdout-evaluation":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10b_holdout_evaluation_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10a-adaptive-recovery-pilot":
                 chosen_model = getattr(args, "model", None)
                 if not chosen_model or chosen_model == "qwen3:4b":
                     chosen_model = "qwen2.5-coder:7b"
@@ -471,8 +497,29 @@ def main(argv: list[str] | None = None) -> None:
             "stage9a1-stronger-model-baseline",
             "stage9b-navigation-cost-pilot",
             "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
         ):
-            if preset_name == "stage10a-adaptive-recovery-pilot":
+            if preset_name == "stage10b-development-pilot":
+                preset_filename = "stage10b_development_pilot.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size, tinydb-operations-increment-type, tinydb-queries-matches-flags"
+                allowed_tasks = (
+                    "rsa-assert-int-bool",
+                    "rsa-int2bytes-fill-size",
+                    "tinydb-operations-increment-type",
+                    "tinydb-queries-matches-flags",
+                )
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'minimal_error_hint', 'cheap_symbol_lookup', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10b-holdout-evaluation":
+                preset_filename = "stage10b_holdout_evaluation.json"
+                pinned_task = "rsa-byte-size-negative, tinydb-storage-readonly-write"
+                allowed_tasks = ("rsa-byte-size-negative", "tinydb-storage-readonly-write")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'minimal_error_hint', 'cheap_symbol_lookup', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10a-adaptive-recovery-pilot":
                 preset_filename = "stage10a_adaptive_recovery_pilot.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
                 allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")

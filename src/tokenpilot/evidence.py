@@ -1806,13 +1806,14 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "structured_editing",
         "structured_v2_editing",
         "adaptive_contextual_retrieval",
+        "cheap_symbol_lookup",
         "minimal_error_hint",
     ):
         recalc_ok = False
         errors.append(
             f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
             "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
-            "'adaptive_contextual_retrieval', or 'minimal_error_hint'"
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', or 'minimal_error_hint'"
         )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
@@ -1863,6 +1864,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "structured_editing",
         "structured_v2_editing",
         "adaptive_contextual_retrieval",
+        "cheap_symbol_lookup",
         "minimal_error_hint",
     ):
         if decision in cond_recomputed_stats:
@@ -1871,6 +1873,9 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         elif "adaptive_contextual_retrieval" in cond_recomputed_stats:
             treatment_cond = "adaptive_contextual_retrieval"
             tp_stats = cond_recomputed_stats["adaptive_contextual_retrieval"]
+        elif "cheap_symbol_lookup" in cond_recomputed_stats:
+            treatment_cond = "cheap_symbol_lookup"
+            tp_stats = cond_recomputed_stats["cheap_symbol_lookup"]
         elif "minimal_error_hint" in cond_recomputed_stats:
             treatment_cond = "minimal_error_hint"
             tp_stats = cond_recomputed_stats["minimal_error_hint"]

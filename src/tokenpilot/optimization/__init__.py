@@ -5,6 +5,7 @@ from .adaptive_navigation import (
     AdaptiveNavigationGate,
     AdaptiveRecoveryIntervention,
     AdaptiveStrategy,
+    conservative_token_count,
 )
 from .gate import (
     BreakEvenAnalysis,
@@ -41,6 +42,7 @@ __all__ = [
     "ReuseScenarioAnalysis",
     "TraceFeatures",
     "build_gate_features",
+    "conservative_token_count",
     "evaluate_break_even",
     "extract_pre_execution_features",
     "extract_trace_features",

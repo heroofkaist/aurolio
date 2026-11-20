@@ -28,6 +28,7 @@ from tokenpilot.optimization.adaptive_navigation import (
     AdaptiveNavigationGate,
     AdaptiveRecoveryIntervention,
     AdaptiveStrategy,
+    conservative_token_count,
 )
 
 RSA_REPO_PATH = Path("benchmarks/repos/python_rsa").resolve()
@@ -193,11 +194,11 @@ class TestAdaptiveNavigationGateOffline(unittest.TestCase):
         self.assertIsNone(rec1)
         self.assertEqual(gate.state, AdaptiveGateState.NORMAL)
 
-        # Turn 2: repeated identical search triggers recovery
+        # Turn 2: repeated identical failing search triggers recovery
         rec2 = gate.observe_tool_result("search_code", {"query": "nonexistent_term"}, search_res, turn=2)
         self.assertIsNotNone(rec2)
         assert rec2 is not None
-        self.assertEqual(rec2["trigger_reason"], "repeated_search_loop")
+        self.assertEqual(rec2["trigger_reason"], "repeated_failing_search")
         self.assertEqual(gate.state, AdaptiveGateState.RECOVERY_OFFERED)
         self.assertEqual(gate.interventions_count, 1)
 
@@ -318,6 +319,182 @@ class TestAdaptiveNavigationGateOffline(unittest.TestCase):
         self.assertGreater(item.overhead_ms, 0.0)
         self.assertGreater(item.token_estimate, 0)
         self.assertEqual(gate.total_overhead_ms, item.overhead_ms)
+
+
+class TestStage10BHardenedGate(unittest.TestCase):
+    """P0 and P1 verification tests for Stage 10B hardening: token budget, triggers, isolation."""
+
+    def test_conservative_token_count_adversarial(self) -> None:
+        """Verify conservative token estimation bounds under adversarial inputs."""
+        # 1. Long identifiers
+        long_id = "extremely_long_identifier_with_many_segments_" * 10
+        count_long = conservative_token_count(long_id)
+        self.assertGreater(count_long, 50)
+        # 2. Unicode / CJK characters
+        cjk_text = "这是一个包含中文字符和特殊标点的测试字符串。"
+        count_cjk = conservative_token_count(cjk_text)
+        self.assertGreaterEqual(count_cjk, len(cjk_text))
+        # 3. Dense punctuation
+        punct_text = "!@#$%^&*()_+-=[]{}|;:',.<>?/`~"
+        count_punct = conservative_token_count(punct_text)
+        self.assertGreaterEqual(count_punct, len(punct_text))
+        # 4. Short path segments
+        short_paths = "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"
+        count_paths = conservative_token_count(short_paths)
+        self.assertGreaterEqual(count_paths, 30)
+
+    def test_clean_omission_without_invalid_truncated_paths(self) -> None:
+        """Verify strict token budget omits lower-ranked candidates cleanly rather than emitting broken paths."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for i in range(10):
+                (root / f"long_package_name_number_{i}_module.py").write_text(f"def func_{i}(): pass\n", encoding="utf-8")
+
+            # Initialize gate with tight budget that accommodates 1 candidate but cleanly omits candidate 2
+            gate = AdaptiveNavigationGate(
+                root,
+                strategy=AdaptiveStrategy.MINIMAL_ERROR_HINT,
+                max_token_budget=90,
+                max_char_budget=160,
+            )
+            missing_err = {"status": "error", "error": "File not found: missing.py", "error_type": "FileNotFoundError"}
+            rec = gate.observe_tool_result("read_file", {"path": "missing.py"}, missing_err, turn=1)
+            self.assertIsNotNone(rec)
+            assert rec is not None
+
+            # Must satisfy token and character bounds
+            self.assertLessEqual(conservative_token_count(rec["hint"]), 90)
+            self.assertLessEqual(len(rec["hint"]), 160)
+
+            # Every suggested path must end with .py and exist on disk (NO truncated paths like 'long_package_name...')
+            self.assertEqual(len(rec["suggested_paths"]), 1)
+            for p_str in rec["suggested_paths"]:
+                self.assertTrue(p_str.endswith(".py"), f"Path was truncated into an invalid suggestion: {p_str}")
+                self.assertTrue((root / p_str).is_file())
+
+    def test_search_loop_conservative_trigger_productive_searches_ignored(self) -> None:
+        """Verify productive searches discovering new files do NOT trigger the gate."""
+        gate = AdaptiveNavigationGate(RSA_REPO_PATH, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL)
+
+        # Search 1: finds rsa/transform.py
+        s1 = {"query": "int2bytes", "match_count": 5, "matches": [{"path": "rsa/transform.py", "line": 10}]}
+        rec1 = gate.observe_tool_result("search_code", {"query": "int2bytes"}, s1, turn=1)
+        self.assertIsNone(rec1)
+
+        # Search 2: finds rsa/pkcs1.py (new file discovered!)
+        s2 = {"query": "int2bytes", "match_count": 3, "matches": [{"path": "rsa/pkcs1.py", "line": 20}]}
+        rec2 = gate.observe_tool_result("search_code", {"query": "int2bytes"}, s2, turn=2)
+        self.assertIsNone(rec2)
+
+        # Search 3: finds rsa/core.py (new file discovered!)
+        s3 = {"query": "int2bytes", "match_count": 2, "matches": [{"path": "rsa/core.py", "line": 30}]}
+        rec3 = gate.observe_tool_result("search_code", {"query": "int2bytes"}, s3, turn=3)
+        self.assertIsNone(rec3)
+        self.assertEqual(gate.state, AdaptiveGateState.NORMAL)
+
+    def test_search_loop_different_scope_does_not_trigger_repeated_failing_search(self) -> None:
+        """Verify changing path scope does not count as an identical failing search."""
+        gate = AdaptiveNavigationGate(RSA_REPO_PATH, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL)
+        zero_res = {"query": "missing", "match_count": 0, "matches": []}
+
+        # Search in scope A
+        rec1 = gate.observe_tool_result("search_code", {"query": "missing", "path": "pkg_a"}, zero_res, turn=1)
+        self.assertIsNone(rec1)
+
+        # Search in scope B (different path scope)
+        rec2 = gate.observe_tool_result("search_code", {"query": "missing", "path": "pkg_b"}, zero_res, turn=2)
+        self.assertIsNone(rec2)
+        self.assertEqual(gate.state, AdaptiveGateState.NORMAL)
+
+    def test_read_file_success_resets_search_consecutive_counter(self) -> None:
+        """Verify a successful read_file resets search stagnation counter."""
+        gate = AdaptiveNavigationGate(RSA_REPO_PATH, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL)
+        zero_res = {"query": "missing", "match_count": 0, "matches": []}
+
+        # 2 unproductive searches
+        gate.observe_tool_result("search_code", {"query": "term1"}, zero_res, turn=1)
+        gate.observe_tool_result("search_code", {"query": "term2"}, zero_res, turn=2)
+        self.assertEqual(gate._consecutive_searches_without_read, 2)
+
+        # Successful file read
+        valid_read = {"status": "success", "content": "data"}
+        gate.observe_tool_result("read_file", {"path": "rsa/core.py"}, valid_read, turn=3)
+        self.assertEqual(gate._consecutive_searches_without_read, 0)
+
+    def test_cheap_symbol_lookup_vs_contextual_retrieval(self) -> None:
+        """Verify cheap symbol lookup (Arm C) matches raw terms while contextual retrieval (Arm D) detects AST definitions."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Module A: defines the function
+            (root / "mod_a.py").write_text("def target_function(x):\n    return x + 1\n", encoding="utf-8")
+            # Module B: merely mentions the token in a comment
+            (root / "mod_b.py").write_text("# Note: caller should invoke target_function later\ndef other_func(): pass\n", encoding="utf-8")
+
+            desc = "Please fix target_function so it handles negative arguments."
+
+            # Arm C: Cheap symbol lookup
+            gate_cheap = AdaptiveNavigationGate(root, strategy=AdaptiveStrategy.CHEAP_SYMBOL_LOOKUP, task_description=desc)
+            missing_err = {"status": "error", "error": "File not found: foo.py", "error_type": "FileNotFoundError"}
+            rec_cheap = gate_cheap.observe_tool_result("read_file", {"path": "foo.py"}, missing_err, turn=1)
+            self.assertIsNotNone(rec_cheap)
+            assert rec_cheap is not None
+            self.assertEqual(rec_cheap["strategy"], "cheap_symbol_lookup")
+            self.assertIn("matches:", rec_cheap["hint"])
+
+            # Arm D: Contextual AST retrieval
+            gate_ast = AdaptiveNavigationGate(root, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL, task_description=desc)
+            rec_ast = gate_ast.observe_tool_result("read_file", {"path": "foo.py"}, missing_err, turn=1)
+            self.assertIsNotNone(rec_ast)
+            assert rec_ast is not None
+            self.assertEqual(rec_ast["strategy"], "deterministic_contextual_retrieval")
+            # mod_a.py is ranked #1 with explicit (defines: target_function)
+            self.assertEqual(rec_ast["suggested_paths"][0], "mod_a.py")
+            self.assertIn("defines: target_function", rec_ast["hint"])
+
+    def test_multi_package_discovery_without_allowed_prefixes_bias(self) -> None:
+        """Verify candidate discovery operates across all packages without requiring allowed_source_prefixes hint."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pkg_one").mkdir()
+            (root / "pkg_two").mkdir()
+            (root / "utils").mkdir()
+            (root / "pkg_one" / "alpha.py").write_text("def func_a(): pass\n", encoding="utf-8")
+            (root / "pkg_two" / "beta.py").write_text("def func_b(): pass\n", encoding="utf-8")
+            (root / "utils" / "gamma.py").write_text("def func_c(): pass\n", encoding="utf-8")
+
+            # Initialize gate without any allowed_source_prefixes
+            gate = AdaptiveNavigationGate(root, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL)
+            candidates = gate._get_candidate_source_files()
+
+            self.assertIn("pkg_one/alpha.py", candidates)
+            self.assertIn("pkg_two/beta.py", candidates)
+            self.assertIn("utils/gamma.py", candidates)
+
+    def test_resilience_to_syntax_errors_and_malicious_comments(self) -> None:
+        """Verify gate does not crash on SyntaxErrors and distinguishes comments from AST definitions."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # File with invalid syntax
+            (root / "broken.py").write_text("def invalid syntax :::\n", encoding="utf-8")
+            # File with malicious/misleading comments pretending to define functions
+            (root / "misleading.py").write_text(
+                "# def target_calc(x):\n# class MasterCalc:\ndef actual_worker(): pass\n",
+                encoding="utf-8",
+            )
+            # File with real definition
+            (root / "valid.py").write_text("def target_calc(x): return x * 2\n", encoding="utf-8")
+
+            desc = "Locate where target_calc is defined and update validation."
+            gate = AdaptiveNavigationGate(root, strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL, task_description=desc)
+            missing_err = {"status": "error", "error": "File not found: foo.py", "error_type": "FileNotFoundError"}
+            rec = gate.observe_tool_result("read_file", {"path": "foo.py"}, missing_err, turn=1)
+            self.assertIsNotNone(rec)
+            assert rec is not None
+
+            # valid.py must be ranked #1
+            self.assertEqual(rec["suggested_paths"][0], "valid.py")
+            # misleading.py must NOT claim to define target_calc
+            self.assertNotIn("misleading.py (defines: target_calc", rec["hint"])
 
 
 if __name__ == "__main__":
