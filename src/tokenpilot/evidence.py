@@ -1797,9 +1797,23 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "active_static", "no_change", "adaptive_gate", "structured_editing", "structured_v2_editing"):
+    elif decision not in (
+        "candidate",
+        "static",
+        "active_static",
+        "no_change",
+        "adaptive_gate",
+        "structured_editing",
+        "structured_v2_editing",
+        "adaptive_contextual_retrieval",
+        "minimal_error_hint",
+    ):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', 'no_change', 'adaptive_gate', 'structured_editing', or 'structured_v2_editing'")
+        errors.append(
+            f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
+            "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
+            "'adaptive_contextual_retrieval', or 'minimal_error_hint'"
+        )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
@@ -1845,10 +1859,21 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         else:
             recalc_ok = False
             errors.append("Selected decision is 'static' but treatment arm 'static_catalog' is missing from holdout execution records")
-    elif decision in ("structured_editing", "structured_v2_editing"):
+    elif decision in (
+        "structured_editing",
+        "structured_v2_editing",
+        "adaptive_contextual_retrieval",
+        "minimal_error_hint",
+    ):
         if decision in cond_recomputed_stats:
             treatment_cond = decision
             tp_stats = cond_recomputed_stats[decision]
+        elif "adaptive_contextual_retrieval" in cond_recomputed_stats:
+            treatment_cond = "adaptive_contextual_retrieval"
+            tp_stats = cond_recomputed_stats["adaptive_contextual_retrieval"]
+        elif "minimal_error_hint" in cond_recomputed_stats:
+            treatment_cond = "minimal_error_hint"
+            tp_stats = cond_recomputed_stats["minimal_error_hint"]
         elif "structured_v2_editing" in cond_recomputed_stats:
             treatment_cond = "structured_v2_editing"
             tp_stats = cond_recomputed_stats["structured_v2_editing"]
