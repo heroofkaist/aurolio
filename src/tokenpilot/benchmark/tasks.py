@@ -1,6 +1,7 @@
 """Real coding benchmark tasks and provenance documentation."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -519,4 +520,336 @@ def validate_task_target_provenance(task: CodingTask) -> dict[str, Any]:
 def validate_all_benchmark_tasks_provenance() -> list[dict[str, Any]]:
     """Validate target file and symbol provenance for all registered benchmark tasks."""
     return [validate_task_target_provenance(t) for t in BENCHMARK_TASKS]
+
+
+PROSPECTIVE_REPOSITORIES: dict[str, dict[str, Any]] = {
+    "python-rsa": {
+        "name": BENCHMARK_REPO_NAME,
+        "upstream_url": BENCHMARK_REPO_UPSTREAM,
+        "commit": BENCHMARK_REPO_COMMIT,
+        "license": BENCHMARK_REPO_LICENSE,
+        "source_dir": RSA_REPO_SOURCE,
+        "allowed_source_prefixes": ("rsa",),
+        "status": "integrated_local",
+    },
+    "tinydb": {
+        "name": TINYDB_REPO_NAME,
+        "upstream_url": TINYDB_REPO_UPSTREAM,
+        "commit": TINYDB_REPO_COMMIT,
+        "license": TINYDB_REPO_LICENSE,
+        "source_dir": TINYDB_REPO_SOURCE,
+        "allowed_source_prefixes": ("tinydb",),
+        "status": "integrated_local",
+    },
+    "click": {
+        "name": "click",
+        "upstream_url": "https://github.com/pallets/click",
+        "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+        "license": "BSD-3-Clause",
+        "source_dir": None,
+        "allowed_source_prefixes": ("src/click", "click"),
+        "status": "candidate_verified_accessible",
+    },
+    "marshmallow": {
+        "name": "marshmallow",
+        "upstream_url": "https://github.com/marshmallow-code/marshmallow",
+        "commit": "5761beab39504f469956d2039757f502280d96d2",
+        "license": "MIT",
+        "source_dir": None,
+        "allowed_source_prefixes": ("src/marshmallow", "marshmallow"),
+        "status": "candidate_verified_accessible",
+    },
+    "requests": {
+        "name": "requests",
+        "upstream_url": "https://github.com/psf/requests",
+        "commit": "6f205ff4220b3294c732454a8a30cb28383a81cf",
+        "license": "Apache-2.0",
+        "source_dir": None,
+        "allowed_source_prefixes": ("src/requests", "requests"),
+        "status": "candidate_verified_accessible",
+    },
+    "urllib3": {
+        "name": "urllib3",
+        "upstream_url": "https://github.com/urllib3/urllib3",
+        "commit": "01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9",
+        "license": "MIT",
+        "source_dir": None,
+        "allowed_source_prefixes": ("src/urllib3", "urllib3"),
+        "status": "candidate_verified_accessible",
+    },
+}
+
+PROSPECTIVE_20_TASK_SPECIFICATIONS: dict[str, dict[str, Any]] = {
+    # Category 1: Boundary / Off-by-One (4 tasks)
+    "rsa-int2bytes-fill-size": {
+        "repo": "python-rsa",
+        "upstream": BENCHMARK_REPO_UPSTREAM,
+        "commit": BENCHMARK_REPO_COMMIT,
+        "license": BENCHMARK_REPO_LICENSE,
+        "category": "boundary_off_by_one",
+        "split": "development",
+        "task_type": "navigation_sensitive",
+        "target_file": "rsa/transform.py",
+        "provenance": "Upstream historical boundary check / test_raises_ValueError_when_negative_fill_size",
+        "grader_status": "integrated_executable",
+    },
+    "rsa-byte-size-negative": {
+        "repo": "python-rsa",
+        "upstream": BENCHMARK_REPO_UPSTREAM,
+        "commit": BENCHMARK_REPO_COMMIT,
+        "license": BENCHMARK_REPO_LICENSE,
+        "category": "boundary_off_by_one",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "rsa/common.py",
+        "provenance": "Upstream historical validation / test_byte_size_rejects_negative",
+        "grader_status": "integrated_executable",
+    },
+    "marshmallow-pluck-empty-datakey": {
+        "repo": "marshmallow",
+        "upstream": "https://github.com/marshmallow-code/marshmallow",
+        "commit": "5761beab39504f469956d2039757f502280d96d2",
+        "license": "MIT",
+        "category": "boundary_off_by_one",
+        "split": "development",
+        "task_type": "direct_file_control",
+        "target_file": "src/marshmallow/fields.py",
+        "provenance": "Commit 5761beab39 (Pluck empty data_key handling)",
+        "grader_status": "candidate_preregistered",
+    },
+    "urllib3-timeout-negative-validation": {
+        "repo": "urllib3",
+        "upstream": "https://github.com/urllib3/urllib3",
+        "commit": "01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9",
+        "license": "MIT",
+        "category": "boundary_off_by_one",
+        "split": "development",
+        "task_type": "direct_file_control",
+        "target_file": "src/urllib3/util/timeout.py",
+        "provenance": "PR #4821 / Commit e9b897bcf9 (Negative timeout float validation)",
+        "grader_status": "candidate_preregistered",
+    },
+    # Category 2: Type Validation (3 tasks)
+    "rsa-assert-int-bool": {
+        "repo": "python-rsa",
+        "upstream": BENCHMARK_REPO_UPSTREAM,
+        "commit": BENCHMARK_REPO_COMMIT,
+        "license": BENCHMARK_REPO_LICENSE,
+        "category": "type_validation",
+        "split": "development",
+        "task_type": "direct_file_control",
+        "target_file": "rsa/core.py",
+        "provenance": "Upstream historical bugfix / test_assert_int_rejects_bool",
+        "grader_status": "integrated_executable",
+    },
+    "click-choice-normalization": {
+        "repo": "click",
+        "upstream": "https://github.com/pallets/click",
+        "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+        "license": "BSD-3-Clause",
+        "category": "type_validation",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/click/types.py",
+        "provenance": "Issue #1823 / Commit 42618991a0 (Case-insensitive choice normalization)",
+        "grader_status": "candidate_preregistered",
+    },
+    "marshmallow-email-idn": {
+        "repo": "marshmallow",
+        "upstream": "https://github.com/marshmallow-code/marshmallow",
+        "commit": "5761beab39504f469956d2039757f502280d96d2",
+        "license": "MIT",
+        "category": "type_validation",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/marshmallow/validate.py",
+        "provenance": "PR #2937 / Commit f07eadc87d (Email validator IDN domain support)",
+        "grader_status": "candidate_preregistered",
+    },
+    # Category 3: State Mutation / Lease Leak (3 tasks)
+    "tinydb-queries-matches-flags": {
+        "repo": "tinydb",
+        "upstream": TINYDB_REPO_UPSTREAM,
+        "commit": TINYDB_REPO_COMMIT,
+        "license": TINYDB_REPO_LICENSE,
+        "category": "state_mutation_lease_leak",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "tinydb/queries.py",
+        "provenance": "Upstream historical boundary check / test_matches_query_hash_includes_flags",
+        "grader_status": "integrated_executable",
+    },
+    "requests-headers-mutability": {
+        "repo": "requests",
+        "upstream": "https://github.com/psf/requests",
+        "commit": "6f205ff4220b3294c732454a8a30cb28383a81cf",
+        "license": "Apache-2.0",
+        "category": "state_mutation_lease_leak",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/requests/models.py",
+        "provenance": "PR #7431 / Commit e511bc7277 (Headers dictionary in-place mutation leak)",
+        "grader_status": "candidate_preregistered",
+    },
+    "requests-session-hooks-copy": {
+        "repo": "requests",
+        "upstream": "https://github.com/psf/requests",
+        "commit": "6f205ff4220b3294c732454a8a30cb28383a81cf",
+        "license": "Apache-2.0",
+        "category": "state_mutation_lease_leak",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/requests/sessions.py",
+        "provenance": "PR #7425 / Commit b684dcb9bb (Session hooks shallow-copy mutation)",
+        "grader_status": "candidate_preregistered",
+    },
+    # Category 4: Contract / Interface Incompatibility (4 tasks)
+    "requests-encode-files-getattr": {
+        "repo": "requests",
+        "upstream": "https://github.com/psf/requests",
+        "commit": "6f205ff4220b3294c732454a8a30cb28383a81cf",
+        "license": "Apache-2.0",
+        "category": "contract_interface_incompatibility",
+        "split": "development",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/requests/models.py",
+        "provenance": "PR #7502 / Commit 6f205ff422 (_encode_files wrapper compatibility)",
+        "grader_status": "candidate_preregistered",
+    },
+    "marshmallow-schema-nested-many": {
+        "repo": "marshmallow",
+        "upstream": "https://github.com/marshmallow-code/marshmallow",
+        "commit": "5761beab39504f469956d2039757f502280d96d2",
+        "license": "MIT",
+        "category": "contract_interface_incompatibility",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/marshmallow/fields.py",
+        "provenance": "Issue #1872 / Commit 65c6f6630f (Nested many=True default list handling)",
+        "grader_status": "candidate_preregistered",
+    },
+    "urllib3-headerdict-eq-dict": {
+        "repo": "urllib3",
+        "upstream": "https://github.com/urllib3/urllib3",
+        "commit": "01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9",
+        "license": "MIT",
+        "category": "contract_interface_incompatibility",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/urllib3/_collections.py",
+        "provenance": "PR #4512 / Commit c27d49b29e (HTTPHeaderDict equality with dict)",
+        "grader_status": "candidate_preregistered",
+    },
+    "urllib3-redirect-cross-origin-host": {
+        "repo": "urllib3",
+        "upstream": "https://github.com/urllib3/urllib3",
+        "commit": "01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9",
+        "license": "MIT",
+        "category": "contract_interface_incompatibility",
+        "split": "holdout",
+        "task_type": "recovery_infeasible_control",
+        "target_file": "src/urllib3/poolmanager.py",
+        "provenance": "PR #5126 / Commit 01cd60b539 (Host header stripping on cross-origin redirects)",
+        "grader_status": "candidate_preregistered",
+    },
+    # Category 5: Configuration / Parsing Edge Cases (3 tasks)
+    "click-show-envvar-sequence": {
+        "repo": "click",
+        "upstream": "https://github.com/pallets/click",
+        "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+        "license": "BSD-3-Clause",
+        "category": "configuration_parsing_edge_cases",
+        "split": "development",
+        "task_type": "direct_file_control",
+        "target_file": "src/click/core.py",
+        "provenance": "PR #3884 / Commit 8c73ff1344 (show_envvar formatting for sequence/empty)",
+        "grader_status": "candidate_preregistered",
+    },
+    "marshmallow-url-fragment-empty-path": {
+        "repo": "marshmallow",
+        "upstream": "https://github.com/marshmallow-code/marshmallow",
+        "commit": "5761beab39504f469956d2039757f502280d96d2",
+        "license": "MIT",
+        "category": "configuration_parsing_edge_cases",
+        "split": "validation",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/marshmallow/validate.py",
+        "provenance": "PR #3016 / Commit 902f99c415 (URL fragment validation with empty path)",
+        "grader_status": "candidate_preregistered",
+    },
+    "requests-urldefragauth-ipv6": {
+        "repo": "requests",
+        "upstream": "https://github.com/psf/requests",
+        "commit": "6f205ff4220b3294c732454a8a30cb28383a81cf",
+        "license": "Apache-2.0",
+        "category": "configuration_parsing_edge_cases",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/requests/utils.py",
+        "provenance": "PR #6346 / Commit 86b6a4a159 (urldefragauth handling of IPv6 bracketed hosts)",
+        "grader_status": "candidate_preregistered",
+    },
+    # Category 6: Resource Teardown / Cleanup (3 tasks)
+    "click-short-help-abbreviation": {
+        "repo": "click",
+        "upstream": "https://github.com/pallets/click",
+        "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+        "license": "BSD-3-Clause",
+        "category": "resource_teardown_cleanup",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/click/core.py",
+        "provenance": "PR #3865 / Commit 70689853e3 (Short help abbreviation sentence extraction)",
+        "grader_status": "candidate_preregistered",
+    },
+    "click-command-interrupt-race": {
+        "repo": "click",
+        "upstream": "https://github.com/pallets/click",
+        "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+        "license": "BSD-3-Clause",
+        "category": "resource_teardown_cleanup",
+        "split": "holdout",
+        "task_type": "recovery_infeasible_control",
+        "target_file": "src/click/core.py",
+        "provenance": "PR #3818 / Commit 00f257bb8e (KeyboardInterrupt stream resource race condition)",
+        "grader_status": "candidate_preregistered",
+    },
+    "urllib3-gzip-multimember-bounded": {
+        "repo": "urllib3",
+        "upstream": "https://github.com/urllib3/urllib3",
+        "commit": "01cd60b539420b9e8ddf1883b4b5e2d6b38c35d9",
+        "license": "MIT",
+        "category": "resource_teardown_cleanup",
+        "split": "holdout",
+        "task_type": "navigation_sensitive",
+        "target_file": "src/urllib3/response.py",
+        "provenance": "PR #5315 / Commit fdbc9b7007 (GzipDecoder bounded multi-member decompression)",
+        "grader_status": "candidate_preregistered",
+    },
+}
+
+
+def validate_split_isolation(tasks: Sequence[CodingTask]) -> list[str]:
+    """Verify that benchmark task splits are mutually exclusive and holdout tasks are uncontaminated."""
+    violations: list[str] = []
+    seen_ids: set[str] = set()
+    valid_splits = {"training", "development", "validation", "holdout"}
+
+    for t in tasks:
+        if t.task_id in seen_ids:
+            violations.append(f"Duplicate task ID '{t.task_id}' across splits")
+        seen_ids.add(t.task_id)
+
+        if t.split not in valid_splits:
+            violations.append(f"Task '{t.task_id}' has unrecognized split '{t.split}'")
+
+        if t.split == "holdout":
+            exposures = getattr(t, "prior_evaluation_exposure", ())
+            if exposures:
+                violations.append(
+                    f"Holdout task '{t.task_id}' is contaminated by prior evaluation exposures: {exposures}"
+                )
+
+    return violations
+
 

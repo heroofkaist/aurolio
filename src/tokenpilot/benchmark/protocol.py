@@ -1934,3 +1934,99 @@ def create_stage10b_holdout_evaluation_protocol(
         max_total_tokens=150_000,
         max_compute_cost_usd=Decimal("1.00"),
     )
+
+
+def create_stage10d_prospective_benchmark_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T08:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10D two-arm prospective validation benchmark protocol.
+
+    Compares Baseline vs Adaptive Contextual Retrieval on independent, unexposed
+    validation tasks under strict fail-closed preflight and identical model conditions.
+
+    Arms (2 primary arms):
+      - baseline
+      - adaptive_contextual_retrieval
+
+    Evaluated tasks (unexposed validation split):
+      - rsa-byte-size-negative (python-rsa validation, navigation sensitive)
+      - tinydb-queries-matches-flags (tinydb validation, navigation sensitive)
+
+    Execution order: counterbalanced Latin square across 4 attempts.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_BYTE_SIZE,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+        ]
+    )
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    exec_order = [
+        ("rsa-byte-size-negative", "baseline", 1),
+        ("tinydb-queries-matches-flags", "adaptive_contextual_retrieval", 1),
+        ("tinydb-queries-matches-flags", "baseline", 1),
+        ("rsa-byte-size-negative", "adaptive_contextual_retrieval", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10d-prospective-benchmark-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1200.0,
+        max_total_tokens=100_000,
+        max_compute_cost_usd=Decimal("1.00"),
+    )

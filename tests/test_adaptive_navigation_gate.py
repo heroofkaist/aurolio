@@ -561,6 +561,7 @@ class TestStage10CExecutionGateAndReadiness(unittest.TestCase):
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.__exit__.return_value = None
 
+        clean_git = {"git_commit": "a" * 40, "is_dirty": False}
         with patch("urllib.request.urlopen", return_value=mock_resp):
             # 1. Preflight on development pilot succeeds with allow-local-inference
             buf = io.StringIO()
@@ -572,16 +573,35 @@ class TestStage10CExecutionGateAndReadiness(unittest.TestCase):
             self.assertTrue(out["model_accessible"])
             self.assertTrue(out["model_digest_matches"])
 
-            # 2. Preflight on holdout evaluation succeeds and flags is_holdout_protocol=True
-            buf_h = io.StringIO()
-            with redirect_stdout(buf_h):
+            # 2. Preflight on holdout evaluation without authorization fails closed
+            buf_fail = io.StringIO()
+            with redirect_stdout(buf_fail), self.assertRaises(SystemExit) as cm:
                 main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference", "--preflight-only"])
-            out_h = json.loads(buf_h.getvalue())
-            self.assertEqual(out_h["status"], "PREFLIGHT_PASSED")
-            self.assertTrue(out_h["is_holdout_protocol"])
-            self.assertTrue(out_h["require_clean_tree"])
+            self.assertEqual(cm.exception.code, 1)
+            out_fail = json.loads(buf_fail.getvalue())
+            self.assertEqual(out_fail["status"], "PREFLIGHT_FAILED")
+            self.assertTrue(out_fail["is_holdout_protocol"])
+            self.assertFalse(out_fail["operator_authorized"])
 
-        # 3. Running holdout without --authorize-holdout-evaluation raises PermissionError or RuntimeError (if dirty)
+            # 3. Preflight on holdout evaluation with clean tree and authorization succeeds
+            with patch("tokenpilot.evidence.get_git_metadata", return_value=clean_git):
+                buf_h = io.StringIO()
+                with redirect_stdout(buf_h):
+                    main([
+                        "benchmark",
+                        "--preset",
+                        "stage10b-holdout-evaluation",
+                        "--allow-local-inference",
+                        "--authorize-holdout-evaluation",
+                        "--preflight-only",
+                    ])
+                out_h = json.loads(buf_h.getvalue())
+                self.assertEqual(out_h["status"], "PREFLIGHT_PASSED")
+                self.assertTrue(out_h["is_holdout_protocol"])
+                self.assertTrue(out_h["require_clean_tree"])
+                self.assertTrue(out_h["operator_authorized"])
+
+        # 4. Running holdout without --authorize-holdout-evaluation raises PermissionError or RuntimeError (if dirty)
         with self.assertRaises((PermissionError, RuntimeError)):
             main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference"])
 
