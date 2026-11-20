@@ -55,7 +55,112 @@ class AdaptiveStrategy(str, Enum):
     """Supported recovery generation strategies."""
     NONE = "none"
     MINIMAL_ERROR_HINT = "minimal_error_hint"
+    CHEAP_SYMBOL_LOOKUP = "cheap_symbol_lookup"
     CONTEXTUAL_RETRIEVAL = "deterministic_contextual_retrieval"
+
+
+def conservative_token_count(text: str) -> int:
+    """Conservative token upper-bound for byte-level BPE tokenizers.
+
+    Guarantees conservative overestimation across:
+    - Dense punctuation: each symbol is counted as at least 1 token.
+    - Unicode: each non-ASCII code point counts as its UTF-8 byte length (up to 4 tokens per char).
+    - Long identifiers: partitioned into 3-character chunks.
+    - Path separators and numbers: individually counted.
+    """
+    if not text:
+        return 0
+    count = 0
+    # First, handle non-ASCII code points (allocating up to UTF-8 byte count per char)
+    for ch in text:
+        if ord(ch) >= 128:
+            count += max(1, len(ch.encode("utf-8")))
+
+    # For ASCII characters, segment into alnum words, whitespace, and punctuation
+    ascii_text = "".join(ch for ch in text if ord(ch) < 128)
+    for chunk in re.findall(r"[a-zA-Z0-9]+|\s+|[^a-zA-Z0-9\s]", ascii_text):
+        if not chunk:
+            continue
+        if chunk.isalnum():
+            count += max(1, (len(chunk) + 2) // 3)
+        elif chunk.isspace():
+            count += max(1, (len(chunk) + 3) // 4)
+        else:
+            count += len(chunk)
+    return count
+
+
+def _format_bounded_hint(
+    header: str,
+    candidates: Sequence[tuple[str, str | None]],
+    suffix: str,
+    max_tokens: int = 256,
+    max_chars: int = 1000,
+) -> tuple[str, tuple[str, ...]]:
+    """Assemble a hint ensuring the total string never exceeds max_tokens or max_chars,
+    never truncating a path string into an invalid suggestion.
+
+    candidates is a sequence of (rel_path, optional_annotation_string).
+    Returns (hint_text, tuple_of_included_rel_paths).
+    """
+    if not candidates:
+        fallback = f"{header}No source files discovered.{suffix}"
+        if len(fallback) > max_chars:
+            fallback = fallback[: max_chars - 3] + "..."
+        return fallback, ()
+
+    base_prefix = header
+    base_suffix = suffix
+    included_paths: list[str] = []
+    formatted_items: list[str] = []
+
+    for idx, (path, annotation) in enumerate(candidates, start=1):
+        candidate_item = f"{idx}. {path} ({annotation})" if annotation else f"{idx}. {path}"
+        candidate_item_fallback = f"{idx}. {path}"
+
+        test_items = formatted_items + [candidate_item]
+        cands_str = ", ".join(test_items)
+        candidate_hint = f"{base_prefix}{cands_str}.{base_suffix}"
+
+        if (
+            conservative_token_count(candidate_hint) <= max_tokens
+            and len(candidate_hint) <= max_chars
+        ):
+            formatted_items.append(candidate_item)
+            included_paths.append(path)
+            continue
+
+        # If annotation caused overflow, try bare path
+        if annotation:
+            test_items_fallback = formatted_items + [candidate_item_fallback]
+            cands_str_fallback = ", ".join(test_items_fallback)
+            candidate_hint_fallback = f"{base_prefix}{cands_str_fallback}.{base_suffix}"
+
+            if (
+                conservative_token_count(candidate_hint_fallback) <= max_tokens
+                and len(candidate_hint_fallback) <= max_chars
+            ):
+                formatted_items.append(candidate_item_fallback)
+                included_paths.append(path)
+                continue
+
+        # Cannot include this candidate without exceeding budget.
+        # Stop adding further candidates to guarantee paths are never truncated into invalid suggestions.
+        break
+
+    if not formatted_items:
+        first_path = candidates[0][0]
+        minimal_hint = f"{base_prefix}1. {first_path}.{base_suffix}"
+        if (
+            conservative_token_count(minimal_hint) <= max_tokens
+            and len(minimal_hint) <= max_chars
+        ):
+            return minimal_hint, (first_path,)
+        return f"{base_prefix}Existing source modules present.{base_suffix}", ()
+
+    final_cands = ", ".join(formatted_items)
+    final_hint = f"{base_prefix}{final_cands}.{base_suffix}"
+    return final_hint, tuple(included_paths)
 
 
 @dataclass(frozen=True)
@@ -87,6 +192,7 @@ class AdaptiveNavigationGate:
         allowed_source_prefixes: Sequence[str] | None = None,
         task_description: str = "",
         max_token_budget: int = 256,
+        max_char_budget: int = 1000,
     ) -> None:
         self.workspace_root = workspace_root.resolve()
         if isinstance(strategy, str):
@@ -103,13 +209,15 @@ class AdaptiveNavigationGate:
         )
         self._task_description = task_description
         self._max_token_budget = max_token_budget
+        self._max_char_budget = max_char_budget
 
         self._state = AdaptiveGateState.NORMAL if self._strategy != AdaptiveStrategy.NONE else AdaptiveGateState.DISABLED
         self._interventions_count = 0
         self._history: list[AdaptiveRecoveryIntervention] = []
         self._total_overhead_ms = 0.0
-        self._last_searches: list[str] = []
-        self._consecutive_search_count = 0
+        self._search_history: list[dict[str, Any]] = []
+        self._all_discovered_files: set[str] = set()
+        self._consecutive_searches_without_read = 0
 
     @property
     def state(self) -> AdaptiveGateState:
@@ -144,18 +252,25 @@ class AdaptiveNavigationGate:
             return None
 
     def _get_candidate_source_files(self) -> list[str]:
-        """Discover legitimate, non-test source files in workspace root."""
+        """Discover legitimate, non-test source files in workspace root across all packages."""
         candidates: list[str] = []
         if not self.workspace_root.is_dir():
             return []
 
+        ignore_dirs = frozenset({
+            "tests", "test", "testing",
+            "venv", ".venv", "env", ".env",
+            "build", "dist", "eggs", "node_modules",
+            "__pycache__", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+        })
+
         for root, dirs, files in os.walk(self.workspace_root):
-            # Prune hidden dirs, git, caches, and test directories
+            # Prune hidden dirs and ignored directories
             dirs[:] = [
                 d for d in dirs
                 if not d.startswith(".")
-                and d != "__pycache__"
-                and d not in ("tests", "test", "testing")
+                and d not in ignore_dirs
+                and not d.endswith(".egg-info")
             ]
             for f in sorted(files):
                 if not f.endswith(".py") or f.startswith("."):
@@ -170,12 +285,6 @@ class AdaptiveNavigationGate:
 
                 # Exclude test files
                 if "/tests/" in f"/{rel}/" or "/test/" in f"/{rel}/" or f.startswith("test_") or f.endswith("_test.py"):
-                    continue
-
-                # Filter by allowed prefixes if configured
-                if self._allowed_source_prefixes and not any(
-                    rel == p or rel.startswith(p + "/") for p in self._allowed_source_prefixes
-                ):
                     continue
 
                 candidates.append(rel)
@@ -208,21 +317,93 @@ class AdaptiveNavigationGate:
             scored.append((-score, c))
 
         scored.sort()
-        # Include relevant nearby candidates (up to 20 files, easily fitting under 1000 chars)
         matched_candidates = [c for s, c in scored if s < 0]
         if matched_candidates:
-            selected = tuple(matched_candidates[:20])
+            selected = matched_candidates[:20]
         else:
-            selected = tuple(c for _, c in scored[:20])
-        files_str = ", ".join(selected)
-        hint = f"Hint: File not found: '{attempted_path}'. Existing source modules in repository: {files_str}. Please inspect with read_file."
-        # Enforce strict length cap (~256 tokens / ~1000 chars)
-        if len(hint) > 1000:
-            hint = hint[:997] + "..."
-        return hint, selected
+            selected = [c for _, c in scored[:20]]
+
+        formatted = [(c, None) for c in selected]
+        header = f"Hint: File not found: '{attempted_path}'. Existing source modules in repository: "
+        suffix = " Please inspect with read_file."
+        return _format_bounded_hint(
+            header,
+            formatted,
+            suffix,
+            max_tokens=self._max_token_budget,
+            max_chars=self._max_char_budget,
+        )
+
+    def _generate_cheap_symbol_lookup_hint(self, attempted_path: str) -> tuple[str, tuple[str, ...]]:
+        """Arm C: Cheap bounded symbol lookup using literal task token matching without AST parsing.
+
+        Uses only publicly available task description text and basic substring/grep search.
+        """
+        candidates = self._get_candidate_source_files()
+        if not candidates:
+            return f"Hint: Target '{attempted_path}' not found. No source files discovered. Please inspect with read_file.", ()
+
+        desc_tokens: set[str] = set()
+        for word in _IDENTIFIER_PATTERN.findall(self._task_description.lower()):
+            if word not in _STOP_WORDS and len(word) >= 3:
+                desc_tokens.add(word)
+
+        norm_attempt = attempted_path.strip().lstrip("/").replace("\\", "/")
+        attempt_stem = Path(norm_attempt).stem.lower()
+        attempt_parts = [p.lower() for p in norm_attempt.split("/") if p]
+
+        candidate_scores: list[tuple[float, str, list[str]]] = []
+        for rel_path in candidates:
+            full_path = self.workspace_root / rel_path
+            score = 0.0
+            matched_terms: list[str] = []
+
+            c_stem = Path(rel_path).stem.lower()
+            if attempt_stem and attempt_stem == c_stem:
+                score += 10.0
+            elif attempt_stem and (attempt_stem in c_stem or c_stem in attempt_stem):
+                score += 5.0
+
+            for p in attempt_parts:
+                if p in rel_path.lower():
+                    score += 3.0
+
+            if c_stem in desc_tokens:
+                score += 8.0
+                matched_terms.append(c_stem)
+
+            # Literal substring search across file content (no AST parsing)
+            try:
+                content_lower = full_path.read_text(encoding="utf-8", errors="replace").lower()
+                for token in desc_tokens:
+                    if token in content_lower:
+                        score += 3.0
+                        if token not in matched_terms and len(matched_terms) < 3:
+                            matched_terms.append(token)
+            except OSError:
+                pass
+
+            candidate_scores.append((-score, rel_path, matched_terms))
+
+        candidate_scores.sort(key=lambda item: (item[0], item[1]))
+
+        formatted = []
+        for _, path, terms in candidate_scores[:5]:
+            annot = f"matches: {', '.join(terms)}" if terms else None
+            formatted.append((path, annot))
+
+        header = f"Hint: File not found: '{attempted_path}'. Files matching task terms: "
+        suffix = " Please inspect with read_file."
+        return _format_bounded_hint(
+            header,
+            formatted,
+            suffix,
+            max_tokens=self._max_token_budget,
+            max_chars=self._max_char_budget,
+        )
 
     def _generate_contextual_retrieval_hint(self, attempted_path: str) -> tuple[str, tuple[str, ...]]:
-        """Arm C: Deterministically rank up to 3 candidate files based on description, filename, and AST symbols."""
+        """Arm D: Deterministically rank candidate files based on description, filename, and AST symbols."""
         candidates = self._get_candidate_source_files()
         if not candidates:
             return f"Hint: File '{attempted_path}' not found. No source files discovered.", ()
@@ -286,28 +467,21 @@ class AdaptiveNavigationGate:
         # Deterministic sorting: highest score first, tie-break by relative path
         candidate_scores.sort(key=lambda item: (item[0], item[1]))
 
-        top_candidates = candidate_scores[:3]
-        selected_paths = tuple(path for _, path, _ in top_candidates)
+        top_candidates = candidate_scores[:5]
+        formatted = []
+        for _, path, syms in top_candidates:
+            annot = f"defines: {', '.join(syms)}" if syms else None
+            formatted.append((path, annot))
 
-        parts: list[str] = []
-        for idx, (_, path, syms) in enumerate(top_candidates, start=1):
-            if syms:
-                parts.append(f"{idx}. {path} (defines: {', '.join(syms)})")
-            else:
-                parts.append(f"{idx}. {path}")
-
-        cands_str = ", ".join(parts)
-        hint = (
-            f"Hint: File not found: '{attempted_path}'. "
-            f"Relevant candidate files based on task description: {cands_str}. "
-            "Please inspect with read_file."
+        header = f"Hint: File not found: '{attempted_path}'. Relevant candidate files based on task description: "
+        suffix = " Please inspect with read_file."
+        return _format_bounded_hint(
+            header,
+            formatted,
+            suffix,
+            max_tokens=self._max_token_budget,
+            max_chars=self._max_char_budget,
         )
-
-        # Enforce strict length cap (~256 tokens / ~1000 chars)
-        if len(hint) > 1000:
-            hint = hint[:997] + "..."
-
-        return hint, selected_paths
 
     def observe_tool_result(
         self,
@@ -345,7 +519,6 @@ class AdaptiveNavigationGate:
 
         # Signal 1: Missing file error from read_file
         if tool_name == "read_file":
-            self._consecutive_search_count = 0
             is_error = result.get("status") == "error"
             err_type = str(result.get("error_type", ""))
             err_msg = str(result.get("error", ""))
@@ -353,16 +526,64 @@ class AdaptiveNavigationGate:
                 triggered = True
                 trigger_reason = "missing_file_error"
                 attempted_target = str(arguments.get("path", "")).strip()
+            else:
+                # Valid file read clears search loop counters
+                self._consecutive_searches_without_read = 0
 
-        # Signal 2: Repeated identical unsuccessful searches or search looping
+        # Signal 2: Genuine unproductive search loop or repeated failing search
         elif tool_name == "search_code":
             query = str(arguments.get("query", "")).strip().lower()
-            self._consecutive_search_count += 1
-            if query in self._last_searches and self._consecutive_search_count >= 2:
+            path_scope = str(arguments.get("path", "")).strip()
+            match_count = int(result.get("match_count", 0))
+            matches = result.get("matches", [])
+            files_found = {
+                str(m.get("path", ""))
+                for m in matches
+                if isinstance(m, dict) and m.get("path")
+            }
+
+            self._consecutive_searches_without_read += 1
+
+            # Check if this search discovered any new files
+            new_files_discovered = bool(files_found - self._all_discovered_files)
+            if files_found:
+                self._all_discovered_files.update(files_found)
+
+            # Check for identical failing query in previous searches
+            failing_query_repeated = False
+            for prev_search in self._search_history:
+                if (
+                    prev_search["query"] == query
+                    and prev_search["path"] == path_scope
+                    and prev_search["match_count"] == 0
+                    and match_count == 0
+                ):
+                    failing_query_repeated = True
+                    break
+
+            # Failure Criteria (conservative):
+            # A. An identical search (same query + scope) failed with 0 matches repeatedly
+            # B. Agent has executed >= 3 consecutive searches without reading any file,
+            #    AND the latest search yielded 0 matches or no new candidate files
+            if failing_query_repeated:
                 triggered = True
-                trigger_reason = "repeated_search_loop"
+                trigger_reason = "repeated_failing_search"
                 attempted_target = query
-            self._last_searches.append(query)
+            elif (
+                self._consecutive_searches_without_read >= 3
+                and (match_count == 0 or not new_files_discovered)
+            ):
+                triggered = True
+                trigger_reason = "unproductive_search_loop"
+                attempted_target = query
+
+            self._search_history.append({
+                "query": query,
+                "path": path_scope,
+                "match_count": match_count,
+                "files_found": files_found,
+                "turn": turn,
+            })
 
         if not triggered:
             return None
@@ -373,6 +594,8 @@ class AdaptiveNavigationGate:
 
         if self._strategy == AdaptiveStrategy.MINIMAL_ERROR_HINT:
             hint, suggested = self._generate_minimal_error_hint(attempted_target)
+        elif self._strategy == AdaptiveStrategy.CHEAP_SYMBOL_LOOKUP:
+            hint, suggested = self._generate_cheap_symbol_lookup_hint(attempted_target)
         elif self._strategy == AdaptiveStrategy.CONTEXTUAL_RETRIEVAL:
             hint, suggested = self._generate_contextual_retrieval_hint(attempted_target)
         else:
@@ -383,8 +606,7 @@ class AdaptiveNavigationGate:
         self._interventions_count += 1
         self._total_overhead_ms += overhead_ms
 
-        # Approximate token count (1 token ~= 4 chars)
-        token_estimate = max(1, len(hint) // 4)
+        token_estimate = conservative_token_count(hint)
 
         intervention = AdaptiveRecoveryIntervention(
             turn_index=turn,

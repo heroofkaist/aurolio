@@ -2314,6 +2314,8 @@ class OllamaTargetAgent:
             resolved_gate_strategy = adaptive_gate_strategy
         elif condition == "minimal_error_hint":
             resolved_gate_strategy = "minimal_error_hint"
+        elif condition == "cheap_symbol_lookup":
+            resolved_gate_strategy = "cheap_symbol_lookup"
         elif condition in ("adaptive_contextual_retrieval", "contextual_retrieval"):
             resolved_gate_strategy = "deterministic_contextual_retrieval"
         else:
@@ -2322,7 +2324,6 @@ class OllamaTargetAgent:
         adaptive_gate = AdaptiveNavigationGate(
             workspace_root=workspace,
             strategy=resolved_gate_strategy,
-            allowed_source_prefixes=allowed_source_prefixes,
             task_description=issue_description,
         )
 

@@ -107,6 +107,7 @@ def prepare_benchmark_workspace(
         "structured_editing",
         "structured_v2_editing",
         "minimal_error_hint",
+        "cheap_symbol_lookup",
         "adaptive_contextual_retrieval",
         "contextual_retrieval",
     ):
@@ -1220,18 +1221,22 @@ class BenchmarkRunner:
                 "adaptive_contextual_retrieval"
                 if "adaptive_contextual_retrieval" in summaries
                 else (
-                    "minimal_error_hint"
-                    if "minimal_error_hint" in summaries
+                    "cheap_symbol_lookup"
+                    if "cheap_symbol_lookup" in summaries
                     else (
-                        "static"
-                        if "static" in summaries
+                        "minimal_error_hint"
+                        if "minimal_error_hint" in summaries
                         else (
-                            "structured_v2_editing"
-                            if "structured_v2_editing" in summaries
+                            "static"
+                            if "static" in summaries
                             else (
-                                "structured_editing"
-                                if "structured_editing" in summaries
-                                else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                                "structured_v2_editing"
+                                if "structured_v2_editing" in summaries
+                                else (
+                                    "structured_editing"
+                                    if "structured_editing" in summaries
+                                    else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                                )
                             )
                         )
                     )
@@ -1252,13 +1257,24 @@ class BenchmarkRunner:
         treatment_mat_sec = round(treatment_mat_ms / 1000.0, 4)
         overhead_compute_usd = (Decimal(str(treatment_mat_sec)) / Decimal(3600)) * self.compute_rate
 
+        treatment_runs = [r for r in all_runs if r.condition == treatment_cond]
+        gate_runtime_ms = sum(getattr(r, "adaptive_gate_overhead_ms", 0.0) for r in treatment_runs)
+        gate_runtime_sec = round(gate_runtime_ms / 1000.0, 4)
+        gate_runtime_usd = (Decimal(str(gate_runtime_sec)) / Decimal(3600)) * self.compute_rate
+        gate_interventions = sum(getattr(r, "adaptive_gate_interventions", 0) for r in treatment_runs)
+
         overhead_info = {
             "candidate_selected": None,
             "optimization_measured": True,
-            "overhead_elapsed_ms": round(treatment_mat_ms, 2),
-            "overhead_wall_clock_seconds": treatment_mat_sec,
-            "overhead_compute_cost_usd": f"{overhead_compute_usd:.6f}",
-            "overhead_local_compute_usd": f"{overhead_compute_usd:.6f}",
+            "overhead_elapsed_ms": round(treatment_mat_ms + gate_runtime_ms, 2),
+            "overhead_wall_clock_seconds": round(treatment_mat_sec + gate_runtime_sec, 4),
+            "overhead_compute_cost_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "overhead_local_compute_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "gate_runtime_overhead_ms": round(gate_runtime_ms, 2),
+            "gate_runtime_overhead_seconds": gate_runtime_sec,
+            "gate_runtime_compute_usd": f"{gate_runtime_usd:.6f}",
+            "gate_interventions_count": gate_interventions,
+            "gate_already_included_in_wall_clock": True,
             "research_trace_collection": {"compute_usd": "0.000000", "elapsed_ms": 0.0, "tokens": 0},
             "researcher_and_screening_tokens": 0,
             "researcher_inference": {
@@ -1272,25 +1288,29 @@ class BenchmarkRunner:
                 "adaptive_contextual_retrieval"
                 if "adaptive_contextual_retrieval" in treatment_cond
                 else (
-                    "minimal_error_hint"
-                    if "minimal_error_hint" in treatment_cond
+                    "cheap_symbol_lookup"
+                    if "cheap_symbol_lookup" in treatment_cond
                     else (
-                        "deterministic_active_static_catalog"
-                        if "active_static" in treatment_cond
+                        "minimal_error_hint"
+                        if "minimal_error_hint" in treatment_cond
                         else (
-                            "session_scoped_structured_editing"
-                            if "structured_v2" in treatment_cond
+                            "deterministic_active_static_catalog"
+                            if "active_static" in treatment_cond
                             else (
-                                "structured_line_editing"
-                                if "structured_editing" in treatment_cond
-                                else "deterministic_static_catalog"
+                                "session_scoped_structured_editing"
+                                if "structured_v2" in treatment_cond
+                                else (
+                                    "structured_line_editing"
+                                    if "structured_editing" in treatment_cond
+                                    else "deterministic_static_catalog"
+                                )
                             )
                         )
                     )
                 )
             ),
-            "total_overhead_compute_usd": f"{overhead_compute_usd:.6f}",
-            "total_overhead_elapsed_ms": round(treatment_mat_ms, 2),
+            "total_overhead_compute_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "total_overhead_elapsed_ms": round(treatment_mat_ms + gate_runtime_ms, 2),
             "total_overhead_tokens": 0,
             "validation_evaluations": {
                 "compute_usd": "0.000000",
@@ -1500,18 +1520,22 @@ class BenchmarkRunner:
                     "adaptive_contextual_retrieval"
                     if "adaptive_contextual_retrieval" in protocol.conditions
                     else (
-                        "minimal_error_hint"
-                        if "minimal_error_hint" in protocol.conditions
+                        "cheap_symbol_lookup"
+                        if "cheap_symbol_lookup" in protocol.conditions
                         else (
-                            "static"
-                            if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                            "minimal_error_hint"
+                            if "minimal_error_hint" in protocol.conditions
                             else (
-                                "structured_v2_editing"
-                                if "structured_v2_editing" in protocol.conditions
+                                "static"
+                                if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
                                 else (
-                                    "structured_editing"
-                                    if "structured_editing" in protocol.conditions
-                                    else "no_change"
+                                    "structured_v2_editing"
+                                    if "structured_v2_editing" in protocol.conditions
+                                    else (
+                                        "structured_editing"
+                                        if "structured_editing" in protocol.conditions
+                                        else "no_change"
+                                    )
                                 )
                             )
                         )
@@ -1525,18 +1549,22 @@ class BenchmarkRunner:
                     "Frozen experiment protocol adaptive contextual retrieval evaluation"
                     if "adaptive_contextual_retrieval" in protocol.conditions
                     else (
-                        "Frozen experiment protocol minimal error hint evaluation"
-                        if "minimal_error_hint" in protocol.conditions
+                        "Frozen experiment protocol cheap symbol lookup evaluation"
+                        if "cheap_symbol_lookup" in protocol.conditions
                         else (
-                            "Frozen experiment protocol deterministic STATIC navigation strategy"
-                            if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                            "Frozen experiment protocol minimal error hint evaluation"
+                            if "minimal_error_hint" in protocol.conditions
                             else (
-                                "Frozen experiment protocol session-scoped structured editing evaluation"
-                                if "structured_v2_editing" in protocol.conditions
+                                "Frozen experiment protocol deterministic STATIC navigation strategy"
+                                if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
                                 else (
-                                    "Frozen experiment protocol structured line editing evaluation"
-                                    if "structured_editing" in protocol.conditions
-                                    else "Frozen experiment protocol baseline comparison"
+                                    "Frozen experiment protocol session-scoped structured editing evaluation"
+                                    if "structured_v2_editing" in protocol.conditions
+                                    else (
+                                        "Frozen experiment protocol structured line editing evaluation"
+                                        if "structured_editing" in protocol.conditions
+                                        else "Frozen experiment protocol baseline comparison"
+                                    )
                                 )
                             )
                         )
