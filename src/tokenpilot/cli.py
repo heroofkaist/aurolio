@@ -783,13 +783,17 @@ def main(argv: list[str] | None = None) -> None:
                 clean_tree = not git_meta["is_dirty"]
                 git_commit = git_meta.get("git_commit")
 
+                digest_conflict = bool(
+                    model_accessible
+                    and protocol.runtime_config.get("model_digest")
+                    and not model_digest_matches
+                )
                 all_preflight_passed = (
                     hash_valid
                     and cfg_valid
                     and tests_valid
                     and prompts_valid
-                    and model_accessible
-                    and (model_digest_matches or not protocol.runtime_config.get("model_digest"))
+                    and not digest_conflict
                 )
 
                 preflight_result = {
