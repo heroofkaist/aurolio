@@ -546,25 +546,40 @@ class TestStage10CExecutionGateAndReadiness(unittest.TestCase):
         """Verify execution gates fail closed when dirty or when holdout is un-authorized."""
         import io
         from contextlib import redirect_stdout
+        from unittest.mock import MagicMock, patch
 
         from tokenpilot.cli import main
 
-        # 1. Preflight on development pilot succeeds with allow-local-inference
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            main(["benchmark", "--preset", "stage10b-development-pilot", "--allow-local-inference", "--preflight-only"])
-        out = json.loads(buf.getvalue())
-        self.assertEqual(out["status"], "PREFLIGHT_PASSED")
-        self.assertFalse(out["is_holdout_protocol"])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "models": [{
+                "name": "qwen2.5-coder:7b",
+                "model": "qwen2.5-coder:7b",
+                "digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+            }]
+        }).encode("utf-8")
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.__exit__.return_value = None
 
-        # 2. Preflight on holdout evaluation succeeds and flags is_holdout_protocol=True
-        buf_h = io.StringIO()
-        with redirect_stdout(buf_h):
-            main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference", "--preflight-only"])
-        out_h = json.loads(buf_h.getvalue())
-        self.assertEqual(out_h["status"], "PREFLIGHT_PASSED")
-        self.assertTrue(out_h["is_holdout_protocol"])
-        self.assertTrue(out_h["require_clean_tree"])
+        with patch("urllib.request.urlopen", return_value=mock_resp):
+            # 1. Preflight on development pilot succeeds with allow-local-inference
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                main(["benchmark", "--preset", "stage10b-development-pilot", "--allow-local-inference", "--preflight-only"])
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["status"], "PREFLIGHT_PASSED")
+            self.assertFalse(out["is_holdout_protocol"])
+            self.assertTrue(out["model_accessible"])
+            self.assertTrue(out["model_digest_matches"])
+
+            # 2. Preflight on holdout evaluation succeeds and flags is_holdout_protocol=True
+            buf_h = io.StringIO()
+            with redirect_stdout(buf_h):
+                main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference", "--preflight-only"])
+            out_h = json.loads(buf_h.getvalue())
+            self.assertEqual(out_h["status"], "PREFLIGHT_PASSED")
+            self.assertTrue(out_h["is_holdout_protocol"])
+            self.assertTrue(out_h["require_clean_tree"])
 
         # 3. Running holdout without --authorize-holdout-evaluation raises PermissionError or RuntimeError (if dirty)
         with self.assertRaises((PermissionError, RuntimeError)):
