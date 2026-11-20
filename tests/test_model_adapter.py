@@ -21,6 +21,7 @@ import httpx2
 from tokenpilot.benchmark.protocol import (
     create_stage9a1_stronger_model_baseline_protocol,
     create_stage9a_stronger_model_baseline_protocol,
+    create_stage9b_navigation_cost_pilot_protocol,
 )
 from tokenpilot.ollama_agent import (
     KNOWN_MODEL_SPECS,
@@ -600,8 +601,35 @@ class TestStage9AProtocolAdherence(unittest.TestCase):
         violations = proto.validate_prompt_integrity()
         self.assertEqual(violations, [])
 
-    def test_unadorned_json_tool_call_extraction_native_origin(self) -> None:
-        """Verify unadorned JSON tool call from qwen2.5-coder:7b extracts with native_ollama origin."""
+    def test_stage9b_navigation_cost_pilot_protocol_integrity(self) -> None:
+        proto = create_stage9b_navigation_cost_pilot_protocol()
+        self.assertEqual(proto.runtime_config["model"], "qwen2.5-coder:7b")
+        self.assertEqual(proto.runtime_config["max_turns"], 8)
+        self.assertEqual(proto.runtime_config["timeout_seconds"], 180.0)
+        self.assertEqual(
+            proto.model_digest,
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
+        self.assertEqual(
+            proto.conditions,
+            ("baseline", "passive_static", "active_static", "prompt_control", "search_first_control"),
+        )
+        self.assertEqual(len(proto.tasks), 2)
+        self.assertEqual(proto.budgets["total_attempts"], 10)
+        self.assertEqual(proto.budgets["max_total_turns"], 80)
+        self.assertEqual(proto.budgets["max_total_tokens"], 250_000)
+        self.assertEqual(proto.budgets["max_total_wall_clock_seconds"], 2700.0)
+        self.assertEqual(proto.budgets["max_estimated_compute_usd"], "1.000000")
+        arm_prompts = proto.canonical_prompts.get("arm_prompts", {})
+        self.assertEqual(len(arm_prompts), 5)
+        self.assertIn("search_first_control", arm_prompts)
+        violations = proto.validate_prompt_integrity()
+        self.assertEqual(violations, [])
+        test_violations = proto.validate_test_integrity()
+        self.assertEqual(test_violations, [])
+
+    def test_unadorned_json_tool_call_extraction_content_json_origin(self) -> None:
+        """Verify unadorned JSON tool call from qwen2.5-coder:7b extracts with content_json origin."""
         msg = {
             "role": "assistant",
             "content": '{"name": "read_file", "arguments": {"path": "rsa/transform.py"}}',
@@ -610,7 +638,50 @@ class TestStage9AProtocolAdherence(unittest.TestCase):
         self.assertEqual(len(extracted), 1)
         self.assertEqual(extracted[0]["function"]["name"], "read_file")
         self.assertEqual(extracted[0]["function"]["arguments"]["path"], "rsa/transform.py")
-        self.assertEqual(extracted[0]["origin"], "native_ollama")
+        self.assertEqual(extracted[0]["origin"], "content_json")
+
+    def test_tool_call_three_tier_origins_distinguished(self) -> None:
+        """Verify native_ollama, content_json, and text_envelope origins are strictly distinguished."""
+        # 1. Native Ollama (from message.tool_calls)
+        native_msg = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "tc-native-1",
+                    "function": {"name": "read_file", "arguments": {"path": "rsa/core.py"}},
+                }
+            ],
+        }
+        res_native = _extract_tool_calls(native_msg, include_origin=True)
+        self.assertEqual(len(res_native), 1)
+        self.assertEqual(res_native[0]["origin"], "native_ollama")
+
+        # 2. Content JSON (unadorned JSON in message.content)
+        content_json_msg = {
+            "role": "assistant",
+            "content": '{"name": "read_file", "arguments": {"path": "rsa/core.py"}}',
+        }
+        res_content_json = _extract_tool_calls(content_json_msg, include_origin=True)
+        self.assertEqual(len(res_content_json), 1)
+        self.assertEqual(res_content_json[0]["origin"], "content_json")
+
+        # 3. Text Envelope (XML tags or markdown fence in message.content)
+        tag_msg = {
+            "role": "assistant",
+            "content": '<tool_call>\n{"name": "read_file", "arguments": {"path": "rsa/core.py"}}\n</tool_call>',
+        }
+        res_tag = _extract_tool_calls(tag_msg, include_origin=True)
+        self.assertEqual(len(res_tag), 1)
+        self.assertEqual(res_tag[0]["origin"], "text_envelope")
+
+        fence_msg = {
+            "role": "assistant",
+            "content": '```tool_call\n{"name": "read_file", "arguments": {"path": "rsa/core.py"}}\n```',
+        }
+        res_fence = _extract_tool_calls(fence_msg, include_origin=True)
+        self.assertEqual(len(res_fence), 1)
+        self.assertEqual(res_fence[0]["origin"], "text_envelope")
 
     def test_qwen25_coder_digest_pinned_in_known_specs(self) -> None:
         spec = KNOWN_MODEL_SPECS["qwen2.5-coder:7b"]
