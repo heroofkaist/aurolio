@@ -187,9 +187,10 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
             "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
         ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot)",
     )
     benchmark_parser.add_argument(
         "--allow-legacy-replay",
@@ -235,6 +236,7 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
             "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
         ],
         default="stage7-pilot",
     )
@@ -285,11 +287,22 @@ def main(argv: list[str] | None = None) -> None:
                 create_stage8b_repair_reliability_protocol,
                 create_stage9a1_stronger_model_baseline_protocol,
                 create_stage9a_stronger_model_baseline_protocol,
+                create_stage9b_navigation_cost_pilot_protocol,
             )
             from .benchmark.tasks import get_task_by_id
 
             target_task = get_task_by_id(args.task, prospective=True)
-            if args.preset == "stage9a1-stronger-model-baseline":
+            if args.preset == "stage9b-navigation-cost-pilot":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9b_navigation_cost_pilot_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage9a1-stronger-model-baseline":
                 chosen_model = getattr(args, "model", None)
                 if not chosen_model or chosen_model == "qwen3:4b":
                     chosen_model = "qwen2.5-coder:7b"
@@ -443,8 +456,16 @@ def main(argv: list[str] | None = None) -> None:
             "stage8b2-small-model-reliability",
             "stage9a-stronger-model-baseline",
             "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
         ):
-            if preset_name == "stage9a1-stronger-model-baseline":
+            if preset_name == "stage9b-navigation-cost-pilot":
+                preset_filename = "stage9b_navigation_cost_pilot.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control', 'search_first_control')"
+            elif preset_name == "stage9a1-stronger-model-baseline":
                 preset_filename = "stage9a1_stronger_model_baseline.json"
                 pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
                 allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")

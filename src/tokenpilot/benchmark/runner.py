@@ -98,7 +98,7 @@ def prepare_benchmark_workspace(
     shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
     snapshot = WorkspaceSnapshot.capture(target_workspace)
 
-    if condition in ("baseline", "no_change", "prompt_control", "legacy_editing", "structured_editing", "structured_v2_editing"):
+    if condition in ("baseline", "no_change", "prompt_control", "search_first_control", "legacy_editing", "structured_editing", "structured_v2_editing"):
         # Pure repo environment; no navigation index files added
         return None
 
@@ -1407,6 +1407,7 @@ class BenchmarkRunner:
                 "model_duration_ms": r.model_duration_ms,
                 "modified_files": list(r.modified_files),
                 "native_tool_calls": getattr(r, "native_tool_calls", 0),
+                "content_json_tool_calls": getattr(r, "content_json_tool_calls", 0),
                 "envelope_tool_calls": getattr(r, "envelope_tool_calls", 0),
                 "navigation_artifact_access_count": r.navigation_artifact_access_count,
                 "navigation_artifact_paths": list(r.navigation_artifact_paths),

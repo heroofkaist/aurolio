@@ -126,3 +126,34 @@
      - `single_task_run`: Exactly one task was evaluated across all splits (`len(protocol.tasks) <= 1`).
      - `incomplete_holdout_split`: Holdout split contains fewer than 2 tasks (`len(protocol_holdout_ids) == 1`).
 
+---
+
+## Erratum E-20261120-08: Stage 9A.1 False Model Comparison & Cross-Model Optimization Misattribution
+
+- **Affected Documents**:
+  - `docs/research/stage9a1_stronger_model_baseline.md` (Sections 1, 5, and Executive Summary)
+  - `docs/research/stage9a_stronger_coding_model.md`
+- **Reported Anomalies**:
+  1. **False Historical Baseline Success Claim**: The Stage 9A.1 research report asserted that `qwen3:4b` achieved 0/2 repairs in Stage 8B.2 and claimed that `qwen2.5-coder:7b` delivered a +50.0 percentage point repair success rate improvement. However, in Stage 8B.2, `qwen3:4b` under the `legacy_editing` control arm achieved **1/2 repairs (50.0%)**:
+     - `rsa-assert-int-bool`: Passed (turns: 3, tokens: 4,460, wall-clock: 21.05s, compute: $0.011696)
+     - `rsa-int2bytes-fill-size`: Failed (turns: 6, tokens: 21,763, wall-clock: 107.47s, compute: $0.059705)
+     - Total `legacy_editing` compute: 26,223 tokens, 128.52s, $0.071401 ($0.071401 per successful repair).
+     In Stage 9A.1, `qwen2.5-coder:7b` under `baseline` also achieved **1/2 repairs (50.0%)**:
+     - `rsa-assert-int-bool`: Passed (turns: 3, tokens: 2,872, wall-clock: 2.15s, compute: $0.001192)
+     - `rsa-int2bytes-fill-size`: Failed (turns: 3, tokens: 3,733, wall-clock: 2.31s, compute: $0.001284)
+     - Total `baseline` compute: 6,605 tokens, 4.46s, $0.002476 ($0.002476 per successful repair).
+     The true baseline repair success rate between the two models on the training benchmark tasks is **identical (50.0%)**.
+  2. **Cross-Model Optimization Misattribution**: The report juxtaposed the token reduction (-82.7%) and wall-clock reduction (-98.5%) as potential efficiency gains. These differences stem entirely from model weights, architectural tool-calling behavior, and hardware acceleration on Apple Silicon Metal GPU, not TokenPilot optimization.
+  3. **Tool-Call Provenance Attribution Conflation**: Unadorned JSON objects emitted inside `message.content` were classified as `"native_ollama"`. Ollama's native tool-calling protocol delivers structured calls in `message.tool_calls`. Classifying raw JSON in `content` as native tool calls masked whether the local engine invoked the OpenAI-compatible function-calling protocol or parsed raw JSON text from the model's textual output stream.
+- **Formal Scientific Disclaimers**:
+  - TokenPilot explicitly disclaims any claim of a 50-percentage-point repair success improvement between Stage 8B.2 and Stage 9A.1.
+  - TokenPilot explicitly disclaims attribution of cross-model token, latency, or compute-cost differences to TokenPilot harness optimizations. Causal claims require controlled ablation across experimental arms on the same model and hardware.
+- **Remediation in Stage 9B**:
+  1. Ledger erratum recorded in `errata_historical_evidence.md`.
+  2. Implementation of a strict three-tier tool-call provenance tracking schema across `ollama_agent.py`, `evidence.py`, and `runner.py`:
+     - `native_ollama`: Parsed strictly from `message.tool_calls`.
+     - `content_json`: Valid unadorned JSON dictionary in `message.content`.
+     - `text_envelope`: Delimited `<tool_call>` tags or ```tool_call code blocks.
+  3. Execution of a controlled 5-arm within-model navigation pilot (`baseline`, `passive_static`, `active_static`, `prompt_control`, `search_first_control`) on `qwen2.5-coder:7b` to establish valid causal attribution.
+
+

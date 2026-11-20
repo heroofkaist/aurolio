@@ -517,6 +517,35 @@ STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE = (
     "Please inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests."
 )
 
+STAGE9B_SYSTEM_PROMPT = STAGE9A_LEGACY_SYSTEM_PROMPT
+
+STAGE9B_BASELINE_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "A repository navigation catalog is available at CATALOG.md. "
+    "Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Careful repository navigation and structural inspection are recommended. "
+    "Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+)
+
+STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE = (
+    "Bug Report for Task {task_id}:\n"
+    "{issue_description}\n\n"
+    "Please locate the relevant source files using search_code or list_files before reading or patching, "
+    "fix the bug with apply_patch, and verify by calling run_tests."
+)
+
 
 def validate_arm_prompt_consistency(
     condition: str,
@@ -1650,6 +1679,7 @@ class CodingAgentRun:
     effective_treatment: str | None = None
     recovery_attempts: int = 0
     native_tool_calls: int = 0
+    content_json_tool_calls: int = 0
     envelope_tool_calls: int = 0
     first_catalog_read_turn: int | None = None
     distinct_files_read: tuple[str, ...] = ()
@@ -1921,7 +1951,7 @@ def _extract_tool_calls(
                 if validated is not None:
                     res = {"id": "call", "function": validated}
                     if include_origin:
-                        res["origin"] = "native_ollama"
+                        res["origin"] = "content_json"
                     return [res]
         return []
 
@@ -2354,6 +2384,14 @@ class OllamaTargetAgent:
                 issue_description=issue_description,
                 test_command=" ".join(test_command),
             )
+        elif condition in ("search_first_control", "search_first"):
+            active_sys_prompt = system_prompt or self.config.system_prompt or STAGE9B_SYSTEM_PROMPT
+            tmpl = user_prompt_template or STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE
+            user_prompt = tmpl.format(
+                task_id=task_id,
+                issue_description=issue_description,
+                test_command=" ".join(test_command),
+            )
         else:
             active_sys_prompt = system_prompt or self.config.system_prompt or CODING_AGENT_SYSTEM_PROMPT
             tmpl = user_prompt_template or BASELINE_USER_PROMPT_TEMPLATE
@@ -2376,6 +2414,7 @@ class OllamaTargetAgent:
         total_model_duration_ms = 0.0
         total_tool_calls = 0
         total_native_tool_calls = 0
+        total_content_json_tool_calls = 0
         total_envelope_tool_calls = 0
         failed_tool_calls = 0
         turn = 0
@@ -2805,6 +2844,8 @@ class OllamaTargetAgent:
                 tc_origin = tc.get("origin")
                 if tc_origin == "native_ollama":
                     total_native_tool_calls += 1
+                elif tc_origin == "content_json":
+                    total_content_json_tool_calls += 1
                 elif tc_origin == "text_envelope":
                     total_envelope_tool_calls += 1
 
@@ -3055,6 +3096,7 @@ class OllamaTargetAgent:
             effective_treatment=effective_treatment or condition,
             recovery_attempts=total_recovery_attempts,
             native_tool_calls=total_native_tool_calls,
+            content_json_tool_calls=total_content_json_tool_calls,
             envelope_tool_calls=total_envelope_tool_calls,
             first_catalog_read_turn=first_catalog_read_turn,
             distinct_files_read=tuple(sorted(distinct_files_read)),

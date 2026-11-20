@@ -46,6 +46,11 @@ from ..ollama_agent import (
     STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
     STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT,
     STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+    STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+    STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+    STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+    STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+    STAGE9B_SYSTEM_PROMPT,
     OllamaAgentConfig,
     ProtocolToolPromptMismatchError,
     validate_arm_prompt_consistency,
@@ -378,6 +383,7 @@ class ExperimentProtocol:
             STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
             STAGE9A_LEGACY_SYSTEM_PROMPT,
             STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT,
+            STAGE9B_SYSTEM_PROMPT,
         )
         if sys_prompt not in allowed_sys_prompts:
             violations.append(
@@ -402,6 +408,7 @@ class ExperimentProtocol:
             STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
             STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
             STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         )
         if user_template not in allowed_user_templates:
             violations.append(
@@ -417,6 +424,7 @@ class ExperimentProtocol:
             allowed_active_templates = (
                 ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
                 STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+                STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
             )
             if act_template not in allowed_active_templates:
                 violations.append(
@@ -432,10 +440,25 @@ class ExperimentProtocol:
             allowed_pc_templates = (
                 PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
                 STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+                STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
             )
             if pc_template not in allowed_pc_templates:
                 violations.append(
                     "canonical_prompts.prompt_control_user_prompt_template mismatch: protocol template does not match active agent execution template"
+                )
+
+        # 5. Search first control user prompt template check
+        if (
+            any(c in ("search_first_control", "search_first") for c in self.conditions)
+            or "search_first_user_prompt_template" in c_prompts
+        ):
+            sf_template = c_prompts.get("search_first_user_prompt_template", "")
+            allowed_sf_templates = (
+                STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+            )
+            if sf_template and sf_template not in allowed_sf_templates:
+                violations.append(
+                    "canonical_prompts.search_first_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
 
         # 5. Per-arm prompt and tool schema consistency check
@@ -664,8 +687,10 @@ def build_experiment_protocol(
     user_prompt_template: str | None = None,
     active_static_user_prompt_template: str | None = None,
     prompt_control_user_prompt_template: str | None = None,
+    search_first_user_prompt_template: str | None = None,
     arm_prompts: Mapping[str, Mapping[str, Any]] | None = None,
     execution_order_override: Sequence[tuple[str, str, int]] | None = None,
+    max_compute_cost_usd: Decimal | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
@@ -735,7 +760,10 @@ def build_experiment_protocol(
     )
     # Generous token safety bound: default ~25k tokens per attempt
     actual_max_total_tokens = max_total_tokens if max_total_tokens is not None else total_attempts * 25_000
-    max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
+    if max_compute_cost_usd is not None:
+        max_compute_usd = max_compute_cost_usd.quantize(Decimal("0.000001"))
+    else:
+        max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
 
     budgets = {
         "compute_rate_usd_per_hour": f"{compute_rate:.2f}",
@@ -791,6 +819,10 @@ def build_experiment_protocol(
     if any(c in ("prompt_control", "prompt_control_catalog") for c in cond_list):
         canonical_prompts["prompt_control_user_prompt_template"] = (
             prompt_control_user_prompt_template or PROMPT_CONTROL_USER_PROMPT_TEMPLATE
+        )
+    if any(c in ("search_first_control", "search_first") for c in cond_list):
+        canonical_prompts["search_first_user_prompt_template"] = (
+            search_first_user_prompt_template or STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE
         )
     if arm_prompts is not None:
         canonical_prompts["arm_prompts"] = dict(arm_prompts)
@@ -1460,4 +1492,127 @@ def create_stage9a1_stronger_model_baseline_protocol(
         model_digest=model_digest,
         max_total_wall_clock_seconds=float(total_attempts * timeout_seconds * 1.5),
         max_total_tokens=100_000,
+    )
+
+
+def create_stage9b_navigation_cost_pilot_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T02:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 9B 5-arm causal navigation optimization & cost-per-success protocol.
+
+    Arms:
+      - Arm A (baseline): Pure repository, standard prompt.
+      - Arm B (passive_static): CATALOG.md in root, standard prompt (unprompted).
+      - Arm C (active_static): CATALOG.md in root, prompt directs agent to inspect CATALOG.md.
+      - Arm D (prompt_control): Pure repository, length-matched neutral navigation instruction.
+      - Arm E (search_first_control): Pure repository, minimal generic instruction to use search_code / list_files.
+
+    Tasks: rsa-assert-int-bool and rsa-int2bytes-fill-size (training split).
+    Model: qwen2.5-coder:7b with verified local digest.
+    Budgets: 8 turns/attempt, 180s timeout/turn, 2,700s wall clock, 250,000 tokens, $1.00 max compute.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "passive_static",
+        "active_static",
+        "prompt_control",
+        "search_first_control",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        "baseline": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "passive_static": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "active_static": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "prompt_control": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "search_first_control": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+    }
+
+    # Interleaved execution order across tasks and conditions (10 attempts total)
+    exec_order: list[tuple[str, str, int]] = []
+    for cond in conditions:
+        for t in target_tasks:
+            exec_order.append((t.task_id, cond, 1))
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage9b-navigation-cost-pilot-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        active_static_user_prompt_template=STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+        prompt_control_user_prompt_template=STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        search_first_user_prompt_template=STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=2700.0,
+        max_total_tokens=250_000,
+        max_compute_cost_usd=Decimal("1.00"),
     )
