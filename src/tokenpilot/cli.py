@@ -13,6 +13,7 @@ from .anthropic_agent import (
     AnthropicMessagesAgent,
     create_live_client,
 )
+from .benchmark.tasks import validate_split_isolation
 from .budget import ExperimentBudgetGuard
 from .core import demo
 from .experiment import (
@@ -822,8 +823,13 @@ def main(argv: list[str] | None = None) -> None:
             operator_authorized = bool(getattr(args, "authorize_holdout_evaluation", False))
             auth_valid = operator_authorized if is_holdout else True
 
+            allow_legacy_replay = bool(getattr(args, "allow_legacy_replay", False))
             valid_splits = {"training", "development", "validation", "holdout"}
-            splits_valid = all(getattr(t, "split", "") in valid_splits for t in protocol.tasks)
+            split_violations = validate_split_isolation(protocol.tasks, allow_legacy=allow_legacy_replay)
+            splits_valid = (
+                all(getattr(t, "split", "") in valid_splits for t in protocol.tasks)
+                and len(split_violations) == 0
+            )
 
             budgets = protocol.budgets or {}
             budgets_valid = (
@@ -882,6 +888,7 @@ def main(argv: list[str] | None = None) -> None:
                         "cfg_mismatches": cfg_mismatches,
                         "test_violations": test_violations,
                         "prompt_violations": prompt_violations,
+                        "split_violations": split_violations,
                     },
                     "budgets": protocol.budgets,
                 }
@@ -931,6 +938,7 @@ def main(argv: list[str] | None = None) -> None:
                                 "model_valid": model_valid,
                                 "auth_valid": auth_valid,
                                 "splits_valid": splits_valid,
+                                "split_violations": split_violations,
                                 "budgets_valid": budgets_valid,
                             },
                             "protocol_hash": protocol.protocol_hash,
@@ -954,6 +962,10 @@ def main(argv: list[str] | None = None) -> None:
             if prompt_violations:
                 raise ValueError(
                     f"Prompt template integrity mismatch with frozen protocol: {'; '.join(prompt_violations)}"
+                )
+            if split_violations:
+                raise ValueError(
+                    f"Benchmark split isolation violation: {'; '.join(split_violations)}"
                 )
             if not hash_valid:
                 raise ValueError(
@@ -1024,6 +1036,25 @@ def main(argv: list[str] | None = None) -> None:
         train_tasks = (get_task_by_id(args.train_task),) if args.train_task else None
         validation_tasks = (get_task_by_id(args.validation_task),) if args.validation_task else None
         holdout_tasks = (get_task_by_id(args.holdout_task),) if args.holdout_task else None
+
+        all_selected_tasks = []
+        if train_tasks:
+            all_selected_tasks.extend(train_tasks)
+        if validation_tasks:
+            all_selected_tasks.extend(validation_tasks)
+        if holdout_tasks:
+            all_selected_tasks.extend(holdout_tasks)
+        if not all_selected_tasks:
+            all_selected_tasks = list(tasks_to_run)
+
+        split_violations = validate_split_isolation(all_selected_tasks)
+        if split_violations and (
+            args.require_sealed_holdout
+            or any(getattr(t, "split", "") == "holdout" for t in all_selected_tasks)
+        ):
+            raise ValueError(
+                f"Benchmark split isolation violation: {'; '.join(split_violations)}"
+            )
 
         runner = BenchmarkRunner(
             agent_config,
