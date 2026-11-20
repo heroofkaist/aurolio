@@ -1217,15 +1217,23 @@ class BenchmarkRunner:
             "active_static"
             if "active_static" in summaries
             else (
-                "static"
-                if "static" in summaries
+                "adaptive_contextual_retrieval"
+                if "adaptive_contextual_retrieval" in summaries
                 else (
-                    "structured_v2_editing"
-                    if "structured_v2_editing" in summaries
+                    "minimal_error_hint"
+                    if "minimal_error_hint" in summaries
                     else (
-                        "structured_editing"
-                        if "structured_editing" in summaries
-                        else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                        "static"
+                        if "static" in summaries
+                        else (
+                            "structured_v2_editing"
+                            if "structured_v2_editing" in summaries
+                            else (
+                                "structured_editing"
+                                if "structured_editing" in summaries
+                                else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                            )
+                        )
                     )
                 )
             )
@@ -1261,15 +1269,23 @@ class BenchmarkRunner:
                 "tokens": 0,
             },
             "strategy": (
-                "deterministic_active_static_catalog"
-                if "active_static" in treatment_cond
+                "adaptive_contextual_retrieval"
+                if "adaptive_contextual_retrieval" in treatment_cond
                 else (
-                    "session_scoped_structured_editing"
-                    if "structured_v2" in treatment_cond
+                    "minimal_error_hint"
+                    if "minimal_error_hint" in treatment_cond
                     else (
-                        "structured_line_editing"
-                        if "structured_editing" in treatment_cond
-                        else "deterministic_static_catalog"
+                        "deterministic_active_static_catalog"
+                        if "active_static" in treatment_cond
+                        else (
+                            "session_scoped_structured_editing"
+                            if "structured_v2" in treatment_cond
+                            else (
+                                "structured_line_editing"
+                                if "structured_editing" in treatment_cond
+                                else "deterministic_static_catalog"
+                            )
+                        )
                     )
                 )
             ),
@@ -1481,15 +1497,23 @@ class BenchmarkRunner:
                 "active_static"
                 if "active_static" in protocol.conditions
                 else (
-                    "static"
-                    if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                    "adaptive_contextual_retrieval"
+                    if "adaptive_contextual_retrieval" in protocol.conditions
                     else (
-                        "structured_v2_editing"
-                        if "structured_v2_editing" in protocol.conditions
+                        "minimal_error_hint"
+                        if "minimal_error_hint" in protocol.conditions
                         else (
-                            "structured_editing"
-                            if "structured_editing" in protocol.conditions
-                            else "no_change"
+                            "static"
+                            if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                            else (
+                                "structured_v2_editing"
+                                if "structured_v2_editing" in protocol.conditions
+                                else (
+                                    "structured_editing"
+                                    if "structured_editing" in protocol.conditions
+                                    else "no_change"
+                                )
+                            )
                         )
                     )
                 )
@@ -1498,15 +1522,23 @@ class BenchmarkRunner:
                 "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy"
                 if "active_static" in protocol.conditions
                 else (
-                    "Frozen experiment protocol deterministic STATIC navigation strategy"
-                    if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                    "Frozen experiment protocol adaptive contextual retrieval evaluation"
+                    if "adaptive_contextual_retrieval" in protocol.conditions
                     else (
-                        "Frozen experiment protocol session-scoped structured editing evaluation"
-                        if "structured_v2_editing" in protocol.conditions
+                        "Frozen experiment protocol minimal error hint evaluation"
+                        if "minimal_error_hint" in protocol.conditions
                         else (
-                            "Frozen experiment protocol structured line editing evaluation"
-                            if "structured_editing" in protocol.conditions
-                            else "Frozen experiment protocol baseline comparison"
+                            "Frozen experiment protocol deterministic STATIC navigation strategy"
+                            if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                            else (
+                                "Frozen experiment protocol session-scoped structured editing evaluation"
+                                if "structured_v2_editing" in protocol.conditions
+                                else (
+                                    "Frozen experiment protocol structured line editing evaluation"
+                                    if "structured_editing" in protocol.conditions
+                                    else "Frozen experiment protocol baseline comparison"
+                                )
+                            )
                         )
                     )
                 )
