@@ -734,6 +734,7 @@ class ModelResponse:
     done_reason: str | None
     has_thinking: bool
     status_code: int = 200
+    done: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -2156,6 +2157,9 @@ class CodingAgentModelAdapter:
         timeout_seconds: float,
         *,
         default_path: str = "",
+        response_format: dict[str, Any] | None = None,
+        context_tokens: int | None = None,
+        require_full_context: bool = False,
     ) -> ModelResponse:
         """Execute a single-turn chat completion with tool-calling support."""
         payload: dict[str, Any] = {
@@ -2170,6 +2174,13 @@ class CodingAgentModelAdapter:
         }
         if self.config.think is not None:
             payload["think"] = self.config.think
+        if response_format is not None:
+            payload["format"] = response_format
+        if context_tokens is not None:
+            payload["options"]["num_ctx"] = context_tokens
+        if require_full_context:
+            payload["truncate"] = False
+            payload["shift"] = False
 
         call_start = time.perf_counter()
         resp = self.client.post("/api/chat", json=payload, timeout=timeout_seconds)
@@ -2214,6 +2225,7 @@ class CodingAgentModelAdapter:
             done_reason=done_reason,
             has_thinking=has_thinking,
             status_code=resp.status_code,
+            done=data.get("done"),
         )
 
 

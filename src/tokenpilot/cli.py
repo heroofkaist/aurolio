@@ -300,6 +300,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     prospective_audit.add_arguments(audit_parser)
     commands.add_parser("runtime-demo", help="Exercise the general agent SDK with offline fixtures")
+    local_eval_parser = commands.add_parser(
+        "evaluate-ollama", help="Measure context deduplication against an installed local model",
+    )
+    local_eval_parser.add_argument("cases", type=Path, help="JSON file with exact-answer cases")
+    local_eval_parser.add_argument("--model", required=True, help="Exact installed Ollama model tag")
+    local_eval_parser.add_argument("--structured", action="store_true",
+                                   help="Require a JSON answer in both comparison arms")
+    local_eval_parser.add_argument("--hourly-rate", type=float,
+                                   help="Optional local compute estimate in USD per hour")
     dashboard_parser = commands.add_parser(
         "dashboard", help="View verified benchmark evidence and local SDK activity",
     )
@@ -314,6 +323,21 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     args = parser.parse_args(argv)
+    if args.command == "evaluate-ollama":
+        import httpx2
+
+        from aurolio.local_eval import evaluate, load_cases
+
+        try:
+            result = evaluate(load_cases(args.cases), args.model, structured=args.structured,
+                              hourly_rate=args.hourly_rate)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, httpx2.HTTPError) as error:
+            local_eval_parser.error(f"Evaluation preflight failed: {error}")
+        print(json.dumps(result, indent=2, allow_nan=False))
+        if not result["complete"]:
+            raise SystemExit(1)
+        return
+
     if args.command == "runtime-demo":
         from aurolio.offline import run_demo
 
