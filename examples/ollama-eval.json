@@ -1,0 +1,41 @@
+[
+  {
+    "id": "support-return",
+    "question": "Give the number of days an unopened item can be returned.",
+    "context": [
+      "Unopened items can be returned within 30 days.",
+      "Unopened items can be returned within 30 days.",
+      "Opened items can be exchanged if defective."
+    ],
+    "expected": "30"
+  },
+  {
+    "id": "research-study",
+    "question": "What is the identifier of the accepted study?",
+    "context": [
+      "Study R17 was accepted. Study R09 was withdrawn.",
+      "Study R17 was accepted. Study R09 was withdrawn.",
+      "Study R03 remains under review."
+    ],
+    "expected": "R17"
+  },
+  {
+    "id": "build-profile",
+    "question": "What is the default build profile?",
+    "context": [
+      {"text": "Configuration applies to the build pipeline.", "pinned": true},
+      "The default build profile is release.",
+      "The default build profile is release."
+    ],
+    "expected": "release"
+  },
+  {
+    "id": "support-status",
+    "question": "What is the status code for a closed support ticket?",
+    "context": [
+      "Closed support tickets use the code CLOSED.",
+      "Escalated tickets use the code ESCALATED."
+    ],
+    "expected": "CLOSED"
+  }
+]

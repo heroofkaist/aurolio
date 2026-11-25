@@ -30,6 +30,16 @@ aurolio demo
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
+### Evaluate your own tasks with Ollama
+
+Start Ollama with a local model installed, then run:
+
+```bash
+aurolio evaluate-ollama examples/ollama-eval.json --model qwen2.5-coder:7b --structured
+```
+
+The command runs each exact-answer case with full and deduplicated context, alternating which condition runs first. Its JSON report shows grade changes, input and output tokens, elapsed time, and optional estimated cost per success. Replace the example file with your own cases to check a workload before enabling an optimization in the SDK. See the [Ollama evaluation guide](docs/local-ollama-evaluation.md).
+
 ### Agent SDK and local dashboard
 
 ```bash
