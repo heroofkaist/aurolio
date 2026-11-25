@@ -1,0 +1,313 @@
+{
+  "attempt_matrix": {
+    "conditions": [
+      "baseline",
+      "passive_static",
+      "active_static",
+      "prompt_control"
+    ],
+    "expected_attempts": [
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-passive_static-rsa-int2bytes-fill-size-1",
+        "condition": "passive_static",
+        "effective_treatment": "static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+        "condition": "active_static",
+        "effective_treatment": "active_static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-prompt_control-rsa-int2bytes-fill-size-1",
+        "condition": "prompt_control",
+        "effective_treatment": "prompt_control",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "repetitions": 1
+  },
+  "benchmark_repo": {
+    "commit": "42b0e14ffbee+429b27a513f0",
+    "license": "Apache-2.0, MIT",
+    "name": "multi-repo (python-rsa, tinydb)",
+    "repositories": [
+      {
+        "commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "license": "Apache-2.0",
+        "name": "python-rsa",
+        "test_provenance": "Benchmark tasks evaluate bugfixes and boundary conditions in python-rsa; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/sybrenstuvel/python-rsa"
+      },
+      {
+        "commit": "429b27a513f0ad301632379e55667dd99865fb16",
+        "license": "MIT",
+        "name": "tinydb",
+        "test_provenance": "Benchmark tasks evaluate query caching, operations type safety, and storage permissions in tinydb; test commands and assertions are frozen for automated evaluation.",
+        "upstream_url": "https://github.com/msiemens/tinydb"
+      }
+    ],
+    "test_provenance": "Multi-repository benchmark evaluating bug fixes and boundary conditions across python-rsa, tinydb; test commands and assertions are frozen for automated evaluation.",
+    "upstream_url": "https://github.com/sybrenstuvel/python-rsa, https://github.com/msiemens/tinydb"
+  },
+  "bundle_id": "evidence-20261119T084412Z-qwen3-4b",
+  "candidate_provenance": {
+    "decision": "active_static",
+    "gate_decision": null,
+    "materialized_artifacts": {
+      "active_static:rsa-int2bytes-fill-size:1": {
+        "artifact_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "artifact_type": "metadata_catalog",
+        "file_name": "CATALOG.md",
+        "materialization_elapsed_ms": 6.71,
+        "rendered_markdown_sha256": "f0a5f00744a7a383f6ac1ae74d9491baf38975b27611cdc1dd90891c4083c57b",
+        "source": "deterministic_active_static_baseline",
+        "target_artifact_canonical_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "target_artifact_validated": true,
+        "target_repository_snapshot_hash": "2041e0af4c97e896a073527b556edf4c1fba33650b3de7edfd135306dd72705f"
+      },
+      "passive_static:rsa-int2bytes-fill-size:1": {
+        "artifact_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "artifact_type": "metadata_catalog",
+        "file_name": "CATALOG.md",
+        "materialization_elapsed_ms": 53.266,
+        "rendered_markdown_sha256": "f0a5f00744a7a383f6ac1ae74d9491baf38975b27611cdc1dd90891c4083c57b",
+        "source": "deterministic_static_baseline",
+        "target_artifact_canonical_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+        "target_artifact_validated": true,
+        "target_repository_snapshot_hash": "2041e0af4c97e896a073527b556edf4c1fba33650b3de7edfd135306dd72705f"
+      }
+    },
+    "rationale": "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy",
+    "validation_evaluations": {}
+  },
+  "configuration": {
+    "allow_local_inference": true,
+    "benchmark_config_sha256": "c001ff205814e17e9b6ab82c1e1d075e599fa42b4bed0f594483034b1cdd65b3",
+    "endpoint": "http://127.0.0.1:11434",
+    "local_compute_rate_usd_per_hour": "2.00",
+    "max_invalid_arg_recoveries": 2,
+    "max_no_tool_recoveries": 2,
+    "max_tokens": 4096,
+    "max_truncation_recoveries": 1,
+    "max_turns": 6,
+    "model": "qwen3:4b",
+    "parser_policy_version": "stage7.3-parser-v1",
+    "recovery_policy_version": "stage8b-recovery-v1",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 120.0
+  },
+  "configuration_provenance": "authenticated_runtime",
+  "created_at": "2026-11-19T08:44:12.895070+00:00",
+  "data_origin": "observed_local",
+  "environment": {
+    "architecture": "arm64",
+    "hardware_metadata": {
+      "cpu_count": 15,
+      "platform_details": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+    },
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "model_id": "qwen3:4b",
+    "ollama_version": "0.40.16",
+    "os": "Darwin",
+    "os_release": "27.2.0",
+    "processor": "arm",
+    "python_version": "3.14.7"
+  },
+  "file_manifest": {
+    "methodology.md": "73c3babade3b1ac76fc80c17882352e50d97d712a2e59207853b005abb9538f0",
+    "runs.jsonl": "1750c4b6302ab318e7fd13693510aa6df7fe554391edd8da9166a11d8dbd247c",
+    "summary.json": "4ce129241a9ac9c6f6425b1f3190e2cccde614c211e49482eace50e028506f73"
+  },
+  "preregistration_commitment_sha256": "d2feb4013262559e83f45839993936d7108357ce8cb1d8575ee044bf879e752a",
+  "protocol": {
+    "acceptance_criteria": {
+      "forbid_cloud_billing_claims": true,
+      "forbid_misleading_savings_claims": true,
+      "min_success_rate_for_savings": 1.0,
+      "require_artifact_access_for_advantage": true,
+      "require_independent_test_pass": true
+    },
+    "attempt_matrix": [
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-passive_static-rsa-int2bytes-fill-size-1",
+        "condition": "passive_static",
+        "effective_treatment": "static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+        "condition": "active_static",
+        "effective_treatment": "active_static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-prompt_control-rsa-int2bytes-fill-size-1",
+        "condition": "prompt_control",
+        "effective_treatment": "prompt_control",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "budgets": {
+      "compute_rate_usd_per_hour": "2.00",
+      "max_estimated_compute_usd": "0.800000",
+      "max_external_billing_usd": "0.00",
+      "max_timeout_per_turn_seconds": 120.0,
+      "max_total_tokens": 150000,
+      "max_total_turns": 24,
+      "max_total_wall_clock_seconds": 1440.0,
+      "max_turns_per_attempt": 6,
+      "total_attempts": 4
+    },
+    "canonical_prompts": {
+      "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+      "prompt_control_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nCareful repository navigation and structural inspection are recommended. Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+      "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file.\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim text from the file (or specify start_line and end_line).\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+      "system_prompt_sha256": "2c1cd1f370c7e744c1a053ee76311d9d6764ac45e953c26e32c94823acb0a817",
+      "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+    },
+    "conditions": [
+      "baseline",
+      "passive_static",
+      "active_static",
+      "prompt_control"
+    ],
+    "created_at": "2026-11-19T03:30:00Z",
+    "execution_order": [
+      [
+        "rsa-int2bytes-fill-size",
+        "baseline",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "passive_static",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "active_static",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "prompt_control",
+        1
+      ]
+    ],
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "ollama_endpoint": "http://127.0.0.1:11434",
+    "protocol_hash": "d2feb4013262559e83f45839993936d7108357ce8cb1d8575ee044bf879e752a",
+    "protocol_id": "protocol-stage8b-repair-reliability-rsa-int2bytes-fill-size-rep1",
+    "protocol_version": "tokenpilot-protocol-v1",
+    "repetitions": 1,
+    "runtime_config": {
+      "allow_local_inference": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "max_invalid_arg_recoveries": 2,
+      "max_no_tool_recoveries": 2,
+      "max_tokens": 4096,
+      "max_truncation_recoveries": 1,
+      "max_turns": 6,
+      "model": "qwen3:4b",
+      "parser_policy_version": "stage7.3-parser-v1",
+      "recovery_policy_version": "stage8b-recovery-v1",
+      "temperature": 0.0,
+      "think": false,
+      "timeout_seconds": 120.0
+    },
+    "target_model": "qwen3:4b",
+    "tasks": [
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+        "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75",
+        "split": "training",
+        "target_file": "rsa/transform.py",
+        "task_id": "rsa-int2bytes-fill-size",
+        "task_type": "navigation_sensitive",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_transform",
+          "-k",
+          "test_raises_ValueError_when_negative_fill_size"
+        ],
+        "trusted_test_relpath": "tests/test_transform.py",
+        "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd"
+      }
+    ]
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "active_static",
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "exploratory_task_adaptation: ACTIVE_STATIC was motivated by prior inspection of this task; classified as exploratory smoke_only, not an independent generalization holdout",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "model_digest_status": "pinned",
+    "preregistration_commitment_sha256": "d2feb4013262559e83f45839993936d7108357ce8cb1d8575ee044bf879e752a",
+    "preregistration_type": "internal_canonical_protocol_hash",
+    "protocol_id": "protocol-stage8b-repair-reliability-rsa-int2bytes-fill-size-rep1",
+    "train": [
+      "rsa-assert-int-bool",
+      "tinydb-operations-increment-type"
+    ],
+    "validation": [
+      "rsa-byte-size-negative",
+      "tinydb-queries-matches-flags"
+    ]
+  },
+  "tokenpilot_dirty_working_tree": false,
+  "tokenpilot_git_commit": "8afa6b0d448119a960d3baf71fd2926b39f92464",
+  "uncertainty_and_limitations": [
+    "Checksum verification establishes cryptographic internal file consistency and aggregation integrity post-export. It does NOT establish physical model execution authenticity or authorship on local GPU/hardware.",
+    "Completeness relative to a declared attempt matrix confirms all scheduled runs within this benchmark were recorded without discarding failed attempts. It does NOT prove that the author disclosed every separate experiment, preliminary prompt probe, or untracked run performed prior to freezing the benchmark plan (publication / survivorship bias).",
+    "Token and estimated compute limits are evaluated at request and turn boundaries; because inference is non-streaming, a single oversized response can exceed the declared token budget before execution halts. Any threshold breach marks the attempt failed and prohibits savings claims.",
+    "Final independent test suite grading occurs after turn loop conclusion and may extend beyond the inference wall-clock deadline.",
+    "When model_digest is null, model build identity is unpinned and local model execution authenticity cannot be cryptographically verified.",
+    "Privacy scanning performs automated best-effort heuristic pattern matching for known token/key formats and thinking tags; it does not constitute a formal guarantee that no confidential or proprietary information exists in natural language fields.",
+    "Token counts are physical model metrics and local compute costs are duration-based estimates at standard rates, not paid provider API charges.",
+    "Sample sizes in pilot benchmarks are insufficient for formal statistical hypothesis testing; results indicate observable direction without formal p-value guarantees.",
+    "Single-task or contaminated splits are designated smoke-only and cannot establish independent generalization.",
+    "Protocol pre-registration hash represents an internal canonical SHA-256 integrity hash of protocol commitments, not external registration on an independent registry."
+  ]
+}

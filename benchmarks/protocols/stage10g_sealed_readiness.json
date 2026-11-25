@@ -1,0 +1,1206 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true,
+    "readiness_only": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-marshmallow-email-idn-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-marshmallow-email-idn-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-marshmallow-email-idn-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-click-short-help-abbreviation-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-click-short-help-abbreviation-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-baseline-click-short-help-abbreviation-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-marshmallow-schema-nested-many-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-baseline-marshmallow-schema-nested-many-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-marshmallow-schema-nested-many-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-baseline-click-command-interrupt-race-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-click-command-interrupt-race-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-click-command-interrupt-race-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-requests-status-code-too-early-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-requests-status-code-too-early-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-baseline-requests-status-code-too-early-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-urllib3-response-negative-read-size-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-baseline-urllib3-response-negative-read-size-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-urllib3-response-negative-read-size-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-baseline-urllib3-rewind-cursor-without-seek-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-urllib3-rewind-cursor-without-seek-1",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-urllib3-rewind-cursor-without-seek-1",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-urllib3-rewind-cursor-without-seek-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-urllib3-rewind-cursor-without-seek-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-baseline-urllib3-rewind-cursor-without-seek-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-rewind-cursor-without-seek"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-urllib3-response-negative-read-size-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-baseline-urllib3-response-negative-read-size-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-urllib3-response-negative-read-size-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "urllib3-response-negative-read-size"
+    },
+    {
+      "attempt_id": "run-baseline-requests-status-code-too-early-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-requests-status-code-too-early-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-requests-status-code-too-early-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "requests-status-code-too-early"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-click-command-interrupt-race-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-click-command-interrupt-race-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-baseline-click-command-interrupt-race-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-command-interrupt-race"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-marshmallow-schema-nested-many-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-baseline-marshmallow-schema-nested-many-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-marshmallow-schema-nested-many-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-schema-nested-many"
+    },
+    {
+      "attempt_id": "run-baseline-click-short-help-abbreviation-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-click-short-help-abbreviation-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-click-short-help-abbreviation-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "click-short-help-abbreviation"
+    },
+    {
+      "attempt_id": "run-adaptive_contextual_retrieval-marshmallow-email-idn-2",
+      "condition": "adaptive_contextual_retrieval",
+      "effective_treatment": "adaptive_contextual_retrieval",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    },
+    {
+      "attempt_id": "run-cheap_symbol_lookup-marshmallow-email-idn-2",
+      "condition": "cheap_symbol_lookup",
+      "effective_treatment": "cheap_symbol_lookup",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    },
+    {
+      "attempt_id": "run-baseline-marshmallow-email-idn-2",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 2,
+      "split": "holdout",
+      "task_id": "marshmallow-email-idn"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_estimated_compute_usd": "0.233334",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 35.0,
+    "max_total_tokens": 450000,
+    "max_total_turns": 336,
+    "max_total_wall_clock_seconds": 420,
+    "max_turns_per_attempt": 8,
+    "total_attempts": 42,
+    "max_context_tokens_per_turn": 4096
+  },
+  "canonical_prompts": {
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+    "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+    "arm_prompts": {
+      "baseline": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.\nThe run_tests tool runs public syntax checks only. Implement the reported behavior and use run_tests before finishing. A separate grader runs after you finish.",
+        "system_prompt_sha256": "5028a3f4c99445b38bb16c7a6111e7e898bcef9740e8a8a34c4283fd626bb9fe",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "cheap_symbol_lookup": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.\nThe run_tests tool runs public syntax checks only. Implement the reported behavior and use run_tests before finishing. A separate grader runs after you finish.",
+        "system_prompt_sha256": "5028a3f4c99445b38bb16c7a6111e7e898bcef9740e8a8a34c4283fd626bb9fe",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "adaptive_contextual_retrieval": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.\nThe run_tests tool runs public syntax checks only. Implement the reported behavior and use run_tests before finishing. A separate grader runs after you finish.",
+        "system_prompt_sha256": "5028a3f4c99445b38bb16c7a6111e7e898bcef9740e8a8a34c4283fd626bb9fe",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      }
+    }
+  },
+  "conditions": [
+    "baseline",
+    "cheap_symbol_lookup",
+    "adaptive_contextual_retrieval"
+  ],
+  "created_at": "2026-11-25T08:18:27Z",
+  "execution_order": [
+    [
+      "marshmallow-email-idn",
+      "baseline",
+      1
+    ],
+    [
+      "marshmallow-email-idn",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "marshmallow-email-idn",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "click-short-help-abbreviation",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "click-short-help-abbreviation",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "click-short-help-abbreviation",
+      "baseline",
+      1
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "baseline",
+      1
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "click-command-interrupt-race",
+      "baseline",
+      1
+    ],
+    [
+      "click-command-interrupt-race",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "click-command-interrupt-race",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "requests-status-code-too-early",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "requests-status-code-too-early",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "requests-status-code-too-early",
+      "baseline",
+      1
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "baseline",
+      1
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "baseline",
+      1
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "cheap_symbol_lookup",
+      1
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "adaptive_contextual_retrieval",
+      1
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "urllib3-rewind-cursor-without-seek",
+      "baseline",
+      2
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "baseline",
+      2
+    ],
+    [
+      "urllib3-response-negative-read-size",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "requests-status-code-too-early",
+      "baseline",
+      2
+    ],
+    [
+      "requests-status-code-too-early",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "requests-status-code-too-early",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "click-command-interrupt-race",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "click-command-interrupt-race",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "click-command-interrupt-race",
+      "baseline",
+      2
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "baseline",
+      2
+    ],
+    [
+      "marshmallow-schema-nested-many",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "click-short-help-abbreviation",
+      "baseline",
+      2
+    ],
+    [
+      "click-short-help-abbreviation",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "click-short-help-abbreviation",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "marshmallow-email-idn",
+      "adaptive_contextual_retrieval",
+      2
+    ],
+    [
+      "marshmallow-email-idn",
+      "cheap_symbol_lookup",
+      2
+    ],
+    [
+      "marshmallow-email-idn",
+      "baseline",
+      2
+    ]
+  ],
+  "model_digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "6fe063522eb4d065934a9c0a09763bf3d3bed0dbbf91c51f5a5641bd46a924d2",
+  "protocol_id": "protocol-stage10g-sealed-readiness-7-tasks-rep2",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 2,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "model": "qwen2.5-coder:7b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 35.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage9-model-agnostic-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "target_model": "qwen2.5-coder:7b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "src/marshmallow"
+      ],
+      "failing_test_name": "test_email_idn",
+      "repo_commit": "4acb783c73130f762aa5b0df6b65ff7685d5ff2c",
+      "repo_name": "marshmallow",
+      "split": "holdout",
+      "target_file": "src/marshmallow/validate.py",
+      "task_id": "marshmallow-email-idn",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "2f530b4a14059a678df206939fe240815cab666bd0e29569d15173969ee6c159",
+      "description_sha256": "71381ca9bb329678b00352b8e2de3b61dc8c6541030347de6685e268d6543fb7",
+      "source_tree_sha256": "f1a7a9c610b4cdb6780af083fb5cf8f5868e5519d376f70a970c5e691cbcbbf7",
+      "independent_audit_sha256": "002d4b6f31b9495c3d72fe2424e6f625bf718e020fa0295190c8fb3dfa171511",
+      "repo_upstream": "https://github.com/marshmallow-code/marshmallow",
+      "repo_license": "MIT"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/click"
+      ],
+      "failing_test_name": "test_short_help",
+      "repo_commit": "d036881798e34289a49b18a5c550c7cf687e5a7a",
+      "repo_name": "click",
+      "split": "holdout",
+      "target_file": "src/click/utils.py",
+      "task_id": "click-short-help-abbreviation",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "2f530b4a14059a678df206939fe240815cab666bd0e29569d15173969ee6c159",
+      "description_sha256": "6bf91958ee8cde367ccd705f86294cff09cedfb519a6b62c2c88b165cd14796b",
+      "source_tree_sha256": "5df646d1f9a8f52b1fc32a1f6c607801d25f348550a3499ff032976899accb87",
+      "independent_audit_sha256": "002d4b6f31b9495c3d72fe2424e6f625bf718e020fa0295190c8fb3dfa171511",
+      "repo_upstream": "https://github.com/pallets/click",
+      "repo_license": "BSD-3-Clause"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/marshmallow"
+      ],
+      "failing_test_name": "test_nested_many_precedence",
+      "repo_commit": "c860f56d7b7232037c1e1636e499b0d15cb671cc",
+      "repo_name": "marshmallow",
+      "split": "holdout",
+      "target_file": "src/marshmallow/fields.py",
+      "task_id": "marshmallow-schema-nested-many",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "2f530b4a14059a678df206939fe240815cab666bd0e29569d15173969ee6c159",
+      "description_sha256": "ec897a119f553396f5b255e2de3bc29908e2d91ecc1735de360c33e343a23768",
+      "source_tree_sha256": "43cfbfc7751889f4550c3f5af65af9888819813c02a6ffb7e33648982e24203c",
+      "independent_audit_sha256": "002d4b6f31b9495c3d72fe2424e6f625bf718e020fa0295190c8fb3dfa171511",
+      "repo_upstream": "https://github.com/marshmallow-code/marshmallow",
+      "repo_license": "MIT"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/click"
+      ],
+      "failing_test_name": "test_interrupt_terminal_outcome",
+      "repo_commit": "b47c0529e99129d4785fecc2cb39a8ec8b4aa5f8",
+      "repo_name": "click",
+      "split": "holdout",
+      "target_file": "src/click/core.py",
+      "task_id": "click-command-interrupt-race",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "2f530b4a14059a678df206939fe240815cab666bd0e29569d15173969ee6c159",
+      "description_sha256": "3ca9dc6973b6baae88fd23aa7469ef18ea470d7ffd040d0d3a4f383194831a71",
+      "source_tree_sha256": "0bf317a3d78589731b09e1ae8513660ce67c4f7cbed76a1193a717c0baa9a838",
+      "independent_audit_sha256": "002d4b6f31b9495c3d72fe2424e6f625bf718e020fa0295190c8fb3dfa171511",
+      "repo_upstream": "https://github.com/pallets/click",
+      "repo_license": "BSD-3-Clause"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/requests"
+      ],
+      "failing_test_name": "test_status_code_alias",
+      "repo_commit": "1ddf014f477c322197400c365aef9fab56e25e40",
+      "repo_name": "requests",
+      "split": "holdout",
+      "target_file": "src/requests/status_codes.py",
+      "task_id": "requests-status-code-too-early",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "1b8e6746821e6e07cd7db546f7f354b38f5bbe04687435b2f6f00a4a6f2f921f",
+      "description_sha256": "e65ac1454c341b0521910111e5079c0a68d3e6b582cea04af1ea2e369ba1b533",
+      "source_tree_sha256": "0ac7e93e9c2efa93635ff3a90ba6f595ea483a1d50df1439e933cf6a75117a53",
+      "independent_audit_sha256": "c1c9002fc25d1886ecc5e8014385a6ff01552b8f83b67be1c3fcce164a900b1d",
+      "repo_upstream": "https://github.com/psf/requests",
+      "repo_license": "Apache-2.0"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/urllib3"
+      ],
+      "failing_test_name": "test_read_negative_size",
+      "repo_commit": "a7b81f554863f6dfafe2102e38d16688fdd9869a",
+      "repo_name": "urllib3",
+      "split": "holdout",
+      "target_file": "src/urllib3/response.py",
+      "task_id": "urllib3-response-negative-read-size",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "1b8e6746821e6e07cd7db546f7f354b38f5bbe04687435b2f6f00a4a6f2f921f",
+      "description_sha256": "9ff5025ff2c124d13ae729328b1cada96d42e020884b958221a311e203923ed3",
+      "source_tree_sha256": "c3630806443cdd5356e70a9d5295ba7c0d51746d85e006484c13360c8029e121",
+      "independent_audit_sha256": "c1c9002fc25d1886ecc5e8014385a6ff01552b8f83b67be1c3fcce164a900b1d",
+      "repo_upstream": "https://github.com/urllib3/urllib3",
+      "repo_license": "MIT"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/urllib3"
+      ],
+      "failing_test_name": "test_rewind_without_seek",
+      "repo_commit": "7a802a49bb7880624b5fa0053dd7cc77b94966c2",
+      "repo_name": "urllib3",
+      "split": "holdout",
+      "target_file": "src/urllib3/util/request.py",
+      "task_id": "urllib3-rewind-cursor-without-seek",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        "from pathlib import Path\nfor p in Path('src').rglob('*.py'):\n    compile(p.read_bytes(), str(p), 'exec')"
+      ],
+      "trusted_test_relpath": "private-grader",
+      "trusted_test_sha256": "66f1609e93dbc6c023463bfc8a75d092d694be76b82110b0fd832f4b70562927",
+      "description_sha256": "b37d5dbea5a7b88495ac28180fce55a47a6fb22bc157e9c1b59b5b85ffc239a5",
+      "source_tree_sha256": "298be6d770c228c966c729ce073d6071d390955b2a8f4e8118c55cc253ad13b5",
+      "independent_audit_sha256": "999b7167afe48f0f6a7562e4e2fc8e62ef63fe530f70e875c71c05c50f229aba",
+      "repo_upstream": "https://github.com/urllib3/urllib3",
+      "repo_license": "MIT"
+    }
+  ]
+}

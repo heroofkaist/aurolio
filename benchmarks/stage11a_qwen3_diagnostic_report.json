@@ -1,0 +1,1445 @@
+{
+  "protocol_commit": "f5bcc45",
+  "summary": {
+    "status": "complete",
+    "model": "qwen3:4b",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "policy_sha256": "868a46e007c63d1274c883456fd9d2993502174d81b16daa4ba7cc96330f85f1",
+    "options": {
+      "seed": 42,
+      "temperature": 0,
+      "num_ctx": 2048,
+      "num_predict": 48
+    },
+    "structured_format": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "pattern": "^(?:[A-Z][0-9A-F]{8}(?:,[A-Z][0-9A-F]{8}){0,2}|UNKNOWN)$"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    "fixture_hash": "4260c393a0601de519cb920eab8e736729205e350ec095a1ea49474f5b358b48",
+    "results": {
+      "unconstrained": {
+        "length_stops": 36,
+        "comparisons": {
+          "full": {
+            "attempts": 18,
+            "passes": 0,
+            "baseline_regressions": 0,
+            "input_tokens": 17296,
+            "output_tokens": 864,
+            "compact_selections": 0,
+            "median_ms": 1119.7540624707472,
+            "estimated_cost_per_success_usd": null,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "compact": {
+            "attempts": 18,
+            "passes": 0,
+            "baseline_regressions": 0,
+            "input_tokens": 3814,
+            "output_tokens": 864,
+            "compact_selections": 18,
+            "median_ms": 682.6404370076489,
+            "estimated_cost_per_success_usd": null,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "heuristic": {
+            "attempts": 18,
+            "passes": 0,
+            "baseline_regressions": 0,
+            "input_tokens": 12803,
+            "output_tokens": 864,
+            "compact_selections": 6,
+            "median_ms": 1115.7666250073817,
+            "estimated_cost_per_success_usd": null,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "learned": {
+            "attempts": 18,
+            "passes": 0,
+            "baseline_regressions": 0,
+            "input_tokens": 12803,
+            "output_tokens": 864,
+            "compact_selections": 6,
+            "median_ms": 1115.803208493162,
+            "estimated_cost_per_success_usd": null,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          }
+        }
+      },
+      "structured": {
+        "length_stops": 0,
+        "comparisons": {
+          "full": {
+            "attempts": 18,
+            "passes": 10,
+            "baseline_regressions": 0,
+            "input_tokens": 17296,
+            "output_tokens": 447,
+            "compact_selections": 0,
+            "median_ms": 350.1713335281238,
+            "estimated_cost_per_success_usd": 0.00040758992122331007,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "compact": {
+            "attempts": 18,
+            "passes": 8,
+            "baseline_regressions": 4,
+            "input_tokens": 3814,
+            "output_tokens": 452,
+            "compact_selections": 18,
+            "median_ms": 292.1881664660759,
+            "estimated_cost_per_success_usd": 0.00045834480895993893,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "heuristic": {
+            "attempts": 18,
+            "passes": 10,
+            "baseline_regressions": 0,
+            "input_tokens": 12803,
+            "output_tokens": 439,
+            "compact_selections": 6,
+            "median_ms": 329.1748955089133,
+            "estimated_cost_per_success_usd": 0.00039169665961202957,
+            "estimated_cost_per_success_usd_with_fit": null,
+            "estimated_cost_per_success_usd_with_all_training": null
+          },
+          "learned": {
+            "attempts": 18,
+            "passes": 10,
+            "baseline_regressions": 0,
+            "input_tokens": 12803,
+            "output_tokens": 439,
+            "compact_selections": 6,
+            "median_ms": 329.20529154944234,
+            "estimated_cost_per_success_usd": 0.000391742247677434,
+            "estimated_cost_per_success_usd_with_fit": 0.00039241859262175333,
+            "estimated_cost_per_success_usd_with_all_training": 0.003059049157348151
+          }
+        }
+      }
+    }
+  },
+  "paired_observations": {
+    "structured": [
+      {
+        "id": "diagnostic-support-05",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03641704097390175,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 20,
+            "elapsed_ms": 359.40004204167053,
+            "model_duration_ns": 358535750,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 210,
+            "output_tokens": 19,
+            "elapsed_ms": 292.8205829812214,
+            "model_duration_ns": 292162041,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-04",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.05020800745114684,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 38,
+            "elapsed_ms": 539.3909170525149,
+            "model_duration_ns": 538851583,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 969,
+            "output_tokens": 39,
+            "elapsed_ms": 595.7740829908289,
+            "model_duration_ns": 595289916,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-04",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.021249987185001373,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 972,
+            "output_tokens": 34,
+            "elapsed_ms": 528.7596249836497,
+            "model_duration_ns": 528254458,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 38,
+            "elapsed_ms": 581.7800419754349,
+            "model_duration_ns": 580904667,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-00",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.05791598232463002,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 20,
+            "elapsed_ms": 291.5557499509305,
+            "model_duration_ns": 290817042,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 953,
+            "output_tokens": 20,
+            "elapsed_ms": 306.69199995463714,
+            "model_duration_ns": 306068167,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-01",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.06275001214817166,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 974,
+            "output_tokens": 36,
+            "elapsed_ms": 535.4502500267699,
+            "model_duration_ns": 534706625,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 38,
+            "elapsed_ms": 541.7447500512935,
+            "model_duration_ns": 541201791,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-05",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03600004129111767,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 210,
+            "output_tokens": 19,
+            "elapsed_ms": 272.6890000049025,
+            "model_duration_ns": 272108541,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 961,
+            "output_tokens": 20,
+            "elapsed_ms": 317.4071660032496,
+            "model_duration_ns": 316456458,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-02",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.024792039766907692,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 961,
+            "output_tokens": 20,
+            "elapsed_ms": 340.94262501457706,
+            "model_duration_ns": 340403958,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 211,
+            "output_tokens": 20,
+            "elapsed_ms": 281.2884579761885,
+            "model_duration_ns": 280697333,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-00",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04862499190494418,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 201,
+            "output_tokens": 17,
+            "elapsed_ms": 249.65583300217986,
+            "model_duration_ns": 249005208,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 950,
+            "output_tokens": 19,
+            "elapsed_ms": 298.0251670232974,
+            "model_duration_ns": 297309500,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-01",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.04737498238682747,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 972,
+            "output_tokens": 34,
+            "elapsed_ms": 470.78795899869874,
+            "model_duration_ns": 470159125,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 37,
+            "elapsed_ms": 545.7170830341056,
+            "model_duration_ns": 545010250,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-03",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04850002005696297,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 17,
+            "elapsed_ms": 240.89054099749774,
+            "model_duration_ns": 240176917,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 946,
+            "output_tokens": 20,
+            "elapsed_ms": 322.16620800318196,
+            "model_duration_ns": 321517166,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-04",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.04008400719612837,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 970,
+            "output_tokens": 35,
+            "elapsed_ms": 508.61391599755734,
+            "model_duration_ns": 508022167,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 37,
+            "elapsed_ms": 533.6451250477694,
+            "model_duration_ns": 532929666,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-05",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.06008398486301303,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 19,
+            "elapsed_ms": 376.07774999924004,
+            "model_duration_ns": 375300042,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 13,
+            "elapsed_ms": 672.93854203308,
+            "model_duration_ns": 672220083,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-03",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03987504169344902,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 956,
+            "output_tokens": 21,
+            "elapsed_ms": 363.1462080520578,
+            "model_duration_ns": 362592042,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 205,
+            "output_tokens": 21,
+            "elapsed_ms": 306.2714579864405,
+            "model_duration_ns": 305729833,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-03",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.057917030062526464,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 204,
+            "output_tokens": 16,
+            "elapsed_ms": 228.1425839755684,
+            "model_duration_ns": 227555250,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 954,
+            "output_tokens": 19,
+            "elapsed_ms": 293.2158329640515,
+            "model_duration_ns": 292682917,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-00",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03612501313909888,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 953,
+            "output_tokens": 19,
+            "elapsed_ms": 292.616291961167,
+            "model_duration_ns": 292024708,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 19,
+            "elapsed_ms": 273.2668330427259,
+            "model_duration_ns": 272594208,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-02",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.05420896923169494,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 212,
+            "output_tokens": 20,
+            "elapsed_ms": 271.8702079728246,
+            "model_duration_ns": 271141625,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 957,
+            "output_tokens": 21,
+            "elapsed_ms": 310.1582080125809,
+            "model_duration_ns": 309426333,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-02",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.04237500252202153,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 957,
+            "output_tokens": 20,
+            "elapsed_ms": 310.6103749596514,
+            "model_duration_ns": 309968500,
+            "done_reason": "stop"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 209,
+            "output_tokens": 20,
+            "elapsed_ms": 274.63962498586625,
+            "model_duration_ns": 273956667,
+            "done_reason": "stop"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-01",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.05608302308246493,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 37,
+            "elapsed_ms": 498.71870898641646,
+            "model_duration_ns": 497861792,
+            "done_reason": "stop"
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 971,
+            "output_tokens": 37,
+            "elapsed_ms": 509.91408299887553,
+            "model_duration_ns": 509211292,
+            "done_reason": "stop"
+          }
+        }
+      }
+    ],
+    "unconstrained": [
+      {
+        "id": "diagnostic-support-05",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.18562498735263944,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 48,
+            "elapsed_ms": 1160.0022499915212,
+            "model_duration_ns": 1159357917,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 882.3761660023592,
+            "model_duration_ns": 881665917,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-04",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.06074999691918492,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 48,
+            "elapsed_ms": 689.3973330152221,
+            "model_duration_ns": 688658041,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 969,
+            "output_tokens": 48,
+            "elapsed_ms": 1106.614582997281,
+            "model_duration_ns": 1105954625,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-04",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.04754099063575268,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 972,
+            "output_tokens": 48,
+            "elapsed_ms": 1129.2251669801772,
+            "model_duration_ns": 1128468375,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 48,
+            "elapsed_ms": 668.4133340022527,
+            "model_duration_ns": 667610458,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-00",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.034582975786179304,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 203,
+            "output_tokens": 48,
+            "elapsed_ms": 671.4367910171859,
+            "model_duration_ns": 670720417,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 953,
+            "output_tokens": 48,
+            "elapsed_ms": 1111.2647090340033,
+            "model_duration_ns": 1110406750,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-01",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.04416599404066801,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 974,
+            "output_tokens": 48,
+            "elapsed_ms": 1135.2780410088599,
+            "model_duration_ns": 1134628708,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 48,
+            "elapsed_ms": 698.6588750150986,
+            "model_duration_ns": 697875791,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-05",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.046124972868710756,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 672.0318750012666,
+            "model_duration_ns": 671318417,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 961,
+            "output_tokens": 48,
+            "elapsed_ms": 1116.1548750242218,
+            "model_duration_ns": 1115456292,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-02",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.05308398976922035,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 961,
+            "output_tokens": 48,
+            "elapsed_ms": 1121.6511249658652,
+            "model_duration_ns": 1120945458,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 211,
+            "output_tokens": 48,
+            "elapsed_ms": 696.7549999826588,
+            "model_duration_ns": 696191958,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-00",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.02783298259600997,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 201,
+            "output_tokens": 48,
+            "elapsed_ms": 665.2156669879332,
+            "model_duration_ns": 664622625,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 950,
+            "output_tokens": 48,
+            "elapsed_ms": 1128.939000016544,
+            "model_duration_ns": 1128167708,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-01",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.0742500415071845,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 972,
+            "output_tokens": 48,
+            "elapsed_ms": 1145.3818330192007,
+            "model_duration_ns": 1144682458,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 48,
+            "elapsed_ms": 707.5247500324622,
+            "model_duration_ns": 706972292,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-03",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.030292023438960314,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 203,
+            "output_tokens": 48,
+            "elapsed_ms": 671.3239999953657,
+            "model_duration_ns": 670677500,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 946,
+            "output_tokens": 48,
+            "elapsed_ms": 1104.232374986168,
+            "model_duration_ns": 1103504416,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-04",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03683299291878939,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 970,
+            "output_tokens": 48,
+            "elapsed_ms": 1127.5546249817125,
+            "model_duration_ns": 1126892333,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 48,
+            "elapsed_ms": 688.3519160328433,
+            "model_duration_ns": 687558625,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-05",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.046667002607136965,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 670.8043329999782,
+            "model_duration_ns": 670054583,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 48,
+            "elapsed_ms": 1049.57212501904,
+            "model_duration_ns": 1048589083,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-03",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.034958007745444775,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 956,
+            "output_tokens": 48,
+            "elapsed_ms": 1171.2923750164919,
+            "model_duration_ns": 1170395792,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 205,
+            "output_tokens": 48,
+            "elapsed_ms": 676.9289579824544,
+            "model_duration_ns": 676317750,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-03",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04537496715784073,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 204,
+            "output_tokens": 48,
+            "elapsed_ms": 672.7790420409292,
+            "model_duration_ns": 672113125,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 954,
+            "output_tokens": 48,
+            "elapsed_ms": 1107.1347499964759,
+            "model_duration_ns": 1106270625,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-00",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.05645904457196593,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 953,
+            "output_tokens": 48,
+            "elapsed_ms": 1117.8569999756292,
+            "model_duration_ns": 1117089000,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 203,
+            "output_tokens": 48,
+            "elapsed_ms": 713.2078330032527,
+            "model_duration_ns": 712414375,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-research-02",
+        "workload": "research",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.058959005400538445,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 212,
+            "output_tokens": 48,
+            "elapsed_ms": 669.9668749934062,
+            "model_duration_ns": 669201625,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 957,
+            "output_tokens": 48,
+            "elapsed_ms": 1117.3794589703903,
+            "model_duration_ns": 1116644959,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-code-02",
+        "workload": "code",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.05416700150817633,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 957,
+            "output_tokens": 48,
+            "elapsed_ms": 1193.6347909504548,
+            "model_duration_ns": 1193005750,
+            "done_reason": "length"
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 209,
+            "output_tokens": 48,
+            "elapsed_ms": 742.0014159870334,
+            "model_duration_ns": 741477709,
+            "done_reason": "length"
+          }
+        }
+      },
+      {
+        "id": "diagnostic-support-01",
+        "workload": "support",
+        "split": "diagnostic",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.02704199869185686,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 48,
+            "elapsed_ms": 703.4397920360789,
+            "model_duration_ns": 702753250,
+            "done_reason": "length"
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 971,
+            "output_tokens": 48,
+            "elapsed_ms": 1115.3783749905415,
+            "model_duration_ns": 1114671250,
+            "done_reason": "length"
+          }
+        }
+      }
+    ]
+  },
+  "observational_inputs": {
+    "manifest.json": "9bff9d154f83d786f5d062e60158dc5198cde83fe8553bf36a12fc0f544e0869",
+    "structured.jsonl": "f1ecfe5e303f91c93803d02c2d612a7aab009236f2b0762a16437d89ed323504",
+    "summary.json": "c1db68073f94c0387336a39a433e1e781c5946fd5fb357e9ace903f23efdb840",
+    "unconstrained.jsonl": "2fb17d4293d760ce0f824247eabe6d738cfda0987d4c0dd48f68e5898789da5f"
+  }
+}

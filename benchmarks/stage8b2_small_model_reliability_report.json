@@ -1,0 +1,1687 @@
+{
+  "model": "qwen3:4b",
+  "tasks": [
+    "rsa-assert-int-bool",
+    "rsa-int2bytes-fill-size"
+  ],
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task",
+    "model_digest_status": "pinned",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "preregistration_commitment_sha256": "c99cc8caf118fb6692c41db349b7f8284474663223090a39c5e45f5518ed6e12",
+    "preregistration_type": "internal_canonical_protocol_hash",
+    "protocol_id": "protocol-stage8b2-small-model-reliability-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+    "train": [
+      "rsa-assert-int-bool",
+      "tinydb-operations-increment-type"
+    ],
+    "validation": [
+      "rsa-byte-size-negative",
+      "tinydb-queries-matches-flags"
+    ]
+  },
+  "benchmark_mode": "smoke_only",
+  "conditions": {
+    "legacy_editing": {
+      "condition": "legacy_editing",
+      "tasks_attempted": 2,
+      "tasks_passed": 1,
+      "success_rate": 0.5,
+      "total_input_tokens": 17116,
+      "total_cached_tokens": 7312,
+      "total_uncached_tokens": 9804,
+      "total_output_tokens": 9107,
+      "total_tool_calls": 7,
+      "failed_tool_calls": 2,
+      "total_turns": 8,
+      "wall_clock_seconds": 128.52,
+      "model_duration_seconds": 128.25,
+      "estimated_local_compute_usd": "0.071401",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 2,
+      "total_patches_applied": 1,
+      "valid_patch_count": 1,
+      "valid_patch_rate": 0.5,
+      "target_localization_rate": 1.0
+    },
+    "structured_editing": {
+      "condition": "structured_editing",
+      "tasks_attempted": 2,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 19696,
+      "total_cached_tokens": 9284,
+      "total_uncached_tokens": 10412,
+      "total_output_tokens": 20334,
+      "total_tool_calls": 5,
+      "failed_tool_calls": 2,
+      "total_turns": 10,
+      "wall_clock_seconds": 278.41,
+      "model_duration_seconds": 278.17,
+      "estimated_local_compute_usd": "0.154673",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 2,
+      "total_patches_applied": 0,
+      "valid_patch_count": 0,
+      "valid_patch_rate": 0.0,
+      "target_localization_rate": 1.0
+    },
+    "structured_v2_editing": {
+      "condition": "structured_v2_editing",
+      "tasks_attempted": 2,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 23851,
+      "total_cached_tokens": 10916,
+      "total_uncached_tokens": 12935,
+      "total_output_tokens": 18849,
+      "total_tool_calls": 9,
+      "failed_tool_calls": 5,
+      "total_turns": 12,
+      "wall_clock_seconds": 267.37,
+      "model_duration_seconds": 267.09,
+      "estimated_local_compute_usd": "0.148538",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 1,
+      "total_patches_applied": 0,
+      "valid_patch_count": 0,
+      "valid_patch_rate": 0.0,
+      "target_localization_rate": 0.5
+    }
+  },
+  "runs": [
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-legacy_editing-rsa-assert-int-bool-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 4340,
+      "condition": "legacy_editing",
+      "distinct_files_read": [
+        "rsa/core.py"
+      ],
+      "effective_treatment": "legacy_editing",
+      "failed_tool_calls": 0,
+      "failure_reason": null,
+      "first_catalog_read_turn": null,
+      "input_tokens": 10384,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 43615.04,
+      "modified_files": [
+        "rsa/core.py"
+      ],
+      "native_tool_calls": 3,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 3078,
+      "patch_applied_count": 1,
+      "recovery_attempts": 1,
+      "repetition": 1,
+      "search_tool_calls": 0,
+      "split": "training",
+      "success": true,
+      "task_id": "rsa-assert-int-bool",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": 1144,
+      "tool_calls": 3,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 850,
+          "cached_tokens": 42,
+          "uncached_tokens": 808,
+          "output_tokens": 294,
+          "response_duration_ms": 3978.36,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 2059,
+          "cached_tokens": 848,
+          "uncached_tokens": 1211,
+          "output_tokens": 2298,
+          "response_duration_ms": 30428.34,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch"
+          ],
+          "prompt_tokens": 4028,
+          "cached_tokens": 4,
+          "uncached_tokens": 4024,
+          "output_tokens": 240,
+          "response_duration_ms": 5748.95,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "run_tests"
+          ],
+          "prompt_tokens": 3447,
+          "cached_tokens": 3446,
+          "uncached_tokens": 1,
+          "output_tokens": 246,
+          "response_duration_ms": 3468.24,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 4,
+      "uncached_tokens": 6044,
+      "valid_patch_submitted": true,
+      "execution_phase": "TESTS_PASSED",
+      "first_target_read_turn": 1,
+      "wall_clock_ms": 43756.72
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-structured_editing-rsa-assert-int-bool-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 3302,
+      "condition": "structured_editing",
+      "distinct_files_read": [
+        "rsa/core.py"
+      ],
+      "effective_treatment": "structured_editing",
+      "failed_tool_calls": 0,
+      "failure_reason": "no_tool_called",
+      "first_catalog_read_turn": null,
+      "input_tokens": 6701,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 137536.92,
+      "modified_files": [],
+      "native_tool_calls": 1,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 10341,
+      "patch_applied_count": 0,
+      "recovery_attempts": 2,
+      "repetition": 1,
+      "search_tool_calls": 0,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-assert-int-bool",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": 2713,
+      "tool_calls": 1,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 903,
+          "cached_tokens": 786,
+          "uncached_tokens": 117,
+          "output_tokens": 1810,
+          "response_duration_ms": 22612.14,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3712,
+          "cached_tokens": 786,
+          "uncached_tokens": 2926,
+          "output_tokens": 3750,
+          "response_duration_ms": 51128.41,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 867,
+          "cached_tokens": 865,
+          "uncached_tokens": 2,
+          "output_tokens": 3132,
+          "response_duration_ms": 41404.4,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 1219,
+          "cached_tokens": 865,
+          "uncached_tokens": 354,
+          "output_tokens": 1649,
+          "response_duration_ms": 22408.53,
+          "has_thinking": false,
+          "stop_reason": "protocol_failure_no_tool",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": []
+        }
+      ],
+      "turns": 4,
+      "uncached_tokens": 3399,
+      "valid_patch_submitted": false,
+      "execution_phase": "INSPECTING",
+      "first_target_read_turn": 1,
+      "wall_clock_ms": 137653.62
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-structured_v2_editing-rsa-assert-int-bool-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 4393,
+      "condition": "structured_v2_editing",
+      "distinct_files_read": [
+        "tests/test_common.py"
+      ],
+      "effective_treatment": "structured_v2_editing",
+      "failed_tool_calls": 2,
+      "failure_reason": "tests_failed",
+      "first_catalog_read_turn": null,
+      "input_tokens": 10784,
+      "integrity_verified": true,
+      "localized_target_file": false,
+      "model_duration_ms": 152638.33,
+      "modified_files": [],
+      "native_tool_calls": 4,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 10763,
+      "patch_applied_count": 0,
+      "recovery_attempts": 4,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-assert-int-bool",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": null,
+      "tool_calls": 4,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 923,
+          "cached_tokens": 44,
+          "uncached_tokens": 879,
+          "output_tokens": 4088,
+          "response_duration_ms": 56565.24,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 882,
+          "cached_tokens": 4,
+          "uncached_tokens": 878,
+          "output_tokens": 943,
+          "response_duration_ms": 13107.44,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "list_files"
+          ],
+          "prompt_tokens": 1861,
+          "cached_tokens": 880,
+          "uncached_tokens": 981,
+          "output_tokens": 180,
+          "response_duration_ms": 3116.71,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2186,
+          "cached_tokens": 1859,
+          "uncached_tokens": 327,
+          "output_tokens": 199,
+          "response_duration_ms": 2990.79,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 4085,
+          "cached_tokens": 802,
+          "uncached_tokens": 3283,
+          "output_tokens": 4096,
+          "response_duration_ms": 60683.04,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "replace_lines_v2"
+          ],
+          "prompt_tokens": 847,
+          "cached_tokens": 804,
+          "uncached_tokens": 43,
+          "output_tokens": 1257,
+          "response_duration_ms": 16195.89,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 6391,
+      "valid_patch_submitted": false,
+      "execution_phase": "PATCH_REJECTED",
+      "first_target_read_turn": null,
+      "wall_clock_ms": 152772.34
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-structured_v2_editing-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 6523,
+      "condition": "structured_v2_editing",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "structured_v2_editing",
+      "failed_tool_calls": 3,
+      "failure_reason": "invalid_tool_arguments",
+      "first_catalog_read_turn": null,
+      "input_tokens": 13067,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 114452.36,
+      "modified_files": [],
+      "native_tool_calls": 5,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 8086,
+      "patch_applied_count": 0,
+      "recovery_attempts": 4,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": 8561,
+      "tool_calls": 5,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 934,
+          "cached_tokens": 804,
+          "uncached_tokens": 130,
+          "output_tokens": 1326,
+          "response_duration_ms": 17191.0,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 2296,
+          "cached_tokens": 932,
+          "uncached_tokens": 1364,
+          "output_tokens": 216,
+          "response_duration_ms": 3844.74,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 3473,
+          "cached_tokens": 2294,
+          "uncached_tokens": 1179,
+          "output_tokens": 316,
+          "response_duration_ms": 5420.8,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3415,
+          "cached_tokens": 802,
+          "uncached_tokens": 2613,
+          "output_tokens": 4096,
+          "response_duration_ms": 58761.29,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "replace_lines_v2"
+          ],
+          "prompt_tokens": 847,
+          "cached_tokens": 846,
+          "uncached_tokens": 1,
+          "output_tokens": 1257,
+          "response_duration_ms": 16182.03,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2102,
+          "cached_tokens": 845,
+          "uncached_tokens": 1257,
+          "output_tokens": 875,
+          "response_duration_ms": 13068.83,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 6544,
+      "valid_patch_submitted": false,
+      "execution_phase": "PATCH_REJECTED",
+      "first_target_read_turn": 3,
+      "wall_clock_ms": 114596.09
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-structured_editing-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 5982,
+      "condition": "structured_editing",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "structured_editing",
+      "failed_tool_calls": 2,
+      "failure_reason": "invalid_tool_arguments",
+      "first_catalog_read_turn": null,
+      "input_tokens": 12995,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 140637.22,
+      "modified_files": [],
+      "native_tool_calls": 4,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 9993,
+      "patch_applied_count": 0,
+      "recovery_attempts": 4,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": 5434,
+      "tool_calls": 4,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 914,
+          "cached_tokens": 791,
+          "uncached_tokens": 123,
+          "output_tokens": 1021,
+          "response_duration_ms": 13364.82,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2896,
+          "cached_tokens": 912,
+          "uncached_tokens": 1984,
+          "output_tokens": 603,
+          "response_duration_ms": 9779.54,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3684,
+          "cached_tokens": 784,
+          "uncached_tokens": 2900,
+          "output_tokens": 4096,
+          "response_duration_ms": 58714.22,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 827,
+          "cached_tokens": 786,
+          "uncached_tokens": 41,
+          "output_tokens": 2158,
+          "response_duration_ms": 28444.66,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "replace_lines"
+          ],
+          "prompt_tokens": 1886,
+          "cached_tokens": 825,
+          "uncached_tokens": 1061,
+          "output_tokens": 816,
+          "response_duration_ms": 11645.45,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "replace_lines"
+          ],
+          "prompt_tokens": 2788,
+          "cached_tokens": 1884,
+          "uncached_tokens": 904,
+          "output_tokens": 1299,
+          "response_duration_ms": 18710.95,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 7013,
+      "valid_patch_submitted": false,
+      "execution_phase": "PATCH_REJECTED",
+      "first_target_read_turn": 2,
+      "wall_clock_ms": 140757.41
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-legacy_editing-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 2972,
+      "condition": "legacy_editing",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "legacy_editing",
+      "failed_tool_calls": 2,
+      "failure_reason": "invalid_tool_arguments",
+      "first_catalog_read_turn": null,
+      "input_tokens": 6732,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 84630.07,
+      "modified_files": [],
+      "native_tool_calls": 4,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 6029,
+      "patch_applied_count": 0,
+      "recovery_attempts": 3,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tokens_before_first_target_read": 3435,
+      "tool_calls": 4,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 861,
+          "cached_tokens": 42,
+          "uncached_tokens": 819,
+          "output_tokens": 246,
+          "response_duration_ms": 3592.83,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2069,
+          "cached_tokens": 859,
+          "uncached_tokens": 1210,
+          "output_tokens": 259,
+          "response_duration_ms": 4260.52,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3028,
+          "cached_tokens": 2067,
+          "uncached_tokens": 961,
+          "output_tokens": 4096,
+          "response_duration_ms": 57696.64,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch",
+            "apply_patch"
+          ],
+          "prompt_tokens": 774,
+          "cached_tokens": 4,
+          "uncached_tokens": 770,
+          "output_tokens": 1428,
+          "response_duration_ms": 19091.43,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama",
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 4,
+      "uncached_tokens": 3760,
+      "valid_patch_submitted": false,
+      "execution_phase": "PATCH_REJECTED",
+      "first_target_read_turn": 2,
+      "wall_clock_ms": 84765.27
+    }
+  ],
+  "per_task_results": {
+    "rsa-assert-int-bool": {
+      "legacy_editing": {
+        "attempts": 1,
+        "passed": 1,
+        "success_rate": 1.0,
+        "input_tokens": 10384,
+        "cached_tokens": 4340,
+        "uncached_tokens": 6044,
+        "output_tokens": 3078,
+        "tool_calls": 3,
+        "cache_telemetry_complete": true
+      },
+      "structured_editing": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 6701,
+        "cached_tokens": 3302,
+        "uncached_tokens": 3399,
+        "output_tokens": 10341,
+        "tool_calls": 1,
+        "cache_telemetry_complete": true
+      },
+      "structured_v2_editing": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 10784,
+        "cached_tokens": 4393,
+        "uncached_tokens": 6391,
+        "output_tokens": 10763,
+        "tool_calls": 4,
+        "cache_telemetry_complete": true
+      }
+    },
+    "rsa-int2bytes-fill-size": {
+      "legacy_editing": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 6732,
+        "cached_tokens": 2972,
+        "uncached_tokens": 3760,
+        "output_tokens": 6029,
+        "tool_calls": 4,
+        "cache_telemetry_complete": true
+      },
+      "structured_editing": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 12995,
+        "cached_tokens": 5982,
+        "uncached_tokens": 7013,
+        "output_tokens": 9993,
+        "tool_calls": 4,
+        "cache_telemetry_complete": true
+      },
+      "structured_v2_editing": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 13067,
+        "cached_tokens": 6523,
+        "uncached_tokens": 6544,
+        "output_tokens": 8086,
+        "tool_calls": 5,
+        "cache_telemetry_complete": true
+      }
+    }
+  },
+  "optimization_overhead": {
+    "candidate_selected": null,
+    "optimization_measured": true,
+    "overhead_elapsed_ms": 0,
+    "overhead_wall_clock_seconds": 0.0,
+    "overhead_compute_cost_usd": "0.000000",
+    "overhead_local_compute_usd": "0.000000",
+    "research_trace_collection": {
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "tokens": 0
+    },
+    "researcher_and_screening_tokens": 0,
+    "researcher_inference": {
+      "calls": 0,
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "external_api_billing_usd": "0.00",
+      "tokens": 0
+    },
+    "strategy": "session_scoped_structured_editing",
+    "total_overhead_compute_usd": "0.000000",
+    "total_overhead_elapsed_ms": 0,
+    "total_overhead_tokens": 0,
+    "validation_evaluations": {
+      "compute_usd": "0.000000",
+      "evaluations_count": 0,
+      "rejected_candidates": [],
+      "tokens": 0
+    }
+  },
+  "tokenpilot_delta_vs_baseline": {
+    "base_compute_usd": "0.071401",
+    "cache_dependent_cost_complete": true,
+    "cache_telemetry_complete": true,
+    "economic_cost_accounting": "Token reduction is a physical proxy; economic savings reflects local compute duration minus total researcher, screening, and validation overhead in USD.",
+    "gross_economic_savings_usd": "0.000000",
+    "gross_input_token_savings": 0,
+    "gross_output_token_savings": 0,
+    "gross_token_savings": 0,
+    "gross_total_token_savings": 0,
+    "input_tokens_diff": 6735,
+    "input_tokens_pct_change": 39.35,
+    "net_economic_savings_usd": "-0.077137",
+    "net_input_token_savings": 0,
+    "net_token_savings": 0,
+    "net_total_token_savings": 0,
+    "output_tokens_diff": 9742,
+    "overhead_compute_usd": "0.000000",
+    "positive_net_savings": false,
+    "savings_eligible": false,
+    "savings_ineligible_reasons": [
+      "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings",
+      "Zero tasks passed in treatment arm",
+      "Quality regression: treatment success rate is lower than baseline",
+      "Zero or negative token reduction over baseline"
+    ],
+    "significance_note": "insufficient sample size (N < 30) for statistical hypothesis testing",
+    "statistically_significant": false,
+    "success_rate_diff": -0.5,
+    "tasks_attempted_diff": 0,
+    "tasks_passed_diff": -1,
+    "tool_calls_diff": 2,
+    "total_tokens_diff": 16477,
+    "total_tokens_pct_change": 62.83,
+    "treatment_compute_usd": "0.148538",
+    "turns_diff": 4
+  },
+  "tokenpilot_delta_vs_static": {},
+  "selected_decision": "structured_v2_editing",
+  "selection_rationale": "Frozen experiment protocol session-scoped structured editing evaluation",
+  "validation_evaluations": {},
+  "selected_candidate": null,
+  "measurable_run": true,
+  "comparison_eligible": false,
+  "materialized_artifacts": {},
+  "runtime_configuration": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 6,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 120.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage8b2-recovery-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "gate_decision": null,
+  "protocol": {
+    "acceptance_criteria": {
+      "forbid_cloud_billing_claims": true,
+      "forbid_misleading_savings_claims": true,
+      "min_success_rate_for_savings": 1.0,
+      "require_artifact_access_for_advantage": true,
+      "require_independent_test_pass": true
+    },
+    "attempt_matrix": [
+      {
+        "attempt_id": "run-legacy_editing-rsa-assert-int-bool-1",
+        "condition": "legacy_editing",
+        "effective_treatment": "legacy_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-structured_editing-rsa-assert-int-bool-1",
+        "condition": "structured_editing",
+        "effective_treatment": "structured_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-structured_v2_editing-rsa-assert-int-bool-1",
+        "condition": "structured_v2_editing",
+        "effective_treatment": "structured_v2_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-assert-int-bool"
+      },
+      {
+        "attempt_id": "run-structured_v2_editing-rsa-int2bytes-fill-size-1",
+        "condition": "structured_v2_editing",
+        "effective_treatment": "structured_v2_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-structured_editing-rsa-int2bytes-fill-size-1",
+        "condition": "structured_editing",
+        "effective_treatment": "structured_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-legacy_editing-rsa-int2bytes-fill-size-1",
+        "condition": "legacy_editing",
+        "effective_treatment": "legacy_editing",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "budgets": {
+      "compute_rate_usd_per_hour": "2.00",
+      "max_estimated_compute_usd": "0.800000",
+      "max_external_billing_usd": "0.00",
+      "max_timeout_per_turn_seconds": 120.0,
+      "max_total_tokens": 150000,
+      "max_total_turns": 36,
+      "max_total_wall_clock_seconds": 1440.0,
+      "max_turns_per_attempt": 6,
+      "total_attempts": 6
+    },
+    "canonical_prompts": {
+      "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (note 1-based line numbers and the returned file_ref, e.g. 'fref-0001-...').\n2. Apply fix with replace_lines_v2 using path, start_line, end_line, replacement, and file_ref from read_file.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines_v2.\n- In replace_lines_v2, provide path, 1-based start_line and end_line, replacement text, and the exact file_ref returned by read_file.\n- Invoke run_tests ONLY after replace_lines_v2 has successfully modified the code.",
+      "system_prompt_sha256": "37a8f6ab5e1d01d23e3496ca954d98f10be9ef99cdd1b128a8110b852b7ec0a6",
+      "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests.",
+      "arm_prompts": {
+        "legacy_editing": {
+          "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim text from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+          "system_prompt_sha256": "ecd68ab4977a12b1e3cfc772afa5f22cef85a528e57e5613764f15205084d70f",
+          "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+          "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+          "tools_schema": [
+            {
+              "type": "function",
+              "function": {
+                "name": "list_files",
+                "description": "List repository files and directories relative to the workspace root.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string",
+                      "description": "Relative directory path to list (default: '.')"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "search_code",
+                "description": "Search for a keyword, substring, or regex in repository files.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "Text or regex pattern to search for."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Optional relative path or directory to limit search (default: '.')."
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "read_file",
+                "description": "Read contents of a source file in the repository.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the file to read."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based start line number to read from."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based end line number to read to."
+                    },
+                    "structured": {
+                      "type": "boolean",
+                      "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "apply_patch",
+                "description": "Apply a validated search-and-replace edit to an existing file.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the file to modify."
+                    },
+                    "target": {
+                      "type": "string",
+                      "description": "The exact existing text block to be replaced."
+                    },
+                    "replacement": {
+                      "type": "string",
+                      "description": "The new replacement text to insert."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based start line number for anchored replacement."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based end line number for anchored replacement."
+                    },
+                    "expected_file_hash": {
+                      "type": "string",
+                      "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "target",
+                    "replacement"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "run_tests",
+                "description": "Run the task's allowlisted test suite in the isolated workspace.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+        },
+        "structured_editing": {
+          "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (note exact 1-based line numbers and expected_file_sha256).\n2. Apply fix with replace_lines using path, start_line, end_line, replacement, and expected_file_sha256.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines.\n- In replace_lines, specify exact 1-based start_line and end_line, replacement text, and expected_file_sha256 from read_file.\n- Invoke run_tests ONLY after replace_lines has successfully modified the code.",
+          "system_prompt_sha256": "6228175acd8bab79dad3bde001edef858a1feadec105b68dc6a7b18ee599b583",
+          "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with replace_lines, and verify by calling run_tests.",
+          "user_prompt_template_sha256": "bec7d19a4e8db298177fa70d5fd23a27217605e812b5ee1e7a8bf4ea8dfbf532",
+          "tools_schema": [
+            {
+              "type": "function",
+              "function": {
+                "name": "list_files",
+                "description": "List repository files and directories relative to the workspace root.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string",
+                      "description": "Relative directory path to list (default: '.')"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "search_code",
+                "description": "Search for a keyword, substring, or regex in repository files.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "Text or regex pattern to search for."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Optional relative path or directory to limit search (default: '.')."
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "read_file",
+                "description": "Read contents of a source file in the repository.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the file to read."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based start line number to read from."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based end line number to read to."
+                    },
+                    "structured": {
+                      "type": "boolean",
+                      "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "replace_lines",
+                "description": "Replace a 1-based inclusive line range in a file with replacement text. Requires exact 64-character SHA-256 digest of the file from read_file.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the source file to modify."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "1-based inclusive start line number to replace."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "1-based inclusive end line number to replace."
+                    },
+                    "replacement": {
+                      "type": "string",
+                      "description": "New replacement source code lines to insert."
+                    },
+                    "expected_file_sha256": {
+                      "type": "string",
+                      "description": "Exact 64-character SHA-256 hex digest of the file before editing (obtained from read_file)."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "start_line",
+                    "end_line",
+                    "replacement",
+                    "expected_file_sha256"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "run_tests",
+                "description": "Run the task's allowlisted test suite in the isolated workspace.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "tools_schema_sha256": "7ab4bd843930b43dbe14fb7362baf38ec17dafb276110f81f33944664c00074a"
+        },
+        "structured_v2_editing": {
+          "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file (note 1-based line numbers and the returned file_ref, e.g. 'fref-0001-...').\n2. Apply fix with replace_lines_v2 using path, start_line, end_line, replacement, and file_ref from read_file.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as replace_lines_v2.\n- In replace_lines_v2, provide path, 1-based start_line and end_line, replacement text, and the exact file_ref returned by read_file.\n- Invoke run_tests ONLY after replace_lines_v2 has successfully modified the code.",
+          "system_prompt_sha256": "37a8f6ab5e1d01d23e3496ca954d98f10be9ef99cdd1b128a8110b852b7ec0a6",
+          "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with replace_lines_v2, and verify by calling run_tests.",
+          "user_prompt_template_sha256": "57ae280e84667bc565569b4a31154dc51246a9ec00803651c8e0c2a4b2f3b6f2",
+          "tools_schema": [
+            {
+              "type": "function",
+              "function": {
+                "name": "list_files",
+                "description": "List repository files and directories relative to the workspace root.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string",
+                      "description": "Relative directory path to list (default: '.')"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "search_code",
+                "description": "Search for a keyword, substring, or regex in repository files.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "Text or regex pattern to search for."
+                    },
+                    "path": {
+                      "type": "string",
+                      "description": "Optional relative path or directory to limit search (default: '.')."
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "read_file",
+                "description": "Read contents of a source file in the repository.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the file to read."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based start line number to read from."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "Optional 1-based end line number to read to."
+                    },
+                    "structured": {
+                      "type": "boolean",
+                      "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "replace_lines_v2",
+                "description": "Replace a 1-based inclusive line range in a file with replacement text. Requires session-scoped file_ref from read_file. Verifies current file content against snapshot before modifying.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "Relative path of the source file to modify."
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "description": "1-based inclusive start line number to replace."
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "description": "1-based inclusive end line number to replace."
+                    },
+                    "replacement": {
+                      "type": "string",
+                      "description": "New replacement source code lines to insert."
+                    },
+                    "file_ref": {
+                      "type": "string",
+                      "description": "Session-scoped file reference returned by read_file (e.g. 'fref-0001-a1b2c3d4')."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "start_line",
+                    "end_line",
+                    "replacement",
+                    "file_ref"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            {
+              "type": "function",
+              "function": {
+                "name": "run_tests",
+                "description": "Run the task's allowlisted test suite in the isolated workspace.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "tools_schema_sha256": "8d976befb16773bda464e6ed6354ed923a2ae9f745c2bdca342b0710d1bcd35b"
+        }
+      }
+    },
+    "conditions": [
+      "legacy_editing",
+      "structured_editing",
+      "structured_v2_editing"
+    ],
+    "created_at": "2026-11-19T11:00:00Z",
+    "execution_order": [
+      [
+        "rsa-assert-int-bool",
+        "legacy_editing",
+        1
+      ],
+      [
+        "rsa-assert-int-bool",
+        "structured_editing",
+        1
+      ],
+      [
+        "rsa-assert-int-bool",
+        "structured_v2_editing",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "structured_v2_editing",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "structured_editing",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "legacy_editing",
+        1
+      ]
+    ],
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "ollama_endpoint": "http://127.0.0.1:11434",
+    "protocol_hash": "c99cc8caf118fb6692c41db349b7f8284474663223090a39c5e45f5518ed6e12",
+    "protocol_id": "protocol-stage8b2-small-model-reliability-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+    "protocol_version": "tokenpilot-protocol-v1",
+    "repetitions": 1,
+    "runtime_config": {
+      "allow_local_inference": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "max_tokens": 4096,
+      "max_turns": 6,
+      "model": "qwen3:4b",
+      "temperature": 0.0,
+      "think": false,
+      "timeout_seconds": 120.0,
+      "max_truncation_recoveries": 1,
+      "max_no_tool_recoveries": 2,
+      "max_invalid_arg_recoveries": 2,
+      "recovery_policy_version": "stage8b2-recovery-v1",
+      "parser_policy_version": "stage7.3-parser-v1"
+    },
+    "target_model": "qwen3:4b",
+    "tasks": [
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "failing_test_name": "test_assert_int_rejects_bool",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "split": "training",
+        "target_file": "rsa/core.py",
+        "task_id": "rsa-assert-int-bool",
+        "task_type": "direct_file_control",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_integers",
+          "-k",
+          "test_assert_int_rejects_bool"
+        ],
+        "trusted_test_relpath": "tests/test_integers.py",
+        "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b",
+        "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+      },
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "split": "training",
+        "target_file": "rsa/transform.py",
+        "task_id": "rsa-int2bytes-fill-size",
+        "task_type": "navigation_sensitive",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_transform",
+          "-k",
+          "test_raises_ValueError_when_negative_fill_size"
+        ],
+        "trusted_test_relpath": "tests/test_transform.py",
+        "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
+        "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+      }
+    ]
+  },
+  "protocol_hash": "c99cc8caf118fb6692c41db349b7f8284474663223090a39c5e45f5518ed6e12"
+}

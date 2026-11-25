@@ -126,6 +126,84 @@ class CodingToolExecutorTests(unittest.TestCase):
         self.assertEqual(res_fail["status"], "failed")
         self.assertFalse(res_fail["passed"])
 
+    def test_tool_pipeline_sequential_flow_and_safeguards(self) -> None:
+        """Deterministic offline pipeline test verifying read_file -> apply_patch -> run_tests flow and safeguards."""
+        telemetry_events = []
+        pipe_exec = CodingToolExecutor(
+            self.workspace,
+            self.test_command,
+            telemetry=telemetry_events,
+            allowed_source_prefixes=("test.py", "sub/"),
+        )
+
+        # 1. read_file
+        read_res = pipe_exec.execute("read_file", {"path": "test.py"})
+        self.assertIn("content", read_res)
+        self.assertIn("def foo():", read_res["content"])
+
+        # 2. apply_patch rejects editing test files
+        (self.workspace / "tests").mkdir()
+        (self.workspace / "tests" / "test_suite.py").write_text("def test_one(): pass\n", encoding="utf-8")
+        test_edit_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "tests/test_suite.py", "target": "pass", "replacement": "return"},
+        )
+        self.assertEqual(test_edit_res["status"], "error")
+        self.assertEqual(test_edit_res["error_type"], "PermissionError")
+        self.assertIn("forbidden", test_edit_res["error"])
+
+        # 3. apply_patch rejects non-allowlisted prefix
+        (self.workspace / "other.py").write_text("y = 1\n", encoding="utf-8")
+        pfx_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "other.py", "target": "y = 1", "replacement": "y = 2"},
+        )
+        self.assertEqual(pfx_res["status"], "error")
+        self.assertEqual(pfx_res["error_type"], "PermissionError")
+
+        # 4. apply_patch rejects missing target
+        missing_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "test.py", "target": "nonexistent_code()", "replacement": "new_code()"},
+        )
+        self.assertEqual(missing_res["status"], "error")
+        self.assertIn("not found", missing_res["error"].lower())
+
+        # 5. apply_patch rejects path traversal
+        traversal_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "../escape.py", "target": "a", "replacement": "b"},
+        )
+        self.assertEqual(traversal_res["status"], "error")
+        self.assertEqual(traversal_res["error_type"], "PermissionError")
+
+        # 6. apply_patch succeeds with exact unique target
+        patch_res = pipe_exec.execute(
+            "apply_patch",
+            {"path": "test.py", "target": "return 42\n", "replacement": "return 999\n"},
+        )
+        self.assertEqual(patch_res["status"], "success")
+        self.assertIn("test.py", pipe_exec.modified_files)
+        self.assertEqual((self.workspace / "test.py").read_text(encoding="utf-8"), "def foo():\n    return 999\n")
+
+        # 7. run_tests verifies fix
+        test_exec = CodingToolExecutor(
+            self.workspace,
+            ["python3", "-c", "with open('test.py') as f: assert '999' in f.read()"],
+            telemetry=telemetry_events,
+        )
+        run_res = test_exec.execute("run_tests", {})
+        self.assertEqual(run_res["status"], "passed")
+        self.assertTrue(run_res["passed"])
+
+        # 8. Telemetry integrity
+        self.assertIsNotNone(pipe_exec.telemetry)
+        self.assertGreater(len(pipe_exec.telemetry), 4)
+        for event in pipe_exec.telemetry:
+            self.assertIn(event.tool_name, ("read_file", "apply_patch", "run_tests", "list_files", "search_code"))
+            self.assertIsNotNone(event.arguments_sha256)
+            self.assertGreaterEqual(event.duration_ms, 0.0)
+
 
 class OllamaTargetAgentTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -335,7 +413,7 @@ class OllamaTargetAgentTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(truncated_responder))
-        config = OllamaAgentConfig(max_turns=3, allow_local_inference=True)
+        config = OllamaAgentConfig(max_turns=3, max_truncation_recoveries=0, allow_local_inference=True)
         agent = OllamaTargetAgent(config, http_client=client)
 
         run_result = agent.run_task(
@@ -416,11 +494,11 @@ class OllamaTargetAgentTests(unittest.TestCase):
         self.assertEqual(res_xml[0]["function"]["name"], "read_file")
         self.assertEqual(res_xml[0]["function"]["arguments"]["path"], "a.py")
 
-        # 3. Markdown ```json code block containing apply_patch dict
+        # 3. Markdown ```tool_call code block containing apply_patch dict
         md_msg = {
             "role": "assistant",
             "content": (
-                "Here is the patch:\n```json\n"
+                "Here is the patch:\n```tool_call\n"
                 "{\n  \"path\": \"rsa/core.py\",\n  \"target\": \"old\",\n  \"replacement\": \"new\"\n}\n```"
             ),
         }
@@ -429,14 +507,22 @@ class OllamaTargetAgentTests(unittest.TestCase):
         self.assertEqual(res_md[0]["function"]["name"], "apply_patch")
         self.assertEqual(res_md[0]["function"]["arguments"]["path"], "rsa/core.py")
 
-        # 4. Inline JSON with path and target
+        # 3b. Generic markdown ```json code block without tool_call identifier fails closed
+        generic_json_msg = {
+            "role": "assistant",
+            "content": (
+                "Here is the patch:\n```json\n"
+                "{\n  \"path\": \"rsa/core.py\",\n  \"target\": \"old\",\n  \"replacement\": \"new\"\n}\n```"
+            ),
+        }
+        self.assertEqual(_extract_tool_calls(generic_json_msg), [])
+
+        # 4. Inline JSON in prose fails closed (strict fail-closed boundary)
         inline_msg = {
             "role": "assistant",
             "content": "Applying: {\"path\": \"rsa/core.py\", \"target\": \"old\", \"replacement\": \"new\"}",
         }
-        res_inline = _extract_tool_calls(inline_msg)
-        self.assertEqual(len(res_inline), 1)
-        self.assertEqual(res_inline[0]["function"]["name"], "apply_patch")
+        self.assertEqual(_extract_tool_calls(inline_msg), [])
 
         # 5. Empty or plain text with no tool call
         plain_msg = {"role": "assistant", "content": "I am finished analyzing the code."}

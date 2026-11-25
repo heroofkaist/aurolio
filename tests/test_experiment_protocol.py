@@ -20,6 +20,7 @@ import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import httpx2
@@ -50,6 +51,23 @@ from tokenpilot.evidence import (
     verify_evidence_bundle,
 )
 from tokenpilot.ollama_agent import OllamaAgentConfig, OllamaTargetAgent
+
+
+def make_legacy_config(**kwargs: Any) -> OllamaAgentConfig:
+    """Construct an OllamaAgentConfig locked to versioned legacy execution semantics (0 recoveries)."""
+    opts: dict[str, Any] = {
+        "model": "qwen3:4b",
+        "max_turns": 6,
+        "timeout_seconds": 120.0,
+        "allow_local_inference": True,
+        "recovery_policy_version": "legacy",
+        "parser_policy_version": "legacy",
+        "max_truncation_recoveries": 0,
+        "max_no_tool_recoveries": 0,
+        "max_invalid_arg_recoveries": 0,
+    }
+    opts.update(kwargs)
+    return OllamaAgentConfig(**opts)
 
 
 def rehash_bundle(bundle_dir: Path) -> None:
@@ -206,12 +224,7 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(mock_agent_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
 
         orig_run_arm = runner.run_arm
@@ -263,12 +276,7 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(multi_turn_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
 
         proto = build_experiment_protocol(
@@ -344,12 +352,7 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(non_accessing_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
         proto = create_stage7_pilot_protocol()
         report = runner.run_protocol(proto)
@@ -381,12 +384,7 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(failing_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
         proto = create_stage7_pilot_protocol()
         report = runner.run_protocol(proto)
@@ -415,12 +413,7 @@ class ProtocolRunnerAndBudgetTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(high_token_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
         proto = create_stage7_pilot_protocol()
         report = runner.run_protocol(proto)
@@ -482,12 +475,7 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
             )
 
         client = httpx2.Client(transport=httpx2.MockTransport(faithful_agent_responder))
-        config = OllamaAgentConfig(
-            model="qwen3:4b",
-            max_turns=6,
-            timeout_seconds=120.0,
-            allow_local_inference=True,
-        )
+        config = make_legacy_config()
         runner = BenchmarkRunner(config, http_client=client)
         proto = create_stage7_pilot_protocol()
         report = runner.run_protocol(proto)
@@ -520,7 +508,7 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
         """Offline verifier fails closed when manifest protocol definition does not match hash."""
         # Use existing valid bundle test setup
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         # Minimal mock report with protocol
         def dummy_resp(req: httpx2.Request) -> httpx2.Response:
@@ -548,7 +536,7 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
     def test_verifier_catches_omitted_attempt_from_protocol_matrix(self) -> None:
         """Offline verifier fails closed if an attempt declared in the attempt matrix is missing."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def dummy_resp(req: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
@@ -575,7 +563,7 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
     def test_verifier_catches_unauthorized_cloud_billing_for_local_inference(self) -> None:
         """Verifier strictly rejects non-zero external API billing claims on local inference runs."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def dummy_resp(req: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
@@ -604,7 +592,7 @@ class ProtocolEvidenceBundleVerificationTests(unittest.TestCase):
     def test_verifier_catches_savings_claim_without_artifact_access(self) -> None:
         """Verifier strictly rejects bundles where savings are claimed without reading the optimization artifact."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def dummy_resp(req: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}})
@@ -694,6 +682,68 @@ class CliAuthorizationAndOptInTests(unittest.TestCase):
 
 
 class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
+    def test_token_reservation_caps_request_and_stops_before_next_turn(self) -> None:
+        calls = []
+
+        def respond(req: httpx2.Request) -> httpx2.Response:
+            calls.append(json.loads(req.read()))
+            return httpx2.Response(200, request=req, json={
+                "message": {"content": "", "tool_calls": [{
+                    "function": {"name": "read_file", "arguments": {"path": "rsa/transform.py"}},
+                }]},
+                "prompt_eval_count": 4000,
+                "eval_count": 100,
+            })
+
+        config = OllamaAgentConfig(max_turns=5, allow_local_inference=True)
+        with httpx2.Client(transport=httpx2.MockTransport(respond)) as client:
+            agent = OllamaTargetAgent(config, http_client=client)
+            with tempfile.TemporaryDirectory() as td:
+                workspace = Path(td)
+                shutil.copytree(TASK_INT2BYTES.repo_source, workspace, dirs_exist_ok=True)
+                run = agent.run_task(
+                    task_id=TASK_INT2BYTES.task_id,
+                    issue_description=TASK_INT2BYTES.description,
+                    test_command=TASK_INT2BYTES.test_command,
+                    workspace=workspace,
+                    max_tokens_budget=4200,
+                    max_context_tokens_per_turn=4096,
+                )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["options"]["num_ctx"], 4096)
+        self.assertEqual(calls[0]["options"]["num_predict"], 104)
+        self.assertEqual(run.input_tokens + run.output_tokens, 4100)
+        self.assertEqual(run.failure_reason, "token_budget_exceeded")
+
+    def test_context_reservation_refuses_malformed_provider_telemetry(self) -> None:
+        for payload, count in (
+            ([], 0),
+            ({"prompt_eval_count": True, "eval_count": 2}, 2),
+            ({"prompt_eval_count": 1000, "eval_count": 30, "message": []}, 1030),
+            ({"prompt_eval_count": 4000, "eval_count": 200}, 4200),
+        ):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as td:
+                workspace = Path(td)
+                shutil.copytree(TASK_INT2BYTES.repo_source, workspace, dirs_exist_ok=True)
+                transport = httpx2.MockTransport(
+                    lambda req, payload=payload: httpx2.Response(200, request=req, json=payload)
+                )
+                config = OllamaAgentConfig(max_turns=5, allow_local_inference=True)
+                with httpx2.Client(transport=transport) as client:
+                    agent = OllamaTargetAgent(config, http_client=client)
+                    run = agent.run_task(
+                        task_id=TASK_INT2BYTES.task_id,
+                        issue_description=TASK_INT2BYTES.description,
+                        test_command=TASK_INT2BYTES.test_command,
+                        workspace=workspace,
+                        max_tokens_budget=4200,
+                        max_context_tokens_per_turn=4096,
+                    )
+                self.assertEqual(run.turns, 1)
+                self.assertFalse(run.telemetry_complete)
+                self.assertEqual(run.failure_reason, "token_budget_unverified")
+                self.assertEqual(run.input_tokens + run.output_tokens, count)
+
     def test_intra_attempt_token_budget_crossing_halts_immediately(self) -> None:
         """When token consumption inside an attempt breaches the token budget, the agent halts before next tool/turn."""
         call_count = 0
@@ -773,7 +823,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_verifier_catches_token_budget_overflow_in_evidence_bundle(self) -> None:
         """Verifier strictly rejects bundles where cumulative tokens exceed max_total_tokens budget."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def dummy_resp(req: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(200, request=req, json={"model": "qwen3:4b", "message": {"content": "ok"}, "prompt_eval_count": 50, "eval_count": 20})
@@ -807,7 +857,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_frozen_task_conditions_integrity_checks(self) -> None:
         """Runner strictly verifies executed task matches frozen spec (command, description, allowlist)."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
         dummy_client = httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, request=r, json={"model": "qwen3:4b", "message": {"content": "ok"}})))
 
         # 1. Modified description / prompt hash
@@ -869,7 +919,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_source_code_modification_fails_preflight(self) -> None:
         """Modifying source code under allowed_source_prefixes without modifying tests fails preflight verification."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
         dummy_client = httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, request=r, json={"model": "qwen3:4b", "message": {"content": "ok"}})))
 
         with tempfile.TemporaryDirectory() as td:
@@ -918,7 +968,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_single_task_pilot_classified_smoke_only_and_refuses_generalizable_savings(self) -> None:
         """Single-task pilot is scientifically classified as smoke_only and refuses generalizable savings."""
         proto = create_stage7_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def passing_responder(req: httpx2.Request) -> httpx2.Response:
             body = json.loads(req.read().decode("utf-8"))
@@ -949,6 +999,8 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
 
         client = httpx2.Client(transport=httpx2.MockTransport(passing_responder))
         runner = BenchmarkRunner(config, http_client=client)
+        with self.assertRaisesRegex(ValueError, "single_task_run"):
+            runner.run_comparison(protocol=proto, require_sealed_holdout=True)
         report = runner.run_protocol(proto)
 
         # 1. Scientific mode classification
@@ -1126,7 +1178,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_active_static_offline_evidence_verification_and_claim_enforcement(self) -> None:
         """When active_static executes, reads CATALOG.md, and exports evidence, bundle passes audit."""
         proto = create_stage7_active_static_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def responder(req: httpx2.Request) -> httpx2.Response:
             body = json.loads(req.read().decode("utf-8"))
@@ -1177,7 +1229,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_active_static_refuses_savings_if_catalog_not_read_even_if_tests_pass(self) -> None:
         """active_static arm is strictly ineligible for savings if it passes tests but never reads CATALOG.md."""
         proto = create_stage7_active_static_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def responder_without_reading_catalog(req: httpx2.Request) -> httpx2.Response:
             body = json.loads(req.read().decode("utf-8"))
@@ -1254,7 +1306,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
         rehashed_proto = ExperimentProtocol.from_dict(proto_dict)
         self.assertEqual(rehashed_proto.protocol_hash, rehashed_proto.compute_protocol_hash())
 
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
         runner = BenchmarkRunner(config)
         with self.assertRaises(ValueError) as ctx:
             runner.run_protocol(rehashed_proto)
@@ -1264,7 +1316,7 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
     def test_catalog_materialization_overhead_measured_and_deducted_in_economics(self) -> None:
         """CATALOG.md materialization overhead is measured, included in accounting, and deducted from net savings."""
         proto = create_stage7_active_static_pilot_protocol()
-        config = OllamaAgentConfig(model="qwen3:4b", max_turns=6, timeout_seconds=120.0, allow_local_inference=True)
+        config = make_legacy_config()
 
         def mock_responder(req: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(
@@ -1312,6 +1364,39 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
             self.assertTrue(res.valid, f"Verification failed with: {res.errors}")
         client.close()
 
+    def test_legacy_protocol_replay_rejects_upgraded_recovery_semantics(self) -> None:
+        """Prove that attempting to execute a legacy protocol with upgraded recovery semantics fails closed."""
+        proto = create_stage7_pilot_protocol()
+        # Default config has upgraded recovery (recovery_policy_version="stage7.3-recovery-v1", max_truncation_recoveries=1)
+        upgraded_config = OllamaAgentConfig(
+            model="qwen3:4b",
+            max_turns=6,
+            timeout_seconds=120.0,
+            allow_local_inference=True,
+        )
+        dummy_client = httpx2.Client(
+            transport=httpx2.MockTransport(lambda r: httpx2.Response(200, request=r, json={"model": "qwen3:4b", "message": {"content": "ok"}}))
+        )
+        runner = BenchmarkRunner(upgraded_config, http_client=dummy_client)
+        with self.assertRaises(ValueError) as ctx:
+            runner.run_protocol(proto)
+        self.assertIn("cannot silently adopt upgraded recovery semantics", str(ctx.exception))
+        self.assertIn("recovery_policy_version='legacy'", str(ctx.exception))
+        dummy_client.close()
+
+    def test_cli_legacy_protocol_replay_requires_explicit_flag(self) -> None:
+        """CLI benchmark fails closed when executing legacy protocol without --allow-legacy-replay."""
+        with patch("sys.argv", ["tokenpilot", "benchmark", "--protocol-preset", "stage7-pilot", "--allow-local-inference"]):
+            with self.assertRaises(RuntimeError) as ctx:
+                main()
+            self.assertIn("lacks explicit recovery policy versions", str(ctx.exception))
+            self.assertIn("--allow-legacy-replay", str(ctx.exception))
+
+    def test_cli_legacy_protocol_replay_with_flag_succeeds_dry_run(self) -> None:
+        """CLI benchmark with --allow-legacy-replay executes under legacy mode."""
+        with patch("sys.argv", ["tokenpilot", "benchmark", "--protocol-preset", "stage7-pilot", "--allow-local-inference", "--allow-legacy-replay", "--dry-run"]):
+            main()
+
     def test_cli_preset_stage7_active_static_pilot_conflicts_fail_closed(self) -> None:
         """Conflicting CLI options with --protocol-preset stage7-active-static-pilot fail closed without network calls."""
         conflicts = [
@@ -1324,6 +1409,21 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     main(args)
                 self.assertIn("Conflicting options for --protocol-preset stage7-active-static-pilot", str(ctx.exception))
+
+    def test_cli_preset_stage7_reliable_pilot_conflicts_fail_closed(self) -> None:
+        """Conflicting CLI options with --protocol-preset stage7-reliable-pilot fail closed without network calls."""
+        conflicts = [
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--repetitions", "2", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--condition", "baseline", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--max-turns", "4", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--timeout", "60", "--allow-local-inference"],
+            ["benchmark", "--protocol-preset", "stage7-reliable-pilot", "--task", "tinydb-storage-readonly-write", "--allow-local-inference"],
+        ]
+        for args in conflicts:
+            with patch("httpx2.Client", side_effect=AssertionError("Network call attempted")):
+                with self.assertRaises(ValueError) as ctx:
+                    main(args)
+                self.assertIn("Conflicting options for --protocol-preset stage7-reliable-pilot", str(ctx.exception))
 
 
 if __name__ == "__main__":

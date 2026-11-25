@@ -36,6 +36,7 @@ from .tasks import (
     DEFAULT_VALIDATION_TASKS,
     CodingTask,
     get_task_by_id,
+    validate_split_isolation,
 )
 
 LOCAL_COMPUTE_USD_PER_HOUR = Decimal("2.00")
@@ -98,11 +99,30 @@ def prepare_benchmark_workspace(
     shutil.copytree(repo_source, target_workspace, dirs_exist_ok=True)
     snapshot = WorkspaceSnapshot.capture(target_workspace)
 
-    if condition in ("baseline", "no_change"):
+    if condition in (
+        "baseline",
+        "no_change",
+        "prompt_control",
+        "search_first_control",
+        "legacy_editing",
+        "structured_editing",
+        "structured_v2_editing",
+        "minimal_error_hint",
+        "cheap_symbol_lookup",
+        "adaptive_contextual_retrieval",
+        "contextual_retrieval",
+    ):
         # Pure repo environment; no navigation index files added
         return None
 
-    if condition in ("static", "static_catalog", "active_static", "active_static_catalog"):
+    if condition in (
+        "static",
+        "static_catalog",
+        "passive_static",
+        "passive_static_catalog",
+        "active_static",
+        "active_static_catalog",
+    ):
         t0 = time.perf_counter()
         catalog_md = render_catalog_markdown(snapshot)
         rendered_hash = hashlib.sha256(catalog_md.encode("utf-8")).hexdigest()
@@ -127,7 +147,11 @@ def prepare_benchmark_workspace(
             "source": (
                 "deterministic_active_static_baseline"
                 if "active_static" in condition
-                else ("selected_static_catalog" if condition == "static_catalog" else "deterministic_static_baseline")
+                else (
+                    "selected_static_catalog"
+                    if condition in ("static_catalog", "passive_static_catalog")
+                    else "deterministic_static_baseline"
+                )
             ),
             "target_artifact_validated": True,
             "materialization_elapsed_ms": mat_ms,
@@ -269,6 +293,11 @@ class ConditionSummary:
     estimated_cache_adjusted_cost_usd: str | None = None
     navigation_artifacts_accessed: int = 0
     total_navigation_artifact_reads: int = 0
+    localized_target_count: int = 0
+    total_patches_applied: int = 0
+    valid_patch_count: int = 0
+    valid_patch_rate: float = 0.0
+    target_localization_rate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -457,6 +486,22 @@ class BenchmarkRunner:
 
         return True, None, "independent_benchmark"
 
+    def _artifact_time_ms(self, run: CodingAgentRun) -> float:
+        key = f"{run.condition}:{run.task_id}:{run.repetition}"
+        metadata = self.materialized_artifacts.get(key, {})
+        return float(metadata.get("materialization_elapsed_ms", 0.0))
+
+    def _materialization_costs(
+        self, condition_runs: Mapping[str, Sequence[CodingAgentRun]]
+    ) -> dict[str, Decimal]:
+        return {
+            condition: (
+                Decimal(str(round(sum(self._artifact_time_ms(run) for run in runs) / 1000, 4)))
+                / Decimal(3600) * self.compute_rate
+            )
+            for condition, runs in condition_runs.items()
+        }
+
     def run_arm(
         self,
         condition: str,
@@ -471,15 +516,22 @@ class BenchmarkRunner:
         authorize_prefix_expansion: bool = False,
         task_treatments: Mapping[str, str] | None = None,
         max_tokens_budget: int | None = None,
+        max_context_tokens_per_turn: int | None = None,
         max_compute_cost_usd: Decimal | None = None,
         max_turns_budget: int | None = None,
+        system_prompt: str | None = None,
+        user_prompt_template: str | None = None,
+        active_static_user_prompt_template: str | None = None,
+        prompt_control_user_prompt_template: str | None = None,
+        condition_prompts: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> list[CodingAgentRun]:
         target_tasks = tuple(tasks) if tasks is not None else self.tasks
         runs: list[CodingAgentRun] = []
         with OllamaTargetAgent(self.config, http_client=self.http_client) as agent:
             for task in target_tasks:
                 task_repo_source = getattr(task, "repo_source", None) or self.repo_source
-                task_test_source = trusted_test_source or task_repo_source
+                private = task.sealed_grader
+                task_test_source = None if private else trusted_test_source or task_repo_source
 
                 # Resolve allowed_source_prefixes: every task uses its own security policy by default.
                 # Explicit overrides are strictly checked to ensure they do not expand access beyond the
@@ -516,8 +568,11 @@ class BenchmarkRunner:
                         selected_candidate=selected_candidate,
                         allow_cross_repo=True,
                     )
+                    artifact_key = f"{condition}:{task.task_id}:{repetition}"
                     if artifact_meta:
-                        self.materialized_artifacts[f"{condition}:{task.task_id}:{repetition}"] = artifact_meta
+                        self.materialized_artifacts[artifact_key] = artifact_meta
+                    else:
+                        self.materialized_artifacts.pop(artifact_key, None)
 
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
@@ -526,17 +581,25 @@ class BenchmarkRunner:
                         test_command=task.test_command,
                         workspace=workspace,
                         condition=condition,
+                        target_file=getattr(task, "target_file", None),
                         deadline=deadline,
                         allowed_source_prefixes=task_allowed_prefixes,
                         trusted_test_source=task_test_source,
+                        sealed_grader=private.grade if private else None,
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,
                         effective_treatment=effective_task_condition,
                         max_tokens_budget=max_tokens_budget,
+                        max_context_tokens_per_turn=max_context_tokens_per_turn,
                         max_compute_cost_usd=max_compute_cost_usd,
                         compute_rate=self.compute_rate,
                         max_turns_budget=max_turns_budget,
+                        system_prompt=system_prompt,
+                        user_prompt_template=user_prompt_template,
+                        active_static_user_prompt_template=active_static_user_prompt_template,
+                        prompt_control_user_prompt_template=prompt_control_user_prompt_template,
+                        condition_prompts=condition_prompts,
                     )
                     runs.append(run_result)
         return runs
@@ -679,7 +742,7 @@ class BenchmarkRunner:
         static_total_tokens = static_input_tokens + static_output_tokens
         static_tools = sum(r.tool_calls for r in val_static_runs)
         val_eval_tokens += static_total_tokens
-        val_eval_ms += sum(r.wall_clock_ms for r in val_static_runs)
+        val_eval_ms += sum(r.wall_clock_ms + self._artifact_time_ms(r) for r in val_static_runs)
 
         validation_records["competing_strategy:static"] = {
             "tasks_attempted": len(val_static_runs),
@@ -724,7 +787,7 @@ class BenchmarkRunner:
             c_total_tokens = c_input_tokens + c_output_tokens
             c_tools = sum(r.tool_calls for r in cand_runs)
             val_eval_tokens += c_total_tokens
-            val_eval_ms += sum(r.wall_clock_ms for r in cand_runs)
+            val_eval_ms += sum(r.wall_clock_ms + self._artifact_time_ms(r) for r in cand_runs)
 
             c_summary = {
                 "candidate_id": cand.candidate_id,
@@ -871,6 +934,8 @@ class BenchmarkRunner:
         protocol: ExperimentProtocol,
         *,
         deadline: float | None = None,
+        require_sealed_holdout: bool = False,
+        sealed_tasks: Mapping[str, CodingTask] | None = None,
     ) -> BenchmarkReport:
         """Execute a frozen, reproducible benchmark protocol strictly according to commitments.
 
@@ -884,6 +949,24 @@ class BenchmarkRunner:
         - Disallows false or unearned savings claims.
         """
         # 1. Pre-flight verification
+        is_legacy = (
+            "recovery_policy_version" not in protocol.runtime_config
+            or protocol.runtime_config.get("recovery_policy_version") == "legacy"
+        )
+        if is_legacy and (
+            self.config.recovery_policy_version != "legacy"
+            or self.config.max_truncation_recoveries > 0
+            or self.config.max_no_tool_recoveries > 0
+            or self.config.max_invalid_arg_recoveries > 0
+        ):
+            raise ValueError(
+                f"Legacy protocol '{protocol.protocol_id}' cannot silently adopt upgraded recovery semantics "
+                f"(runner recovery_policy_version={self.config.recovery_policy_version!r}, "
+                f"max_truncation_recoveries={self.config.max_truncation_recoveries}). "
+                "Replay under legacy semantics requires recovery_policy_version='legacy' with 0 recoveries, "
+                "or migrate the protocol to current recovery semantics."
+            )
+
         cfg_mismatches = protocol.validate_runtime_config(self.config)
         if cfg_mismatches:
             raise ValueError(
@@ -899,6 +982,12 @@ class BenchmarkRunner:
         # 2. Resolve tasks and validate against frozen specifications
         task_map: dict[str, CodingTask] = {}
         for t_spec in protocol.tasks:
+            if t_spec.independent_audit_sha256:
+                task = (sealed_tasks or {}).get(t_spec.task_id)
+                if task is None or t_spec.split != "holdout":
+                    raise ValueError(f"Task '{t_spec.task_id}': missing a qualified sealed holdout")
+                task_map[t_spec.task_id] = task
+                continue
             try:
                 task_map[t_spec.task_id] = get_task_by_id(t_spec.task_id)
             except KeyError:
@@ -927,15 +1016,36 @@ class BenchmarkRunner:
                 "classified as exploratory smoke_only, not an independent generalization holdout"
             )
             benchmark_mode = "smoke_only"
-        elif len(protocol_holdout_ids) <= 1:
+        elif len(protocol.tasks) <= 1:
             is_sealed = False
             unsealed_reason = "single_task_run: train, validation, and holdout cannot be scientifically isolated on a single task"
             benchmark_mode = "smoke_only"
+        elif len(protocol_holdout_ids) == 0:
+            is_sealed = False
+            unsealed_reason = "no_holdout_tasks_evaluated: run evaluated only training, development, or validation tasks"
+            benchmark_mode = "smoke_only"
+        elif len(protocol_holdout_ids) == 1:
+            is_sealed = False
+            unsealed_reason = "incomplete_holdout_split: holdout split contains fewer than 2 tasks; cannot claim independent generalization"
+            benchmark_mode = "smoke_only"
+
+        if is_sealed:
+            protocol_split_violations = validate_split_isolation(protocol.tasks)
+            if protocol_split_violations:
+                is_sealed = False
+                unsealed_reason = f"split_contamination: {'; '.join(protocol_split_violations)}"
+                benchmark_mode = "smoke_only"
+
+        if require_sealed_holdout and not is_sealed:
+            raise ValueError(f"Cannot execute sealed holdout: {unsealed_reason}")
 
         # 4. Budget limits and monotonic deadline
+        if not protocol.has_bounded_resources():
+            raise ValueError("Frozen protocol requires positive finite resource budgets")
         max_total_turns = protocol.budgets.get("max_total_turns")
         max_total_wall_sec = protocol.budgets.get("max_total_wall_clock_seconds")
         max_total_tokens = protocol.budgets.get("max_total_tokens")
+        max_context_tokens = protocol.budgets.get("max_context_tokens_per_turn")
         max_compute_usd_val = protocol.budgets.get("max_estimated_compute_usd")
         max_compute_usd = Decimal(str(max_compute_usd_val)) if max_compute_usd_val else None
 
@@ -949,6 +1059,7 @@ class BenchmarkRunner:
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in protocol.conditions}
         cumulative_turns = 0
         cumulative_tokens = 0
+        token_budget_unverified = False
         cumulative_wall_ms = 0.0
         cumulative_compute_usd = Decimal("0.0")
 
@@ -964,13 +1075,18 @@ class BenchmarkRunner:
 
             # Check if budgets are already exhausted before starting this attempt
             deadline_hit = effective_deadline is not None and time.perf_counter() >= effective_deadline
-            tokens_hit = max_total_tokens is not None and cumulative_tokens >= max_total_tokens
+            tokens_hit = (
+                max_total_tokens is not None
+                and max_total_tokens - cumulative_tokens <= (max_context_tokens or 0)
+            )
             turns_hit = max_total_turns is not None and cumulative_turns >= max_total_turns
             compute_hit = max_compute_usd is not None and cumulative_compute_usd >= max_compute_usd
 
-            if deadline_hit or tokens_hit or turns_hit or compute_hit:
+            if token_budget_unverified or deadline_hit or tokens_hit or turns_hit or compute_hit:
                 fail_reason = (
-                    "deadline_exceeded"
+                    "token_budget_unverified"
+                    if token_budget_unverified
+                    else "deadline_exceeded"
                     if deadline_hit
                     else (
                         "token_budget_exceeded"
@@ -1020,6 +1136,12 @@ class BenchmarkRunner:
             remaining_turns = (max_total_turns - cumulative_turns) if max_total_turns is not None else None
             remaining_compute = (max_compute_usd - cumulative_compute_usd) if max_compute_usd is not None else None
 
+            proto_sys_prompt = protocol.canonical_prompts.get("system_prompt")
+            proto_user_template = protocol.canonical_prompts.get("user_prompt_template")
+            proto_act_template = protocol.canonical_prompts.get("active_static_user_prompt_template")
+            proto_pc_template = protocol.canonical_prompts.get("prompt_control_user_prompt_template")
+            proto_arm_prompts = protocol.canonical_prompts.get("arm_prompts")
+
             arm_runs = self.run_arm(
                 condition,
                 tasks=[task_obj],
@@ -1027,12 +1149,20 @@ class BenchmarkRunner:
                 split=t_spec.split,
                 deadline=effective_deadline,
                 max_tokens_budget=remaining_tokens,
+                max_context_tokens_per_turn=max_context_tokens,
                 max_compute_cost_usd=remaining_compute,
                 max_turns_budget=remaining_turns,
+                system_prompt=proto_sys_prompt,
+                user_prompt_template=proto_user_template,
+                active_static_user_prompt_template=proto_act_template,
+                prompt_control_user_prompt_template=proto_pc_template,
+                condition_prompts=proto_arm_prompts,
             )
             for r in arm_runs:
                 cumulative_turns += r.turns
                 cumulative_tokens += r.input_tokens + r.output_tokens
+                if max_context_tokens is not None and not r.telemetry_complete:
+                    token_budget_unverified = True
                 cumulative_wall_ms += r.wall_clock_ms
                 cumulative_compute_usd += (Decimal(str(r.wall_clock_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
                 all_runs.append(r)
@@ -1067,6 +1197,11 @@ class BenchmarkRunner:
             )
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+            loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            loc_rate = loc_count / attempted if attempted else 0.0
+            patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
+            valid_patches = sum(1 for r in runs if getattr(r, "valid_patch_submitted", False))
+            valid_rate = valid_patches / attempted if attempted else 0.0
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1090,6 +1225,11 @@ class BenchmarkRunner:
                 estimated_cache_adjusted_cost_usd=None,
                 navigation_artifacts_accessed=nav_accessed,
                 total_navigation_artifact_reads=nav_reads,
+                localized_target_count=loc_count,
+                total_patches_applied=patches_applied,
+                valid_patch_count=valid_patches,
+                valid_patch_rate=valid_rate,
+                target_localization_rate=loc_rate,
             )
 
         # 6. Per-task results
@@ -1127,11 +1267,35 @@ class BenchmarkRunner:
         measurable_run = len(all_runs) > 0 and all(r.telemetry_complete for r in all_runs)
 
         # 7. Delta vs Baseline
-        base_summary = summaries.get("baseline")
+        base_summary = summaries.get("baseline") or summaries.get("legacy_editing")
         treatment_cond = (
             "active_static"
             if "active_static" in summaries
-            else ("static" if "static" in summaries else next((c for c in protocol.conditions if c != "baseline"), "static"))
+            else (
+                "adaptive_contextual_retrieval"
+                if "adaptive_contextual_retrieval" in summaries
+                else (
+                    "cheap_symbol_lookup"
+                    if "cheap_symbol_lookup" in summaries
+                    else (
+                        "minimal_error_hint"
+                        if "minimal_error_hint" in summaries
+                        else (
+                            "static"
+                            if "static" in summaries
+                            else (
+                                "structured_v2_editing"
+                                if "structured_v2_editing" in summaries
+                                else (
+                                    "structured_editing"
+                                    if "structured_editing" in summaries
+                                    else next((c for c in protocol.conditions if c not in ("baseline", "legacy_editing")), "static")
+                                )
+                            )
+                        )
+                    )
+                )
+            )
         )
         tp_summary = summaries.get(treatment_cond)
 
@@ -1139,21 +1303,32 @@ class BenchmarkRunner:
         delta_vs_static: dict[str, Any] = {}
         comparison_eligible = False
 
-        treatment_mat_ms = sum(
-            float(meta.get("materialization_elapsed_ms", 0.0))
-            for k, meta in self.materialized_artifacts.items()
-            if k.startswith(f"{treatment_cond}:")
-        )
+        materialization_costs = self._materialization_costs(condition_runs)
+        treatment_runs = condition_runs.get(treatment_cond, [])
+        treatment_mat_ms = sum(self._artifact_time_ms(run) for run in treatment_runs)
         treatment_mat_sec = round(treatment_mat_ms / 1000.0, 4)
-        overhead_compute_usd = (Decimal(str(treatment_mat_sec)) / Decimal(3600)) * self.compute_rate
+        overhead_compute_usd = materialization_costs.get(treatment_cond, Decimal(0))
+
+        gate_runtime_ms = sum(getattr(r, "adaptive_gate_overhead_ms", 0.0) for r in treatment_runs)
+        gate_runtime_sec = round(gate_runtime_ms / 1000.0, 4)
+        gate_runtime_usd = (Decimal(str(gate_runtime_sec)) / Decimal(3600)) * self.compute_rate
+        gate_interventions = sum(getattr(r, "adaptive_gate_interventions", 0) for r in treatment_runs)
 
         overhead_info = {
             "candidate_selected": None,
             "optimization_measured": True,
-            "overhead_elapsed_ms": round(treatment_mat_ms, 2),
-            "overhead_wall_clock_seconds": treatment_mat_sec,
-            "overhead_compute_cost_usd": f"{overhead_compute_usd:.6f}",
-            "overhead_local_compute_usd": f"{overhead_compute_usd:.6f}",
+            "overhead_elapsed_ms": round(treatment_mat_ms + gate_runtime_ms, 2),
+            "overhead_wall_clock_seconds": round(treatment_mat_sec + gate_runtime_sec, 4),
+            "overhead_compute_cost_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "overhead_local_compute_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "gate_runtime_overhead_ms": round(gate_runtime_ms, 2),
+            "gate_runtime_overhead_seconds": gate_runtime_sec,
+            "gate_runtime_compute_usd": f"{gate_runtime_usd:.6f}",
+            "gate_interventions_count": gate_interventions,
+            "gate_already_included_in_wall_clock": True,
+            "materialization_compute_usd_by_condition": {
+                condition: f"{cost:.6f}" for condition, cost in materialization_costs.items()
+            },
             "research_trace_collection": {"compute_usd": "0.000000", "elapsed_ms": 0.0, "tokens": 0},
             "researcher_and_screening_tokens": 0,
             "researcher_inference": {
@@ -1164,12 +1339,32 @@ class BenchmarkRunner:
                 "tokens": 0,
             },
             "strategy": (
-                "deterministic_active_static_catalog"
-                if "active_static" in treatment_cond
-                else "deterministic_static_catalog"
+                "adaptive_contextual_retrieval"
+                if "adaptive_contextual_retrieval" in treatment_cond
+                else (
+                    "cheap_symbol_lookup"
+                    if "cheap_symbol_lookup" in treatment_cond
+                    else (
+                        "minimal_error_hint"
+                        if "minimal_error_hint" in treatment_cond
+                        else (
+                            "deterministic_active_static_catalog"
+                            if "active_static" in treatment_cond
+                            else (
+                                "session_scoped_structured_editing"
+                                if "structured_v2" in treatment_cond
+                                else (
+                                    "structured_line_editing"
+                                    if "structured_editing" in treatment_cond
+                                    else "deterministic_static_catalog"
+                                )
+                            )
+                        )
+                    )
+                )
             ),
-            "total_overhead_compute_usd": f"{overhead_compute_usd:.6f}",
-            "total_overhead_elapsed_ms": round(treatment_mat_ms, 2),
+            "total_overhead_compute_usd": f"{(overhead_compute_usd + gate_runtime_usd):.6f}",
+            "total_overhead_elapsed_ms": round(treatment_mat_ms + gate_runtime_ms, 2),
             "total_overhead_tokens": 0,
             "validation_evaluations": {
                 "compute_usd": "0.000000",
@@ -1178,6 +1373,10 @@ class BenchmarkRunner:
                 "tokens": 0,
             },
         }
+
+        if tp_summary is not None:
+            overhead_info["treatment_condition"] = tp_summary.condition
+            overhead_info["incremental_overhead_compute_usd"] = f"{overhead_compute_usd:.6f}"
 
         if base_summary and tp_summary:
             input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
@@ -1212,8 +1411,9 @@ class BenchmarkRunner:
 
             cache_complete_both = base_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
 
-            savings_eligible = True
-            ineligible_reasons = []
+            readiness_only = protocol.acceptance_criteria.get("readiness_only") is True
+            savings_eligible = not readiness_only
+            ineligible_reasons = ["Frozen holdout readiness pilot"] if readiness_only else []
 
             if benchmark_mode == "smoke_only":
                 savings_eligible = False
@@ -1237,7 +1437,7 @@ class BenchmarkRunner:
             acc_crit = protocol.acceptance_criteria
             if (
                 acc_crit.get("require_artifact_access_for_advantage", True)
-                and tp_summary.condition in ("static", "static_catalog", "active_static", "active_static_catalog")
+                and tp_summary.condition in ("static", "static_catalog", "passive_static", "passive_static_catalog", "active_static", "active_static_catalog")
                 and tp_summary.navigation_artifacts_accessed == 0
             ):
                 savings_eligible = False
@@ -1251,13 +1451,17 @@ class BenchmarkRunner:
 
             comparison_eligible = (
                 benchmark_mode == "independent_benchmark"
+                and not readiness_only
                 and measurable_run
                 and base_summary.tasks_attempted > 0
                 and tp_summary.tasks_attempted > 0
                 and success_diff >= 0
                 and tp_summary.tasks_passed > 0
             )
-            positive_net_savings = comparison_eligible and savings_eligible and (gross_total_token_savings > 0)
+            positive_net_savings = (
+                comparison_eligible and savings_eligible
+                and gross_total_token_savings > 0 and net_economic_savings_usd > 0
+            )
 
             delta_vs_base = {
                 "base_compute_usd": f"{base_compute_usd:.6f}",
@@ -1298,29 +1502,49 @@ class BenchmarkRunner:
         serialized_runs = [
             {
                 "accessed_navigation_artifact": r.accessed_navigation_artifact,
+                "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": getattr(r, "adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": getattr(r, "adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": getattr(r, "adaptive_gate_triggered", False),
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
                 "cache_telemetry_complete": r.cache_telemetry_complete,
                 "cached_tokens": r.cached_tokens,
                 "condition": r.condition,
+                "distinct_files_read": list(getattr(r, "distinct_files_read", ())),
                 "effective_treatment": r.effective_treatment or r.condition,
                 "failed_tool_calls": r.failed_tool_calls,
                 "failure_reason": r.failure_reason,
+                "first_catalog_read_turn": getattr(r, "first_catalog_read_turn", None),
                 "input_tokens": r.input_tokens,
                 "integrity_verified": r.integrity_verified,
+                "localized_target_file": getattr(r, "localized_target_file", False),
+                "model": getattr(r, "model", None),
+                "model_digest": getattr(r, "model_digest", None),
                 "model_duration_ms": r.model_duration_ms,
                 "modified_files": list(r.modified_files),
+                "native_tool_calls": getattr(r, "native_tool_calls", 0),
+                "content_json_tool_calls": getattr(r, "content_json_tool_calls", 0),
+                "envelope_tool_calls": getattr(r, "envelope_tool_calls", 0),
                 "navigation_artifact_access_count": r.navigation_artifact_access_count,
                 "navigation_artifact_paths": list(r.navigation_artifact_paths),
                 "output_tokens": r.output_tokens,
+                "patch_applied_count": getattr(r, "patch_applied_count", 0),
+                "recovery_attempts": getattr(r, "recovery_attempts", 0),
                 "repetition": r.repetition,
+                "search_tool_calls": getattr(r, "search_tool_calls", 0),
                 "split": r.split,
                 "success": r.success,
                 "task_id": r.task_id,
                 "telemetry_complete": r.telemetry_complete,
+                "tokens_before_first_target_read": getattr(r, "tokens_before_first_target_read", None),
                 "tool_calls": r.tool_calls,
                 "turn_diagnostics": [asdict(d) for d in r.turn_diagnostics],
                 "turns": r.turns,
                 "uncached_tokens": r.uncached_tokens,
+                "valid_patch_submitted": getattr(r, "valid_patch_submitted", False),
+                "execution_phase": getattr(r, "execution_phase", "INITIAL"),
+                "first_target_read_turn": getattr(r, "first_target_read_turn", None),
                 "wall_clock_ms": r.wall_clock_ms,
             }
             for r in all_runs
@@ -1352,11 +1576,63 @@ class BenchmarkRunner:
             optimization_overhead=overhead_info,
             tokenpilot_delta_vs_baseline=delta_vs_base,
             tokenpilot_delta_vs_static=delta_vs_static,
-            selected_decision="active_static" if "active_static" in protocol.conditions else "static",
+            selected_decision=(
+                "active_static"
+                if "active_static" in protocol.conditions
+                else (
+                    "adaptive_contextual_retrieval"
+                    if "adaptive_contextual_retrieval" in protocol.conditions
+                    else (
+                        "cheap_symbol_lookup"
+                        if "cheap_symbol_lookup" in protocol.conditions
+                        else (
+                            "minimal_error_hint"
+                            if "minimal_error_hint" in protocol.conditions
+                            else (
+                                "static"
+                                if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                                else (
+                                    "structured_v2_editing"
+                                    if "structured_v2_editing" in protocol.conditions
+                                    else (
+                                        "structured_editing"
+                                        if "structured_editing" in protocol.conditions
+                                        else "no_change"
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            ),
             selection_rationale=(
                 "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy"
                 if "active_static" in protocol.conditions
-                else "Frozen experiment protocol deterministic STATIC navigation strategy"
+                else (
+                    "Frozen experiment protocol adaptive contextual retrieval evaluation"
+                    if "adaptive_contextual_retrieval" in protocol.conditions
+                    else (
+                        "Frozen experiment protocol cheap symbol lookup evaluation"
+                        if "cheap_symbol_lookup" in protocol.conditions
+                        else (
+                            "Frozen experiment protocol minimal error hint evaluation"
+                            if "minimal_error_hint" in protocol.conditions
+                            else (
+                                "Frozen experiment protocol deterministic STATIC navigation strategy"
+                                if any(c in protocol.conditions for c in ("static", "static_catalog", "passive_static"))
+                                else (
+                                    "Frozen experiment protocol session-scoped structured editing evaluation"
+                                    if "structured_v2_editing" in protocol.conditions
+                                    else (
+                                        "Frozen experiment protocol structured line editing evaluation"
+                                        if "structured_editing" in protocol.conditions
+                                        else "Frozen experiment protocol baseline comparison"
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
             ),
             validation_evaluations={},
             selected_candidate=None,
@@ -1386,7 +1662,9 @@ class BenchmarkRunner:
         deadline: float | None = None,
     ) -> BenchmarkReport:
         if protocol is not None:
-            return self.run_protocol(protocol, deadline=deadline)
+            return self.run_protocol(
+                protocol, deadline=deadline, require_sealed_holdout=require_sealed_holdout
+            )
         effective_conditions = list(conditions)
         active_candidate = selected_candidate
         overhead_info: dict[str, Any] = {}
@@ -1397,6 +1675,20 @@ class BenchmarkRunner:
 
         # Holdout isolation check
         is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
+        if is_sealed:
+            holdout_specs = [
+                {
+                    "task_id": task.task_id,
+                    "split": "holdout",
+                    "prior_evaluation_exposure": task.prior_evaluation_exposure,
+                }
+                for task in self.holdout_tasks
+            ]
+            holdout_violations = validate_split_isolation(holdout_specs)
+            if holdout_violations:
+                is_sealed = False
+                unsealed_reason = f"split_contamination: {'; '.join(holdout_violations)}"
+                benchmark_mode = "smoke_only"
         if require_sealed_holdout and not is_sealed:
             raise ValueError(
                 f"Cannot execute sealed holdout with non-disjoint or invalid task splits: {unsealed_reason}"
@@ -1659,6 +1951,9 @@ class BenchmarkRunner:
                 "candidate_selected": candidate_meta,
             }
 
+        # Keep the attempt ledger scoped to this comparison.
+        self.materialized_artifacts.clear()
+
         # Independent holdout evaluation: evaluate strictly on holdout_tasks (never reuse training runs)
         all_runs: list[CodingAgentRun] = []
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in effective_conditions}
@@ -1707,6 +2002,11 @@ class BenchmarkRunner:
             )
             nav_accessed = sum(1 for r in runs if r.accessed_navigation_artifact)
             nav_reads = sum(r.navigation_artifact_access_count for r in runs)
+            loc_count = sum(1 for r in runs if getattr(r, "localized_target_file", False))
+            loc_rate = loc_count / attempted if attempted else 0.0
+            patches_applied = sum(getattr(r, "patch_applied_count", 0) for r in runs)
+            valid_patches = sum(1 for r in runs if getattr(r, "valid_patch_submitted", False))
+            valid_rate = valid_patches / attempted if attempted else 0.0
 
             summaries[cond] = ConditionSummary(
                 condition=cond,
@@ -1730,6 +2030,11 @@ class BenchmarkRunner:
                 estimated_cache_adjusted_cost_usd=None,
                 navigation_artifacts_accessed=nav_accessed,
                 total_navigation_artifact_reads=nav_reads,
+                localized_target_count=loc_count,
+                total_patches_applied=patches_applied,
+                valid_patch_count=valid_patches,
+                valid_patch_rate=valid_rate,
+                target_localization_rate=loc_rate,
             )
 
         # Per-task results
@@ -1782,6 +2087,24 @@ class BenchmarkRunner:
 
         delta_vs_base: dict[str, Any] = {}
         comparison_eligible = False
+
+        materialization_costs = self._materialization_costs(condition_runs)
+        overhead_info["materialization_compute_usd_by_condition"] = {
+            condition: f"{cost:.6f}" for condition, cost in materialization_costs.items()
+        }
+        if tp_summary is not None:
+            condition = tp_summary.condition
+            materialization_ms = sum(self._artifact_time_ms(run) for run in condition_runs[condition])
+            total_ms = float(overhead_info["total_overhead_elapsed_ms"]) + materialization_ms
+            total_cost = Decimal(overhead_info["total_overhead_compute_usd"]) + materialization_costs[condition]
+            overhead_info.update(
+                treatment_condition=condition,
+                overhead_elapsed_ms=round(total_ms, 2),
+                overhead_local_compute_usd=f"{total_cost:.6f}",
+                total_overhead_elapsed_ms=round(total_ms, 2),
+                total_overhead_compute_usd=f"{total_cost:.6f}",
+                incremental_overhead_compute_usd=f"{total_cost:.6f}",
+            )
 
         if base_summary and tp_summary:
             input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
@@ -1870,7 +2193,10 @@ class BenchmarkRunner:
                 and success_diff >= 0
                 and tp_summary.tasks_passed > 0
             )
-            positive_net_savings = comparison_eligible and savings_eligible and (net_total_token_savings > 0)
+            positive_net_savings = (
+                comparison_eligible and savings_eligible
+                and net_total_token_savings > 0 and net_economic_savings_usd > 0
+            )
 
             delta_vs_base = {
                 "input_tokens_diff": input_diff,
@@ -1941,7 +2267,10 @@ class BenchmarkRunner:
                 str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000")
             )
             gross_economic_savings_usd = max(Decimal("0.000000"), static_compute_usd - tp_compute_usd)
-            net_economic_savings_usd = (static_compute_usd - tp_compute_usd) - overhead_compute_usd
+            net_economic_savings_usd = (
+                static_compute_usd - tp_compute_usd
+                + materialization_costs.get("static", Decimal(0)) - overhead_compute_usd
+            )
 
             cache_complete_both = static_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
 
@@ -2011,6 +2340,11 @@ class BenchmarkRunner:
         serialized_runs = [
             {
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
+                "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": getattr(r, "adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": getattr(r, "adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": getattr(r, "adaptive_gate_triggered", False),
                 "repetition": r.repetition,
                 "split": r.split,
                 "task_id": r.task_id,
@@ -2025,6 +2359,8 @@ class BenchmarkRunner:
                 "cached_tokens": r.cached_tokens,
                 "uncached_tokens": r.uncached_tokens,
                 "output_tokens": r.output_tokens,
+                "model": getattr(r, "model", None),
+                "model_digest": getattr(r, "model_digest", None),
                 "model_duration_ms": r.model_duration_ms,
                 "wall_clock_ms": r.wall_clock_ms,
                 "failure_reason": r.failure_reason,
@@ -2050,6 +2386,11 @@ class BenchmarkRunner:
             "timeout_seconds": self.config.timeout_seconds,
             "allow_local_inference": self.config.allow_local_inference,
             "think": self.config.think,
+            "max_truncation_recoveries": self.config.max_truncation_recoveries,
+            "max_no_tool_recoveries": self.config.max_no_tool_recoveries,
+            "max_invalid_arg_recoveries": self.config.max_invalid_arg_recoveries,
+            "recovery_policy_version": self.config.recovery_policy_version,
+            "parser_policy_version": self.config.parser_policy_version,
         }
 
         return BenchmarkReport(

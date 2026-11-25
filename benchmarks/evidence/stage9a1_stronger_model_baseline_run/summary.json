@@ -1,0 +1,74 @@
+{
+  "benchmark_mode": "smoke_only",
+  "bundle_id": "evidence-20261119T161543Z-qwen2.5-coder-7b",
+  "comparison_eligible": false,
+  "conditions": {
+    "baseline": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "baseline",
+      "cost_per_successful_task_usd": "0.002476",
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "0.002476",
+      "execution_only_cost_per_successful_task_usd": "0.002476",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 2,
+      "fully_loaded_cost_per_successful_task_usd": "0.002476",
+      "model_duration_seconds": 4.28,
+      "navigation_artifacts_accessed": 0,
+      "success_rate": 0.5,
+      "tasks_attempted": 2,
+      "tasks_passed": 1,
+      "telemetry_complete": true,
+      "total_cached_tokens": 5130,
+      "total_input_tokens": 6435,
+      "total_navigation_artifact_reads": 0,
+      "total_output_tokens": 170,
+      "total_tokens": 6605,
+      "total_tool_calls": 5,
+      "total_turns": 5,
+      "total_uncached_tokens": 1305,
+      "wall_clock_seconds": 4.46
+    }
+  },
+  "data_origin": "observed_local",
+  "measurable_run": true,
+  "optimization_overhead": {
+    "candidate_selected": null,
+    "optimization_measured": true,
+    "overhead_compute_cost_usd": "0.000000",
+    "overhead_elapsed_ms": 0,
+    "overhead_local_compute_usd": "0.000000",
+    "overhead_wall_clock_seconds": 0.0,
+    "research_trace_collection": {
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "tokens": 0
+    },
+    "researcher_and_screening_tokens": 0,
+    "researcher_inference": {
+      "calls": 0,
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "external_api_billing_usd": "0.00",
+      "tokens": 0
+    },
+    "strategy": "deterministic_static_catalog",
+    "total_overhead_compute_usd": "0.000000",
+    "total_overhead_elapsed_ms": 0,
+    "total_overhead_tokens": 0,
+    "validation_evaluations": {
+      "compute_usd": "0.000000",
+      "evaluations_count": 0,
+      "rejected_candidates": [],
+      "tokens": 0
+    }
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "no_change",
+  "selection_rationale": "Frozen experiment protocol baseline comparison",
+  "tokenpilot_delta_vs_baseline": {},
+  "tokenpilot_delta_vs_static": {},
+  "validation_evaluations": {}
+}
