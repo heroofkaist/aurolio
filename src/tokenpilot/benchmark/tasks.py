@@ -4,9 +4,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .prospective_checks import GRADERS
+
+if TYPE_CHECKING:
+    from .sealed_holdout import SealedGrader
 
 BENCHMARK_REPO_NAME = "python-rsa"
 BENCHMARK_REPO_UPSTREAM = "https://github.com/sybrenstuvel/python-rsa"
@@ -76,6 +79,7 @@ class CodingTask:
     prospective_split: str | None = None
     target_path_disclosed: bool = False
     prior_evaluation_exposure: tuple[str, ...] = ()
+    sealed_grader: SealedGrader | None = None
 
 
 TASK_ASSERT_INT = CodingTask(

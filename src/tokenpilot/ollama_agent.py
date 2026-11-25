@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -2271,6 +2271,7 @@ class OllamaTargetAgent:
         deadline: float | None = None,
         allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
+        sealed_grader: Callable[[Path], str] | None = None,
         repetition: int = 1,
         attempt_id: str | None = None,
         split: str = "holdout",
@@ -3092,29 +3093,38 @@ class OllamaTargetAgent:
             "ALL_PROXY": "",
             "NO_PROXY": "*",
         }
-        try:
-            grade_proc = subprocess.run(
-                list(test_command),
-                check=False,
-                cwd=str(workspace),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=15.0,
+        if sealed_grader is not None:
+            result = sealed_grader(workspace) if integrity_verified else "invalid"
+            success = (
+                result == "passed" and bool(altered_paths) and failure_reason is None
             )
-            task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
-            if failure_reason is not None:
+            task_output = "Private grader completed." if result != "invalid" else "Private grader failed."
+            if result == "invalid" and failure_reason is None:
+                failure_reason = "sealed_grader_error"
+        else:
+            try:
+                grade_proc = subprocess.run(
+                    list(test_command),
+                    check=False,
+                    cwd=str(workspace),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=15.0,
+                )
+                task_output = (grade_proc.stdout + "\n" + grade_proc.stderr).strip()
+                if failure_reason is not None:
+                    success = False
+                elif grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
+                    success = True
+                    failure_reason = None
+                else:
+                    success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
+            except (subprocess.TimeoutExpired, OSError) as err:
                 success = False
-            elif grade_proc.returncode == 0 and integrity_verified and len(executor.modified_files) > 0:
-                success = True
-                failure_reason = None
-            else:
-                success = grade_proc.returncode == 0 and integrity_verified and (failure_reason is None)
-        except (subprocess.TimeoutExpired, OSError) as err:
-            success = False
-            task_output = f"Grading failed: {err}"
-            if failure_reason is None:
-                failure_reason = "grader_timeout" if isinstance(err, subprocess.TimeoutExpired) else "grader_io_error"
+                task_output = f"Grading failed: {err}"
+                if failure_reason is None:
+                    failure_reason = "grader_timeout" if isinstance(err, subprocess.TimeoutExpired) else "grader_io_error"
 
         if not integrity_verified:
             failure_reason = "integrity_violation"

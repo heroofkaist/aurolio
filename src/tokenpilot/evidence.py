@@ -837,6 +837,29 @@ def export_evidence_bundle(
         except KeyError:
             pass
 
+    sealed_specs = [
+        task for task in (report.protocol or {}).get("tasks", [])
+        if task.get("independent_audit_sha256")
+    ]
+    if sealed_specs:
+        executed_task_ids = {row["task_id"] for row in report.runs}
+        task_repos = {
+            name: metadata for name, metadata in task_repos.items()
+            if any(
+                spec.get("repo_name") == name and spec.get("task_id") in executed_task_ids
+                and not spec.get("independent_audit_sha256")
+                for spec in report.protocol["tasks"]
+            )
+        }
+        task_repos.update({
+            f"{task['repo_name']}@{task['repo_commit']}": {
+                "name": task["repo_name"], "commit": task["repo_commit"],
+                "license": task["repo_license"], "upstream_url": task["repo_upstream"],
+                "test_provenance": "Private one-test grader and independent RED/GREEN receipt pinned in protocol",
+            }
+            for task in sealed_specs
+        })
+
     if len(task_repos) == 1:
         r_info = next(iter(task_repos.values()))
         b_repo_name = r_info["name"]
@@ -852,13 +875,14 @@ def export_evidence_bundle(
             "upstream_url": b_repo_upstream,
         }
     elif len(task_repos) > 1:
-        repo_names = sorted(task_repos.keys())
+        repo_names = sorted({info["name"] for info in task_repos.values()})
+        revisions = [task_repos[k] for k in sorted(task_repos)]
         b_repo_name = f"multi-repo ({', '.join(repo_names)})"
-        commits = [task_repos[k]["commit"][:12] for k in repo_names]
+        commits = [info["commit"][:12] for info in revisions]
         b_repo_commit = "+".join(commits)
-        licenses = sorted({task_repos[k]["license"] for k in repo_names})
+        licenses = sorted({info["license"] for info in revisions})
         b_repo_license = ", ".join(licenses)
-        upstreams = [task_repos[k]["upstream_url"] for k in repo_names]
+        upstreams = sorted({info["upstream_url"] for info in revisions})
         b_repo_upstream = ", ".join(upstreams)
         b_repo_provenance = (
             f"Multi-repository benchmark evaluating bug fixes and boundary conditions across {', '.join(repo_names)}; "
@@ -2470,6 +2494,32 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                             f"Protocol configuration mismatch: parameter '{k}' declared {v!r} in protocol, "
                             f"got {cfg_meta[k]!r} in manifest configuration"
                         )
+
+                if proto_data.get("acceptance_criteria", {}).get("readiness_only") is True and (
+                    summary.get("comparison_eligible")
+                    or delta_base.get("savings_eligible")
+                    or delta_base.get("positive_net_savings")
+                ):
+                    claims_ok = False
+                    errors.append("A frozen readiness pilot cannot support independent savings claims")
+
+                private_specs = [
+                    task for task in proto_data.get("tasks", [])
+                    if task.get("independent_audit_sha256")
+                ]
+                if private_specs:
+                    actual_revisions = {
+                        (repo.get("name"), repo.get("commit"), repo.get("upstream_url"), repo.get("license"))
+                        for repo in repo_meta.get("repositories", [repo_meta])
+                    }
+                    for task in private_specs:
+                        expected_revision = (
+                            task["repo_name"], task["repo_commit"], task.get("repo_upstream"),
+                            task.get("repo_license"),
+                        )
+                        if expected_revision not in actual_revisions:
+                            claims_ok = False
+                            errors.append(f"Sealed repository provenance mismatch for {task['task_id']!r}")
 
                 # Verify budgets
                 budgets = proto_data.get("budgets", {})
