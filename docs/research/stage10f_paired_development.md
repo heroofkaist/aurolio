@@ -22,3 +22,9 @@ aurolio benchmark \
   --export-evidence .tokenpilot/stage10f-three-arm/evidence
 aurolio verify-evidence .tokenpilot/stage10f-three-arm/evidence
 ```
+
+## Accounting correction and second frozen run
+
+The evidence verifier rejected the initial run. One response took the aggregate from below the frozen 120,000-token cap to 121,293 tokens. The schedule recorded all 18 attempts, including attempts that were stopped or skipped. Treat those measurements as a budget regression diagnostic.
+
+[Protocol v2](../../benchmarks/protocols/stage10f_three_arm_development_smoke_v2.json) freezes the same tasks, arms and order with a 200,000-token ceiling and a 4,096-token context reservation. The runner reserves the full input window before each request and limits generated tokens to the remaining balance. It stops on unverified provider usage while retaining observed counts. The first run and v2 are separate experiments. Use the v2 filename and a fresh output directory when reproducing the second run. [Ollama model options](https://docs.ollama.com/modelfile)

@@ -256,10 +256,12 @@ class ExperimentProtocol:
         tokens = self.budgets.get("max_total_tokens")
         turns = self.budgets.get("max_turns_per_attempt")
         seconds = self.budgets.get("max_total_wall_clock_seconds")
+        context = self.budgets.get("max_context_tokens_per_turn")
         return (
             type(tokens) is int and tokens > 0
             and type(turns) is int and turns > 0
             and type(seconds) in (int, float) and 0 < seconds < float("inf")
+            and (context is None or (type(context) is int and 0 < context < tokens))
         )
 
     def compute_protocol_hash(self) -> str:
@@ -699,6 +701,7 @@ def build_experiment_protocol(
     parser_policy_version: str | None = None,
     max_total_wall_clock_seconds: float | None = None,
     max_total_tokens: int | None = None,
+    max_context_tokens_per_turn: int | None = None,
     user_prompt_template: str | None = None,
     active_static_user_prompt_template: str | None = None,
     prompt_control_user_prompt_template: str | None = None,
@@ -791,6 +794,9 @@ def build_experiment_protocol(
         "max_turns_per_attempt": max_turns,
         "total_attempts": total_attempts,
     }
+
+    if max_context_tokens_per_turn is not None:
+        budgets["max_context_tokens_per_turn"] = max_context_tokens_per_turn
 
     acceptance_criteria = {
         "forbid_cloud_billing_claims": True,

@@ -2493,6 +2493,23 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                         f"Protocol budget exceeded: total wall-clock duration {actual_wall_sec:.1f}s "
                         f"exceeds max_total_wall_clock_seconds {max_total_wall}s"
                     )
+                context_reservation = budgets.get("max_context_tokens_per_turn")
+                if context_reservation is not None:
+                    if (
+                        type(context_reservation) is not int
+                        or type(max_total_tokens) is not int
+                        or not 0 < context_reservation < max_total_tokens
+                    ):
+                        claims_ok = False
+                        errors.append("Invalid frozen context reservation for the token budget")
+                        max_total_tokens = None
+                    elif any(
+                        r.get("failure_reason") == "token_budget_unverified"
+                        or (r.get("turns", 0) > 0 and r.get("telemetry_complete") is not True)
+                        for r in runs
+                    ):
+                        claims_ok = False
+                        errors.append("Protocol token budget is unverified for an observed provider call")
                 if max_total_tokens is not None and actual_tokens > max_total_tokens:
                     claims_ok = False
                     errors.append(
