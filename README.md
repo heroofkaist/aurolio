@@ -1,8 +1,12 @@
-# TokenPilot
+# Aurolio
 
-TokenPilot helps teams measure and reduce the cost of AI-agent execution while keeping task quality visible. It provides an offline benchmark, token-usage cost accounting, and a controlled way to compare agent environments.
+**Same task. Less waste.**
 
-Optimizing for cost alone can hide failed or skipped work. TokenPilot reports task outcomes alongside usage, estimated cost, tool calls, retries, and execution time so that efficiency comparisons remain tied to task success.
+A private, evidence-driven optimization engine for existing AI coding agents. Aurolio (formerly TokenPilot) measures the cost per successfully completed task and intervenes only when a bounded optimization is justified. The adaptive recovery gate is experimental; no universal savings are claimed.
+
+Aurolio helps teams measure and reduce the cost of AI-agent execution while keeping task quality visible. It provides an offline benchmark, token-usage cost accounting, and a controlled way to compare agent environments.
+
+Optimizing for cost alone can hide failed or skipped work. Aurolio reports task outcomes alongside usage, estimated cost, tool calls, retries, and execution time so that efficiency comparisons remain tied to task success.
 
 ## Installation
 
@@ -16,17 +20,19 @@ python -m pip install -e .
 
 ## CLI
 
+The new command is `aurolio`; `tokenpilot` and `python -m tokenpilot.cli` remain compatibility entry points. Historical protocol identifiers, hashes, evidence schemas, and stored results are intentionally unchanged.
+
 Run the offline demonstration:
 
 ```bash
-tokenpilot demo
+aurolio demo
 ```
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
 ### Verify Benchmark Evidence
 
-TokenPilot produces self-contained, auditable Evidence Bundles for benchmark runs. Verify an evidence bundle completely offline without network access or model execution:
+Aurolio produces self-contained, auditable Evidence Bundles for benchmark runs. Verify an evidence bundle completely offline without network access or model execution:
 
 ```bash
 python -m tokenpilot.cli verify-evidence examples/evidence/offline_pilot_bundle
@@ -66,7 +72,7 @@ Every evidence bundle is explicitly classified under `data_origin`:
 Run the deterministic offline optimizer:
 
 ```bash
-tokenpilot optimize --config config/optimization/offline.json
+aurolio optimize --config config/optimization/offline.json
 ```
 
 It runs the deterministic fixture agent through the local tool executor, records sanitized tool events, proposes metadata-navigation candidates, screens them on training tasks, selects only candidates that preserve validation quality and reduce the input-token proxy, then re-runs training on the selected environment before evaluating the held-out split once. The report includes a static-index comparison, rollback and measured local-compute overhead. The JSON report is written under `.tokenpilot/runs/optimization.json`. Preview the split and limits without running the optimizer with `tokenpilot optimize --dry-run`.
@@ -74,7 +80,7 @@ It runs the deterministic fixture agent through the local tool executor, records
 Exercise the same optimizer with the offline mock-researcher path:
 
 ```bash
-tokenpilot optimize --config config/optimization/llm-mock.json
+aurolio optimize --config config/optimization/llm-mock.json
 ```
 
 The mock uses fixed local proposals, not model-generated output, and makes no provider requests. It is useful for testing proposal validation, candidate evaluation, and rollback without credentials or network access.
@@ -82,14 +88,14 @@ The mock uses fixed local proposals, not model-generated output, and makes no pr
 Preview the configured standard-versus-optimized Anthropic experiment without making a request:
 
 ```bash
-tokenpilot experiment --dry-run
+aurolio experiment --dry-run
 ```
 
 The experiment uses the versioned price card and reports usage, estimated cost, task success, tool calls, retries, and measured overhead. A live run requires an `ANTHROPIC_API_KEY` environment variable and an explicit `--confirm-paid` flag:
 
 ```bash
 export ANTHROPIC_API_KEY=...
-tokenpilot experiment --confirm-paid
+aurolio experiment --confirm-paid
 ```
 
 The checked-in synthetic comparison config uses two trials and alternates which arm runs first. Live runs still require explicit spending limits and `--confirm-paid`.
@@ -97,13 +103,13 @@ The checked-in synthetic comparison config uses two trials and alternates which 
 For a single-task standard-arm smoke check, preview the exact bounded configuration first:
 
 ```bash
-tokenpilot smoke --dry-run
+aurolio smoke --dry-run
 ```
 
 Only run the live smoke command after reviewing its USD 0.50 reserved exposure, four-request, token, retry, and duration limits and explicitly authorizing provider use:
 
 ```bash
-tokenpilot smoke --confirm-paid
+aurolio smoke --confirm-paid
 ```
 
 Live requests may incur provider charges. The local limits are conservative exposure controls, not guarantees of the provider's final bill. Dry runs are network-free and are the recommended first step.
@@ -120,7 +126,7 @@ Live requests may incur provider charges. The local limits are conservative expo
 - Deterministic offline optimizer with disjoint training, validation, and holdout splits; actual local tool-executor telemetry; candidate training screens; static-index comparisons; quality-gated selection; rollback; and configurable evaluation, up-to-two-iteration, duration, and local-compute limits.
 - Offline mock-researcher mode that exercises the optimizer's structured proposal and candidate-validation path without model or provider traffic.
 - Versioned Evidence Bundle exporter (`manifest.json`, `runs.jsonl`, `summary.json`, `methodology.md`, `checksums.sha256`) with SHA-256 integrity anchoring.
-- Standalone offline evidence verifier (`tokenpilot verify-evidence <dir>`) with 10 automated mathematical, split-isolation, provenance, and privacy checks.
+- Standalone offline evidence verifier (`aurolio verify-evidence <dir>`) with 10 automated mathematical, split-isolation, provenance, and privacy checks.
 - Synthetic fixtures for repeatable local tests.
 
 ## Limitations
@@ -146,6 +152,8 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 ```
 
 ## Roadmap
+
+The immediate release gate is an independent, executable benchmark, not a new feature count. Stage 10D registered 20 task specifications but integrated only four in the prospective set. The development pilot is not evidence of production savings. See `docs/research/aurolio_validation_plan.md` for the private validation plan.
 
 - Enable researcher-provider experiments only after separate authorization, audited budgets and pricing, and controlled offline validation.
 - Compare standard and optimized environments using identical tasks, settings, and evaluation criteria.
