@@ -36,6 +36,7 @@ from .tasks import (
     DEFAULT_VALIDATION_TASKS,
     CodingTask,
     get_task_by_id,
+    validate_split_isolation,
 )
 
 LOCAL_COMPUTE_USD_PER_HOUR = Decimal("2.00")
@@ -485,6 +486,22 @@ class BenchmarkRunner:
 
         return True, None, "independent_benchmark"
 
+    def _artifact_time_ms(self, run: CodingAgentRun) -> float:
+        key = f"{run.condition}:{run.task_id}:{run.repetition}"
+        metadata = self.materialized_artifacts.get(key, {})
+        return float(metadata.get("materialization_elapsed_ms", 0.0))
+
+    def _materialization_costs(
+        self, condition_runs: Mapping[str, Sequence[CodingAgentRun]]
+    ) -> dict[str, Decimal]:
+        return {
+            condition: (
+                Decimal(str(round(sum(self._artifact_time_ms(run) for run in runs) / 1000, 4)))
+                / Decimal(3600) * self.compute_rate
+            )
+            for condition, runs in condition_runs.items()
+        }
+
     def run_arm(
         self,
         condition: str,
@@ -549,8 +566,11 @@ class BenchmarkRunner:
                         selected_candidate=selected_candidate,
                         allow_cross_repo=True,
                     )
+                    artifact_key = f"{condition}:{task.task_id}:{repetition}"
                     if artifact_meta:
-                        self.materialized_artifacts[f"{condition}:{task.task_id}:{repetition}"] = artifact_meta
+                        self.materialized_artifacts[artifact_key] = artifact_meta
+                    else:
+                        self.materialized_artifacts.pop(artifact_key, None)
 
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
@@ -718,7 +738,7 @@ class BenchmarkRunner:
         static_total_tokens = static_input_tokens + static_output_tokens
         static_tools = sum(r.tool_calls for r in val_static_runs)
         val_eval_tokens += static_total_tokens
-        val_eval_ms += sum(r.wall_clock_ms for r in val_static_runs)
+        val_eval_ms += sum(r.wall_clock_ms + self._artifact_time_ms(r) for r in val_static_runs)
 
         validation_records["competing_strategy:static"] = {
             "tasks_attempted": len(val_static_runs),
@@ -763,7 +783,7 @@ class BenchmarkRunner:
             c_total_tokens = c_input_tokens + c_output_tokens
             c_tools = sum(r.tool_calls for r in cand_runs)
             val_eval_tokens += c_total_tokens
-            val_eval_ms += sum(r.wall_clock_ms for r in cand_runs)
+            val_eval_ms += sum(r.wall_clock_ms + self._artifact_time_ms(r) for r in cand_runs)
 
             c_summary = {
                 "candidate_id": cand.candidate_id,
@@ -910,6 +930,7 @@ class BenchmarkRunner:
         protocol: ExperimentProtocol,
         *,
         deadline: float | None = None,
+        require_sealed_holdout: bool = False,
     ) -> BenchmarkReport:
         """Execute a frozen, reproducible benchmark protocol strictly according to commitments.
 
@@ -990,14 +1011,26 @@ class BenchmarkRunner:
             benchmark_mode = "smoke_only"
         elif len(protocol_holdout_ids) == 0:
             is_sealed = False
-            unsealed_reason = "no_holdout_tasks_evaluated: run evaluated training/development tasks only; cannot claim independent generalization"
+            unsealed_reason = "no_holdout_tasks_evaluated: run evaluated only training, development, or validation tasks"
             benchmark_mode = "smoke_only"
         elif len(protocol_holdout_ids) == 1:
             is_sealed = False
             unsealed_reason = "incomplete_holdout_split: holdout split contains fewer than 2 tasks; cannot claim independent generalization"
             benchmark_mode = "smoke_only"
 
+        if is_sealed:
+            protocol_split_violations = validate_split_isolation(protocol.tasks)
+            if protocol_split_violations:
+                is_sealed = False
+                unsealed_reason = f"split_contamination: {'; '.join(protocol_split_violations)}"
+                benchmark_mode = "smoke_only"
+
+        if require_sealed_holdout and not is_sealed:
+            raise ValueError(f"Cannot execute sealed holdout: {unsealed_reason}")
+
         # 4. Budget limits and monotonic deadline
+        if not protocol.has_bounded_resources():
+            raise ValueError("Frozen protocol requires positive finite resource budgets")
         max_total_turns = protocol.budgets.get("max_total_turns")
         max_total_wall_sec = protocol.budgets.get("max_total_wall_clock_seconds")
         max_total_tokens = protocol.budgets.get("max_total_tokens")
@@ -1249,15 +1282,12 @@ class BenchmarkRunner:
         delta_vs_static: dict[str, Any] = {}
         comparison_eligible = False
 
-        treatment_mat_ms = sum(
-            float(meta.get("materialization_elapsed_ms", 0.0))
-            for k, meta in self.materialized_artifacts.items()
-            if k.startswith(f"{treatment_cond}:")
-        )
+        materialization_costs = self._materialization_costs(condition_runs)
+        treatment_runs = condition_runs.get(treatment_cond, [])
+        treatment_mat_ms = sum(self._artifact_time_ms(run) for run in treatment_runs)
         treatment_mat_sec = round(treatment_mat_ms / 1000.0, 4)
-        overhead_compute_usd = (Decimal(str(treatment_mat_sec)) / Decimal(3600)) * self.compute_rate
+        overhead_compute_usd = materialization_costs.get(treatment_cond, Decimal(0))
 
-        treatment_runs = [r for r in all_runs if r.condition == treatment_cond]
         gate_runtime_ms = sum(getattr(r, "adaptive_gate_overhead_ms", 0.0) for r in treatment_runs)
         gate_runtime_sec = round(gate_runtime_ms / 1000.0, 4)
         gate_runtime_usd = (Decimal(str(gate_runtime_sec)) / Decimal(3600)) * self.compute_rate
@@ -1275,6 +1305,9 @@ class BenchmarkRunner:
             "gate_runtime_compute_usd": f"{gate_runtime_usd:.6f}",
             "gate_interventions_count": gate_interventions,
             "gate_already_included_in_wall_clock": True,
+            "materialization_compute_usd_by_condition": {
+                condition: f"{cost:.6f}" for condition, cost in materialization_costs.items()
+            },
             "research_trace_collection": {"compute_usd": "0.000000", "elapsed_ms": 0.0, "tokens": 0},
             "researcher_and_screening_tokens": 0,
             "researcher_inference": {
@@ -1319,6 +1352,10 @@ class BenchmarkRunner:
                 "tokens": 0,
             },
         }
+
+        if tp_summary is not None:
+            overhead_info["treatment_condition"] = tp_summary.condition
+            overhead_info["incremental_overhead_compute_usd"] = f"{overhead_compute_usd:.6f}"
 
         if base_summary and tp_summary:
             input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
@@ -1398,7 +1435,10 @@ class BenchmarkRunner:
                 and success_diff >= 0
                 and tp_summary.tasks_passed > 0
             )
-            positive_net_savings = comparison_eligible and savings_eligible and (gross_total_token_savings > 0)
+            positive_net_savings = (
+                comparison_eligible and savings_eligible
+                and gross_total_token_savings > 0 and net_economic_savings_usd > 0
+            )
 
             delta_vs_base = {
                 "base_compute_usd": f"{base_compute_usd:.6f}",
@@ -1599,7 +1639,9 @@ class BenchmarkRunner:
         deadline: float | None = None,
     ) -> BenchmarkReport:
         if protocol is not None:
-            return self.run_protocol(protocol, deadline=deadline)
+            return self.run_protocol(
+                protocol, deadline=deadline, require_sealed_holdout=require_sealed_holdout
+            )
         effective_conditions = list(conditions)
         active_candidate = selected_candidate
         overhead_info: dict[str, Any] = {}
@@ -1610,6 +1652,20 @@ class BenchmarkRunner:
 
         # Holdout isolation check
         is_sealed, unsealed_reason, benchmark_mode = self._verify_holdout_isolation()
+        if is_sealed:
+            holdout_specs = [
+                {
+                    "task_id": task.task_id,
+                    "split": "holdout",
+                    "prior_evaluation_exposure": task.prior_evaluation_exposure,
+                }
+                for task in self.holdout_tasks
+            ]
+            holdout_violations = validate_split_isolation(holdout_specs)
+            if holdout_violations:
+                is_sealed = False
+                unsealed_reason = f"split_contamination: {'; '.join(holdout_violations)}"
+                benchmark_mode = "smoke_only"
         if require_sealed_holdout and not is_sealed:
             raise ValueError(
                 f"Cannot execute sealed holdout with non-disjoint or invalid task splits: {unsealed_reason}"
@@ -1872,6 +1928,9 @@ class BenchmarkRunner:
                 "candidate_selected": candidate_meta,
             }
 
+        # Keep the attempt ledger scoped to this comparison.
+        self.materialized_artifacts.clear()
+
         # Independent holdout evaluation: evaluate strictly on holdout_tasks (never reuse training runs)
         all_runs: list[CodingAgentRun] = []
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in effective_conditions}
@@ -2006,6 +2065,24 @@ class BenchmarkRunner:
         delta_vs_base: dict[str, Any] = {}
         comparison_eligible = False
 
+        materialization_costs = self._materialization_costs(condition_runs)
+        overhead_info["materialization_compute_usd_by_condition"] = {
+            condition: f"{cost:.6f}" for condition, cost in materialization_costs.items()
+        }
+        if tp_summary is not None:
+            condition = tp_summary.condition
+            materialization_ms = sum(self._artifact_time_ms(run) for run in condition_runs[condition])
+            total_ms = float(overhead_info["total_overhead_elapsed_ms"]) + materialization_ms
+            total_cost = Decimal(overhead_info["total_overhead_compute_usd"]) + materialization_costs[condition]
+            overhead_info.update(
+                treatment_condition=condition,
+                overhead_elapsed_ms=round(total_ms, 2),
+                overhead_local_compute_usd=f"{total_cost:.6f}",
+                total_overhead_elapsed_ms=round(total_ms, 2),
+                total_overhead_compute_usd=f"{total_cost:.6f}",
+                incremental_overhead_compute_usd=f"{total_cost:.6f}",
+            )
+
         if base_summary and tp_summary:
             input_diff = tp_summary.total_input_tokens - base_summary.total_input_tokens
             output_diff = tp_summary.total_output_tokens - base_summary.total_output_tokens
@@ -2093,7 +2170,10 @@ class BenchmarkRunner:
                 and success_diff >= 0
                 and tp_summary.tasks_passed > 0
             )
-            positive_net_savings = comparison_eligible and savings_eligible and (net_total_token_savings > 0)
+            positive_net_savings = (
+                comparison_eligible and savings_eligible
+                and net_total_token_savings > 0 and net_economic_savings_usd > 0
+            )
 
             delta_vs_base = {
                 "input_tokens_diff": input_diff,
@@ -2164,7 +2244,10 @@ class BenchmarkRunner:
                 str(overhead_info.get("total_overhead_compute_usd", "0.000000") or "0.000000")
             )
             gross_economic_savings_usd = max(Decimal("0.000000"), static_compute_usd - tp_compute_usd)
-            net_economic_savings_usd = (static_compute_usd - tp_compute_usd) - overhead_compute_usd
+            net_economic_savings_usd = (
+                static_compute_usd - tp_compute_usd
+                + materialization_costs.get("static", Decimal(0)) - overhead_compute_usd
+            )
 
             cache_complete_both = static_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
 

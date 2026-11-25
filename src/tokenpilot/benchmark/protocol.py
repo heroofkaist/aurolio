@@ -251,6 +251,17 @@ class ExperimentProtocol:
     protocol_version: str = PROTOCOL_SCHEMA_VERSION
     protocol_hash: str = ""
 
+    def has_bounded_resources(self) -> bool:
+        """Require the resource limits checked before frozen benchmark execution."""
+        tokens = self.budgets.get("max_total_tokens")
+        turns = self.budgets.get("max_turns_per_attempt")
+        seconds = self.budgets.get("max_total_wall_clock_seconds")
+        return (
+            type(tokens) is int and tokens > 0
+            and type(turns) is int and turns > 0
+            and type(seconds) in (int, float) and 0 < seconds < float("inf")
+        )
+
     def compute_protocol_hash(self) -> str:
         """Calculate canonical SHA-256 hash of the complete protocol content."""
         canonical_dict = {

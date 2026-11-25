@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from tokenpilot.benchmark.prospective_checks import GRADERS
-from tokenpilot.benchmark.tasks import PROSPECTIVE_20_TASK_SPECIFICATIONS
+from tokenpilot.benchmark.tasks import PROSPECTIVE_TASK_SPECIFICATIONS_V2
 
 CHECKS = Path(__file__).with_name("prospective_checks.py").resolve()
 REQUESTS_DEPENDENCIES = ("certifi", "charset-normalizer", "idna", "urllib3")
@@ -159,7 +159,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     selected = list(dict.fromkeys(args.task_ids or GRADERS))
     tasks = []
     for task_id in selected:
-        task = PROSPECTIVE_20_TASK_SPECIFICATIONS.get(task_id)
+        task = PROSPECTIVE_TASK_SPECIFICATIONS_V2.get(task_id)
         if not task or task_id not in GRADERS or task["split"] not in {"development", "validation"}:
             parser.error(f"no development or validation grader for {task_id!r}")
         tasks.append(task)
@@ -173,6 +173,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     rows = [audit_task(args.repo_cache, task) for task in tasks]
     print(json.dumps({
         "audit_kind": "upstream_red_green",
+        "catalog_version": 2,
         "python": platform.python_version(),
         "platform": f"{sys.platform}/{platform.machine()}",
         "audit_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

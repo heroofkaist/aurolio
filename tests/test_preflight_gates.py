@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from tokenpilot.cli import main
@@ -73,6 +76,33 @@ class TestPreflightFailurePaths(unittest.TestCase):
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.__exit__.return_value = None
         return mock_resp
+
+    def test_live_frozen_cli_rejects_a_missing_resource_budget(self) -> None:
+        from tokenpilot.benchmark.protocol import create_stage10d_prospective_benchmark_protocol
+
+        protocol = create_stage10d_prospective_benchmark_protocol()
+        budgets = dict(protocol.budgets)
+        del budgets["max_total_tokens"]
+        protocol = replace(protocol, budgets=budgets)
+        protocol = replace(protocol, protocol_hash=protocol.compute_protocol_hash())
+        clean_git = {"git_commit": "a" * 40, "is_dirty": False}
+        mock_resp = self._mock_model_response(
+            "qwen2.5-coder:7b",
+            "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            protocol_path = Path(directory) / "protocol.json"
+            protocol_path.write_text(json.dumps(protocol.to_dict()), encoding="utf-8")
+            with (
+                patch("urllib.request.urlopen", return_value=mock_resp),
+                patch("tokenpilot.evidence.get_git_metadata", return_value=clean_git),
+                patch(
+                    "tokenpilot.benchmark.runner.BenchmarkRunner.run_protocol",
+                    side_effect=AssertionError("entered benchmark execution"),
+                ),
+                self.assertRaisesRegex(ValueError, "positive finite resource budgets"),
+            ):
+                main(["benchmark", "--protocol", str(protocol_path), "--allow-local-inference"])
 
     def test_dirty_tree_with_require_clean_tree_fails_preflight(self) -> None:
         dirty_git = {"git_commit": "a" * 40, "is_dirty": True}

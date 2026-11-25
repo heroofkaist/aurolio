@@ -202,6 +202,8 @@
   4. **Holdout Split Purity & Prospective Planning**:
      A comprehensive holdout isolation audit and formal prospective benchmark specification were authored in `docs/research/stage10c_independent_evaluation_readiness.md`.
 
+## Erratum E-20261125-11 for Stage 10D exposure and Stage 10B compute accounting
 
+The Stage 10D description of `tinydb-queries-matches-flags` as unexposed conflicts with four Stage 10B development attempts. The current task registry records the exposure and rejects holdout classification. Both archived protocols can still be inspected as historical records. [Stage 10B runs](../../benchmarks/evidence/stage10b_development_run/runs.jsonl)
 
-
+The Stage 10B evidence marks gate runtime as included in treatment wall time. The previous verifier counted that time a second time when recomputing the net compute delta. The revised verifier uses raw gate telemetry for the adjustment. At the configured rate, Stage 10B still spent about $0.00911 more compute on the adaptive arm and achieved two successful repairs versus one for baseline. [Stage 10B summary](../../benchmarks/evidence/stage10b_development_run/summary.json)

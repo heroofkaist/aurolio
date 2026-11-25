@@ -842,12 +842,7 @@ def main(argv: list[str] | None = None) -> None:
                 and len(split_violations) == 0
             )
 
-            budgets = protocol.budgets or {}
-            budgets_valid = (
-                int(budgets.get("max_total_tokens", 0)) > 0
-                and int(budgets.get("max_turns_per_attempt", 0)) > 0
-                and float(budgets.get("max_total_wall_clock_seconds", 0.0)) > 0.0
-            )
+            budgets_valid = protocol.has_bounded_resources()
 
             expected_hash = protocol.compute_protocol_hash()
             hash_valid = expected_hash == protocol.protocol_hash
@@ -983,8 +978,11 @@ def main(argv: list[str] | None = None) -> None:
                     f"Protocol hash mismatch: expected {protocol.protocol_hash}, computed {expected_hash}"
                 )
 
+            if not budgets_valid:
+                raise ValueError("Frozen protocol requires positive finite resource budgets")
+
             runner = BenchmarkRunner(agent_config)
-            report = runner.run_protocol(protocol)
+            report = runner.run_protocol(protocol, require_sealed_holdout=args.require_sealed_holdout)
 
             if args.output:
                 out_path = args.output.resolve()

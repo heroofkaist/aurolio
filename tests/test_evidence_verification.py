@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -486,6 +487,72 @@ class MathematicalAndEconomicIntegrityTests(unittest.TestCase):
             f"{compute_file_sha256(self.bundle_dir / SUMMARY_FILENAME)}  {SUMMARY_FILENAME}",
         ]
         (self.bundle_dir / CHECKSUMS_FILENAME).write_text("\n".join(chk_lines) + "\n", encoding="utf-8")
+
+    def test_gate_time_in_run_cost_is_not_charged_again(self) -> None:
+        report = build_valid_report(selected_decision="static", net_economic_savings_usd="-0.016667")
+        report.optimization_overhead["gate_already_included_in_wall_clock"] = True
+        for run in report.runs:
+            if run["condition"] == "static_catalog":
+                run["adaptive_gate_overhead_ms"] = 5000.0
+        export_evidence_bundle(report, self.bundle_dir)
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, result.errors)
+        self.assertTrue(any("net compute: $-0.016667" in warning for warning in result.warnings))
+
+    def test_gate_time_cannot_exceed_its_run_wall_time(self) -> None:
+        report = build_valid_report(selected_decision="static")
+        report.optimization_overhead["gate_already_included_in_wall_clock"] = True
+        for run in report.runs:
+            if run["condition"] == "static_catalog":
+                run["adaptive_gate_overhead_ms"] = 13000.0
+        export_evidence_bundle(report, self.bundle_dir)
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("exceeds run wall time" in error for error in result.errors))
+
+    def test_export_fully_loaded_cost_charges_incremental_overhead_to_treatment(self) -> None:
+        report = build_valid_report(selected_decision="static", net_economic_savings_usd="-0.016667")
+        report.optimization_overhead.update(
+            gate_already_included_in_wall_clock=True,
+            treatment_condition="static_catalog",
+            incremental_overhead_compute_usd="0.016667",
+        )
+        treatment, = [run for run in report.runs if run["condition"] == "static_catalog"]
+        treatment["adaptive_gate_overhead_ms"] = 5000.0
+        report.conditions["static"] = replace(report.conditions["static_catalog"], condition="static")
+        report.runs.append({
+            **treatment,
+            "condition": "static",
+            "attempt_id": treatment["attempt_id"].replace("static_catalog", "static", 1),
+            "adaptive_gate_overhead_ms": 0.0,
+        })
+        report.materialized_artifacts[f"static:{treatment['task_id']}:1"] = {
+            "materialization_elapsed_ms": 1800.0
+        }
+        report.optimization_overhead["materialization_compute_usd_by_condition"] = {
+            "baseline": "0.000000", "static_catalog": "0.000000", "static": "0.001000",
+        }
+        export_evidence_bundle(report, self.bundle_dir)
+
+        summary_path = self.bundle_dir / SUMMARY_FILENAME
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        conditions = summary["conditions"]
+        self.assertEqual(conditions["static"]["fully_loaded_cost_per_successful_task_usd"], "0.007944")
+        self.assertEqual(conditions["baseline"]["fully_loaded_cost_per_successful_task_usd"], "0.006944")
+        self.assertEqual(
+            conditions["static_catalog"]["fully_loaded_cost_per_successful_task_usd"], "0.023611"
+        )
+
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertTrue(result.valid, result.errors)
+        conditions["static_catalog"]["fully_loaded_cost_per_successful_task_usd"] = "0.000001"
+        summary_path.write_text(json.dumps(summary), encoding="utf-8")
+        self._rehash_bundle()
+        result = verify_evidence_bundle(self.bundle_dir)
+        self.assertFalse(result.checks["check_economic_recalculation"])
+        self.assertTrue(any("Fully loaded cost recalculation mismatch" in error for error in result.errors))
 
     def test_omitted_failed_run_fails_completeness(self) -> None:
         """If a failed run is omitted from runs.jsonl, run completeness check fails."""

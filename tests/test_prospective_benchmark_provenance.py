@@ -80,7 +80,7 @@ class TestProspectiveBenchmarkProvenance(unittest.TestCase):
     def test_split_isolation_and_holdout_purity(self) -> None:
         """Verify holdout tasks have zero prior exposure and barred tasks are excluded from holdout."""
         tasks = list(PROSPECTIVE_20_TASK_SPECIFICATIONS.values())
-        violations = validate_split_isolation(tasks)
+        violations = validate_split_isolation(tasks, allow_legacy=True)
         self.assertEqual(violations, [], f"Split isolation violations detected: {violations}")
 
         splits: dict[str, int] = {}
@@ -96,6 +96,39 @@ class TestProspectiveBenchmarkProvenance(unittest.TestCase):
         self.assertEqual(splits.get("validation"), 6)
         self.assertEqual(splits.get("holdout"), 8)
         self.assertEqual(sum(splits.values()), 20)
+
+    def test_observed_tinydb_task_cannot_be_relabelled_as_holdout(self) -> None:
+        from tokenpilot.benchmark.tasks import get_task_by_id
+
+        task_id = "tinydb-queries-matches-flags"
+        self.assertEqual(
+            get_task_by_id(task_id).prior_evaluation_exposure,
+            ("stage10b_development_pilot_run",),
+        )
+        violations = validate_split_isolation([{"task_id": task_id, "split": "holdout"}])
+        self.assertEqual(len(violations), 1)
+        self.assertIn("stage10b_development_pilot_run", violations[0])
+
+    def test_revised_catalog_uses_runtime_cases_and_quarantines_unsound_tasks(self) -> None:
+        from tokenpilot.benchmark.prospective_checks import GRADERS
+        from tokenpilot.benchmark.tasks import PROSPECTIVE_TASK_SPECIFICATIONS_V2
+
+        revised = PROSPECTIVE_TASK_SPECIFICATIONS_V2
+        self.assertEqual(len(revised), 19)
+        self.assertEqual(len(GRADERS), 8)
+        self.assertEqual(len([t for t in revised.values() if t["split"] == "holdout"]), 7)
+        self.assertEqual(validate_split_isolation(list(revised.values())), [])
+        self.assertEqual(revised["requests-redirect-history-cycle"]["split"], "validation")
+        for task_id, method in GRADERS.items():
+            with self.subTest(task_id=task_id):
+                self.assertEqual(revised[task_id]["failing_test_name"], method)
+                self.assertEqual(revised[task_id]["grader_status"], "offline_audit_only")
+                self.assertEqual(revised[task_id]["test_command"], ())
+        for task_id in ("requests-headers-mutability", "requests-session-hooks-copy"):
+            with self.subTest(task_id=task_id):
+                self.assertIn(task_id, PROSPECTIVE_20_TASK_SPECIFICATIONS)
+                self.assertNotIn(task_id, revised)
+                self.assertTrue(validate_split_isolation([{"task_id": task_id, "split": "holdout"}]))
 
     def test_commit_and_parent_commit_provenance(self) -> None:
         """Verify all tasks define verified 40-character commit and parent_commit hashes."""
