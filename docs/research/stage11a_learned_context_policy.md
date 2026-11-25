@@ -33,3 +33,24 @@ The diagnostic freezes the original Qwen3 digest, controller weights, and genera
 python -m aurolio.context_policy_pilot --diagnose-qwen3-from .tokenpilot/stage11a-context-policy \
   --output .tokenpilot/stage11a-qwen3-diagnostic
 ```
+
+## Observed results
+
+The initial experiment completed 132 scored local model requests. The frozen [case-level report](../../benchmarks/stage11a_context_policy_report.json) includes the fitted controller, model digests, per-pair outcomes, and hashes. Training-label acquisition took 48.0 seconds on this machine, and the logistic fit took 12.2 ms.
+
+| Model and run | Full | Always compact | Static heuristic | Learned gate |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5-Coder 7B, original | 14/18 | 8/18 | 14/18 | 14/18 |
+| Qwen3 4B, original | 0/18 | 0/18 | 0/18 | 0/18 |
+| Qwen3 4B, fresh diagnostic, unconstrained | 0/18 | 0/18 | 0/18 | 0/18 |
+| Qwen3 4B, fresh diagnostic, schema constrained | 10/18 | 8/18 | 10/18 | 10/18 |
+
+On Qwen2.5-Coder 7B, the learned gate cut reported input tokens by 26.0% and estimated execution cost per success by 20.3% versus full context, with zero paired regressions. The heuristic and learned gate selected identical inputs on all 18 cases. The heuristic had marginally lower measured overhead. Charging label acquisition and fitting to this run changes the learned estimate from $0.000690 to $0.002595 per success, against $0.000866 for full context. Extrapolating the same mix and times requires roughly 195 tasks to recover acquisition versus full context. This is a conditional estimate on a small generated set.
+
+In the fresh Qwen3 diagnostic, all 36 unconstrained attempts stopped at the token limit. The schema-constrained block had zero length stops. Full context returned 10 exact answers under the same token budget, and the learned and hand-written policies again chose the same inputs on all 18 tasks. The result supports using output contracts as a baseline in this harness. The generated cases and block order limit the inference. The [diagnostic report](../../benchmarks/stage11a_qwen3_diagnostic_report.json) contains the full scored attempts.
+
+## Research decision
+
+The controller remains experimental because the pilot found no advantage over the hand-written policy. The comparison used locally generated fixtures and two frozen language models. It establishes neither broad cost savings nor a benefit from language-model fine-tuning.
+
+The [Stage 10G coding evidence](../../benchmarks/evidence/stage10g_sealed_readiness/summary.json) identifies a more consequential target. The baseline hit the tool-error recovery limit in 12/14 attempts and submitted zero valid patches. That label covers tool execution errors including missing paths. It does not identify invalid JSON as the cause. On development tasks, collect typed tool errors and retain recovery actions whose downstream patches pass independent tests. Evaluate a small supervised adapter on this data against the same unmodified model with constrained outputs and a deterministic recovery rule. Use sealed repositories with independent graders and keep the 20% net cost reduction, paired quality, and overhead criteria fixed before evaluation. Compare successful repairs and total measured cost, including rejected actions and training-data acquisition.
