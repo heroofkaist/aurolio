@@ -606,5 +606,61 @@ class TestStage10CExecutionGateAndReadiness(unittest.TestCase):
             main(["benchmark", "--preset", "stage10b-holdout-evaluation", "--allow-local-inference"])
 
 
+
+class TestAurolioRecoveryBudgetRegression(unittest.TestCase):
+    """Regression tests for bounded recovery and deterministic source discovery."""
+
+    def test_oversized_header_fails_closed_without_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            gate = AdaptiveNavigationGate(
+                Path(directory),
+                strategy=AdaptiveStrategy.CONTEXTUAL_RETRIEVAL,
+                max_token_budget=8,
+                max_char_budget=24,
+            )
+            result = gate.observe_tool_result(
+                "read_file", {"path": "x" * 4096},
+                {"status": "error", "error_type": "FileNotFoundError"}, turn=1,
+            )
+            self.assertIsNone(result)
+            self.assertEqual(gate.interventions_count, 0)
+            self.assertEqual(gate.state, AdaptiveGateState.DISABLED)
+
+    def test_zero_interventions_disables_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            gate = AdaptiveNavigationGate(
+                Path(directory), strategy=AdaptiveStrategy.MINIMAL_ERROR_HINT,
+                max_interventions=0,
+            )
+            self.assertEqual(gate.state, AdaptiveGateState.DISABLED)
+
+    def test_invalid_limits_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                AdaptiveNavigationGate(Path(directory), max_token_budget=-1)
+            with self.assertRaises(ValueError):
+                AdaptiveNavigationGate(Path(directory), max_interventions=2)
+
+    def test_source_discovery_caps_and_sorting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index in reversed(range(520)):
+                (root / f"module_{index:04}.py").write_text("x = 1", encoding="utf-8")
+            gate = AdaptiveNavigationGate(root)
+            paths = gate._get_candidate_source_files()
+            self.assertEqual(len(paths), 512)
+            self.assertEqual(paths, sorted(paths))
+            self.assertEqual(paths[0], "module_0000.py")
+
+    def test_oversized_source_is_not_read_for_ranking(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "large.py").write_bytes(b"x" * 65537)
+            (root / "small.py").write_text("x = 1", encoding="utf-8")
+            gate = AdaptiveNavigationGate(root)
+            self.assertEqual(gate._read_bounded_source("large.py"), "")
+            self.assertEqual(gate._read_bounded_source("small.py"), "x = 1")
+
+
 if __name__ == "__main__":
     unittest.main()
