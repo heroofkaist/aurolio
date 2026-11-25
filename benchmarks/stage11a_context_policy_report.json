@@ -1,0 +1,2415 @@
+{
+  "protocol_commit": "885e524b0a211cf4b9640dc9177b2ee67f91cd54",
+  "summary": {
+    "status": "complete",
+    "fixture_origin": "generated",
+    "execution_origin": "observed_local",
+    "ollama_version": "0.40.16",
+    "model_digests": {
+      "qwen2.5-coder:7b": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+      "qwen3:4b": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+    },
+    "model_options": {
+      "seed": 42,
+      "temperature": 0,
+      "num_ctx": 2048,
+      "num_predict": 48
+    },
+    "fixture_hashes": {
+      "train": "031b401b3e3004b93c29f62b412f616e7942b1f6c55b7c7329680cde25f4ff33",
+      "validation": "af1e27c0fe520f3990604640dbc678ef530d164d42ecee57bb5e53bd2214ff8b"
+    },
+    "decision_rule": {
+      "threshold": 0.65,
+      "min_cost_reduction": 0.2,
+      "allowed_pair_regressions": 0
+    },
+    "policy_sha256": "868a46e007c63d1274c883456fd9d2993502174d81b16daa4ba7cc96330f85f1",
+    "estimated_hourly_rate_usd": 2.0,
+    "comparisons": {
+      "qwen2.5-coder:7b": {
+        "full": {
+          "attempts": 18,
+          "passes": 14,
+          "baseline_regressions": 0,
+          "input_tokens": 17271,
+          "output_tokens": 263,
+          "compact_selections": 0,
+          "median_ms": 1131.649354007095,
+          "estimated_cost_per_success_usd": 0.000865774250872034,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "compact": {
+          "attempts": 18,
+          "passes": 8,
+          "baseline_regressions": 7,
+          "input_tokens": 3785,
+          "output_tokens": 228,
+          "compact_selections": 18,
+          "median_ms": 392.0096875226591,
+          "estimated_cost_per_success_usd": 0.0005354004252836198,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "heuristic": {
+          "attempts": 18,
+          "passes": 14,
+          "baseline_regressions": 0,
+          "input_tokens": 12782,
+          "output_tokens": 263,
+          "compact_selections": 6,
+          "median_ms": 1123.0143535067327,
+          "estimated_cost_per_success_usd": 0.0006897239880206705,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "learned": {
+          "attempts": 18,
+          "passes": 14,
+          "baseline_regressions": 0,
+          "input_tokens": 12782,
+          "output_tokens": 263,
+          "compact_selections": 6,
+          "median_ms": 1123.044125008164,
+          "estimated_cost_per_success_usd": 0.0006897531943358777,
+          "estimated_cost_per_success_usd_with_fit": 0.0006902362978675345,
+          "estimated_cost_per_success_usd_with_all_training": 0.002594972415529247
+        }
+      },
+      "qwen3:4b": {
+        "full": {
+          "attempts": 18,
+          "passes": 0,
+          "baseline_regressions": 0,
+          "input_tokens": 17307,
+          "output_tokens": 864,
+          "compact_selections": 0,
+          "median_ms": 1224.7464370157104,
+          "estimated_cost_per_success_usd": null,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "compact": {
+          "attempts": 18,
+          "passes": 0,
+          "baseline_regressions": 0,
+          "input_tokens": 3821,
+          "output_tokens": 864,
+          "compact_selections": 18,
+          "median_ms": 737.6443539978936,
+          "estimated_cost_per_success_usd": null,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "heuristic": {
+          "attempts": 18,
+          "passes": 0,
+          "baseline_regressions": 0,
+          "input_tokens": 12818,
+          "output_tokens": 864,
+          "compact_selections": 6,
+          "median_ms": 1183.824186999118,
+          "estimated_cost_per_success_usd": null,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        },
+        "learned": {
+          "attempts": 18,
+          "passes": 0,
+          "baseline_regressions": 0,
+          "input_tokens": 12818,
+          "output_tokens": 864,
+          "compact_selections": 6,
+          "median_ms": 1183.921541000018,
+          "estimated_cost_per_success_usd": null,
+          "estimated_cost_per_success_usd_with_fit": null,
+          "estimated_cost_per_success_usd_with_all_training": null
+        }
+      }
+    },
+    "acquisition_ms": 47999.35016507516,
+    "fit_ms": 12.174208997748792,
+    "warmup_ms": {
+      "qwen2.5-coder:7b": 2180.3203750168905,
+      "qwen3:4b": 1715.9423329867423
+    }
+  },
+  "checkpoint": {
+    "features": [
+      "named_records",
+      "top_score_gap",
+      "query_length",
+      "relationship_terms"
+    ],
+    "bias": 0.23451539511987232,
+    "weights": [
+      -1.1074661073049092,
+      1.8752868522033082,
+      -1.401119143134807,
+      -1.8979540150465417
+    ],
+    "threshold": 0.65,
+    "fit_ms": 12.174208997748792
+  },
+  "paired_observations": {
+    "train": [
+      {
+        "id": "train-code-05",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 955,
+            "output_tokens": 8,
+            "elapsed_ms": 1028.8452919921838,
+            "model_duration_ns": 1027511375
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 207,
+            "output_tokens": 9,
+            "elapsed_ms": 365.9032499999739,
+            "model_duration_ns": 364965291
+          }
+        }
+      },
+      {
+        "id": "train-research-02",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 9,
+            "elapsed_ms": 365.89454201748595,
+            "model_duration_ns": 365141917
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 952,
+            "output_tokens": 9,
+            "elapsed_ms": 1046.2577499565668,
+            "model_duration_ns": 1045563500
+          }
+        }
+      },
+      {
+        "id": "train-research-08",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 960,
+            "output_tokens": 7,
+            "elapsed_ms": 1003.5481249797158,
+            "model_duration_ns": 1002927917
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 10,
+            "elapsed_ms": 371.8608749913983,
+            "model_duration_ns": 371259417
+          }
+        }
+      },
+      {
+        "id": "train-research-09",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 204,
+            "output_tokens": 10,
+            "elapsed_ms": 364.8984999745153,
+            "model_duration_ns": 364316750
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 957,
+            "output_tokens": 10,
+            "elapsed_ms": 1041.52037500171,
+            "model_duration_ns": 1040956958
+          }
+        }
+      },
+      {
+        "id": "train-research-05",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 9,
+            "elapsed_ms": 1032.0944580016658,
+            "model_duration_ns": 1031605292
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 209,
+            "output_tokens": 2,
+            "elapsed_ms": 225.5792089854367,
+            "model_duration_ns": 225067792
+          }
+        }
+      },
+      {
+        "id": "train-support-00",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 9,
+            "elapsed_ms": 350.82633298588917,
+            "model_duration_ns": 350184375
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 951,
+            "output_tokens": 9,
+            "elapsed_ms": 1019.6409999625757,
+            "model_duration_ns": 1018710375
+          }
+        }
+      },
+      {
+        "id": "train-support-08",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 10,
+            "elapsed_ms": 1042.961125029251,
+            "model_duration_ns": 1042299125
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 208,
+            "output_tokens": 7,
+            "elapsed_ms": 316.4676659507677,
+            "model_duration_ns": 315813250
+          }
+        }
+      },
+      {
+        "id": "train-research-01",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 218,
+            "output_tokens": 18,
+            "elapsed_ms": 520.7502919947729,
+            "model_duration_ns": 520146125
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 968,
+            "output_tokens": 25,
+            "elapsed_ms": 1363.054417015519,
+            "model_duration_ns": 1362324542
+          }
+        }
+      },
+      {
+        "id": "train-research-07",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 973,
+            "output_tokens": 28,
+            "elapsed_ms": 1403.2980410265736,
+            "model_duration_ns": 1402831625
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 21,
+            "elapsed_ms": 581.9947500131093,
+            "model_duration_ns": 581518917
+          }
+        }
+      },
+      {
+        "id": "train-code-02",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 208,
+            "output_tokens": 8,
+            "elapsed_ms": 335.40579199325293,
+            "model_duration_ns": 334872417
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 954,
+            "output_tokens": 8,
+            "elapsed_ms": 1012.0769169880077,
+            "model_duration_ns": 1011587917
+          }
+        }
+      },
+      {
+        "id": "train-code-06",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 952,
+            "output_tokens": 9,
+            "elapsed_ms": 1024.1085829911754,
+            "model_duration_ns": 1023686458
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 9,
+            "elapsed_ms": 349.5034169754945,
+            "model_duration_ns": 349118083
+          }
+        }
+      },
+      {
+        "id": "train-support-09",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 202,
+            "output_tokens": 8,
+            "elapsed_ms": 330.30004100874066,
+            "model_duration_ns": 329882292
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 952,
+            "output_tokens": 8,
+            "elapsed_ms": 997.3802090389654,
+            "model_duration_ns": 996927959
+          }
+        }
+      },
+      {
+        "id": "train-code-08",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 958,
+            "output_tokens": 10,
+            "elapsed_ms": 1047.6377499871887,
+            "model_duration_ns": 1047210125
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 211,
+            "output_tokens": 10,
+            "elapsed_ms": 378.5702920285985,
+            "model_duration_ns": 378151625
+          }
+        }
+      },
+      {
+        "id": "train-code-07",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 20,
+            "elapsed_ms": 563.7725000269711,
+            "model_duration_ns": 563313541
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 968,
+            "output_tokens": 26,
+            "elapsed_ms": 1252.6742909685709,
+            "model_duration_ns": 1252229250
+          }
+        }
+      },
+      {
+        "id": "train-support-07",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 973,
+            "output_tokens": 29,
+            "elapsed_ms": 1421.8142079771496,
+            "model_duration_ns": 1421386917
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 21,
+            "elapsed_ms": 587.1040830388665,
+            "model_duration_ns": 586559000
+          }
+        }
+      },
+      {
+        "id": "train-support-02",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 209,
+            "output_tokens": 2,
+            "elapsed_ms": 226.1392080108635,
+            "model_duration_ns": 225353125
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 958,
+            "output_tokens": 9,
+            "elapsed_ms": 1036.4342920365743,
+            "model_duration_ns": 1035905500
+          }
+        }
+      },
+      {
+        "id": "train-support-06",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 946,
+            "output_tokens": 10,
+            "elapsed_ms": 1055.8520419872366,
+            "model_duration_ns": 1055395584
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 201,
+            "output_tokens": 10,
+            "elapsed_ms": 377.40370800020173,
+            "model_duration_ns": 376995292
+          }
+        }
+      },
+      {
+        "id": "train-support-05",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 209,
+            "output_tokens": 2,
+            "elapsed_ms": 220.9816660033539,
+            "model_duration_ns": 220540167
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 9,
+            "elapsed_ms": 1017.8576250327751,
+            "model_duration_ns": 1017434875
+          }
+        }
+      },
+      {
+        "id": "train-research-04",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 967,
+            "output_tokens": 27,
+            "elapsed_ms": 1364.7364579956047,
+            "model_duration_ns": 1364263375
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 20,
+            "elapsed_ms": 556.1397499986924,
+            "model_duration_ns": 555489250
+          }
+        }
+      },
+      {
+        "id": "train-code-01",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 20,
+            "elapsed_ms": 559.4046660116874,
+            "model_duration_ns": 558616333
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 972,
+            "output_tokens": 26,
+            "elapsed_ms": 1373.162499978207,
+            "model_duration_ns": 1372019458
+          }
+        }
+      },
+      {
+        "id": "train-support-04",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 969,
+            "output_tokens": 24,
+            "elapsed_ms": 1334.018792025745,
+            "model_duration_ns": 1333431917
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 218,
+            "output_tokens": 17,
+            "elapsed_ms": 505.79820794519037,
+            "model_duration_ns": 505136792
+          }
+        }
+      },
+      {
+        "id": "train-support-03",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 201,
+            "output_tokens": 9,
+            "elapsed_ms": 359.38591603189707,
+            "model_duration_ns": 358758041
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 951,
+            "output_tokens": 9,
+            "elapsed_ms": 1066.099833988119,
+            "model_duration_ns": 1065398583
+          }
+        }
+      },
+      {
+        "id": "train-code-09",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 954,
+            "output_tokens": 10,
+            "elapsed_ms": 1074.2249580216594,
+            "model_duration_ns": 1073595834
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 10,
+            "elapsed_ms": 375.030750001315,
+            "model_duration_ns": 374322125
+          }
+        }
+      },
+      {
+        "id": "train-research-00",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 199,
+            "output_tokens": 7,
+            "elapsed_ms": 311.70370802283287,
+            "model_duration_ns": 311050750
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 944,
+            "output_tokens": 7,
+            "elapsed_ms": 1005.4246670333669,
+            "model_duration_ns": 1004677792
+          }
+        }
+      },
+      {
+        "id": "train-code-03",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 950,
+            "output_tokens": 9,
+            "elapsed_ms": 1072.9572499985807,
+            "model_duration_ns": 1072312584
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 203,
+            "output_tokens": 9,
+            "elapsed_ms": 356.45491699688137,
+            "model_duration_ns": 355736125
+          }
+        }
+      },
+      {
+        "id": "train-code-04",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 11,
+            "elapsed_ms": 390.58654196560383,
+            "model_duration_ns": 389816500
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 971,
+            "output_tokens": 27,
+            "elapsed_ms": 1401.50708402507,
+            "model_duration_ns": 1400901291
+          }
+        }
+      },
+      {
+        "id": "train-research-06",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 956,
+            "output_tokens": 7,
+            "elapsed_ms": 1046.2112079840153,
+            "model_duration_ns": 1045574292
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 201,
+            "output_tokens": 7,
+            "elapsed_ms": 172.7294169832021,
+            "model_duration_ns": 172054708
+          }
+        }
+      },
+      {
+        "id": "train-code-00",
+        "workload": "code",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 201,
+            "output_tokens": 7,
+            "elapsed_ms": 326.75408403156325,
+            "model_duration_ns": 325967958
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 949,
+            "output_tokens": 7,
+            "elapsed_ms": 1049.19404204702,
+            "model_duration_ns": 1048452542
+          }
+        }
+      },
+      {
+        "id": "train-research-03",
+        "workload": "research",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 954,
+            "output_tokens": 9,
+            "elapsed_ms": 1086.1384580493905,
+            "model_duration_ns": 1085348042
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 202,
+            "output_tokens": 9,
+            "elapsed_ms": 361.4851660095155,
+            "model_duration_ns": 360774666
+          }
+        }
+      },
+      {
+        "id": "train-support-01",
+        "workload": "support",
+        "split": "train",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": null,
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 220,
+            "output_tokens": 20,
+            "elapsed_ms": 580.155499977991,
+            "model_duration_ns": 579571333
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 967,
+            "output_tokens": 26,
+            "elapsed_ms": 1409.313290962018,
+            "model_duration_ns": 1408805250
+          }
+        }
+      }
+    ],
+    "validation-0": [
+      {
+        "id": "validation-code-04",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.028708018362522125,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 972,
+            "output_tokens": 28,
+            "elapsed_ms": 1442.2699160058983,
+            "model_duration_ns": 1441468500
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 21,
+            "elapsed_ms": 487.69370798254386,
+            "model_duration_ns": 486951875
+          }
+        }
+      },
+      {
+        "id": "validation-research-04",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.07283303420990705,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 220,
+            "output_tokens": 19,
+            "elapsed_ms": 545.0907920021564,
+            "model_duration_ns": 544456542
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 967,
+            "output_tokens": 25,
+            "elapsed_ms": 1403.288750036154,
+            "model_duration_ns": 1402603708
+          }
+        }
+      },
+      {
+        "id": "validation-research-00",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.041583029087632895,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 949,
+            "output_tokens": 9,
+            "elapsed_ms": 1096.7338329646736,
+            "model_duration_ns": 1096101042
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 202,
+            "output_tokens": 9,
+            "elapsed_ms": 363.81245899247006,
+            "model_duration_ns": 363098833
+          }
+        }
+      },
+      {
+        "id": "validation-research-02",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04125002305954695,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 10,
+            "elapsed_ms": 380.6558749638498,
+            "model_duration_ns": 380114167
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 959,
+            "output_tokens": 8,
+            "elapsed_ms": 1086.2981669488363,
+            "model_duration_ns": 1085711542
+          }
+        }
+      },
+      {
+        "id": "validation-support-05",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.022833992261439562,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 963,
+            "output_tokens": 9,
+            "elapsed_ms": 1123.7060410203412,
+            "model_duration_ns": 1123147750
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 211,
+            "output_tokens": 10,
+            "elapsed_ms": 390.5881250393577,
+            "model_duration_ns": 389909167
+          }
+        }
+      },
+      {
+        "id": "validation-support-01",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03958400338888168,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 20,
+            "elapsed_ms": 584.5944159664214,
+            "model_duration_ns": 584008208
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 971,
+            "output_tokens": 26,
+            "elapsed_ms": 1294.5060839992948,
+            "model_duration_ns": 1293834708
+          }
+        }
+      },
+      {
+        "id": "validation-support-04",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.06841699359938502,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 972,
+            "output_tokens": 27,
+            "elapsed_ms": 1456.3812910346314,
+            "model_duration_ns": 1455783750
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 221,
+            "output_tokens": 20,
+            "elapsed_ms": 567.5148750306107,
+            "model_duration_ns": 566882583
+          }
+        }
+      },
+      {
+        "id": "validation-support-00",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04891603020951152,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 200,
+            "output_tokens": 9,
+            "elapsed_ms": 360.4651670320891,
+            "model_duration_ns": 359761458
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 951,
+            "output_tokens": 9,
+            "elapsed_ms": 1092.990249977447,
+            "model_duration_ns": 1092238375
+          }
+        }
+      },
+      {
+        "id": "validation-research-03",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03429199568927288,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 943,
+            "output_tokens": 10,
+            "elapsed_ms": 1137.453707982786,
+            "model_duration_ns": 1136846459
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 200,
+            "output_tokens": 10,
+            "elapsed_ms": 397.3373330081813,
+            "model_duration_ns": 396775625
+          }
+        }
+      },
+      {
+        "id": "validation-code-03",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.020708015654236078,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 202,
+            "output_tokens": 8,
+            "elapsed_ms": 363.41962503502145,
+            "model_duration_ns": 362970000
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 952,
+            "output_tokens": 8,
+            "elapsed_ms": 1121.530874981545,
+            "model_duration_ns": 1121103334
+          }
+        }
+      },
+      {
+        "id": "validation-code-05",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.02179096918553114,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 953,
+            "output_tokens": 9,
+            "elapsed_ms": 1140.4331250232644,
+            "model_duration_ns": 1139787167
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 208,
+            "output_tokens": 9,
+            "elapsed_ms": 377.34374997671694,
+            "model_duration_ns": 376672250
+          }
+        }
+      },
+      {
+        "id": "validation-research-05",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04170800093561411,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 208,
+            "output_tokens": 8,
+            "elapsed_ms": 349.12358300061896,
+            "model_duration_ns": 348492667
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 961,
+            "output_tokens": 9,
+            "elapsed_ms": 1103.5360000096262,
+            "model_duration_ns": 1102799625
+          }
+        }
+      },
+      {
+        "id": "validation-code-00",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.051875016652047634,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 955,
+            "output_tokens": 10,
+            "elapsed_ms": 1127.3694160045125,
+            "model_duration_ns": 1126579291
+          },
+          "compact": {
+            "success": true,
+            "input_tokens": 204,
+            "output_tokens": 10,
+            "elapsed_ms": 387.326915981248,
+            "model_duration_ns": 386600291
+          }
+        }
+      },
+      {
+        "id": "validation-support-02",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03837497206404805,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 209,
+            "output_tokens": 10,
+            "elapsed_ms": 393.43125000596046,
+            "model_duration_ns": 392941792
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 958,
+            "output_tokens": 10,
+            "elapsed_ms": 1135.9292920096777,
+            "model_duration_ns": 1135316541
+          }
+        }
+      },
+      {
+        "id": "validation-research-01",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03895797999575734,
+        "arms": {
+          "full": {
+            "success": true,
+            "input_tokens": 966,
+            "output_tokens": 22,
+            "elapsed_ms": 1393.0878749815747,
+            "model_duration_ns": 1392387834
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 218,
+            "output_tokens": 17,
+            "elapsed_ms": 542.5384580157697,
+            "model_duration_ns": 541837583
+          }
+        }
+      },
+      {
+        "id": "validation-support-03",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03200001083314419,
+        "arms": {
+          "compact": {
+            "success": true,
+            "input_tokens": 202,
+            "output_tokens": 10,
+            "elapsed_ms": 393.6599160078913,
+            "model_duration_ns": 392923666
+          },
+          "full": {
+            "success": true,
+            "input_tokens": 949,
+            "output_tokens": 10,
+            "elapsed_ms": 1126.4099580002949,
+            "model_duration_ns": 1125689250
+          }
+        }
+      },
+      {
+        "id": "validation-code-01",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.055458047427237034,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 972,
+            "output_tokens": 25,
+            "elapsed_ms": 1413.2638750015758,
+            "model_duration_ns": 1412511375
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 220,
+            "output_tokens": 20,
+            "elapsed_ms": 472.72308403626084,
+            "model_duration_ns": 472061875
+          }
+        }
+      },
+      {
+        "id": "validation-code-02",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen2.5-coder:7b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.0367090106010437,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 208,
+            "output_tokens": 8,
+            "elapsed_ms": 352.4467920069583,
+            "model_duration_ns": 351759250
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 958,
+            "output_tokens": 9,
+            "elapsed_ms": 1122.3226659931242,
+            "model_duration_ns": 1121708458
+          }
+        }
+      }
+    ],
+    "validation-1": [
+      {
+        "id": "validation-code-04",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.27358299121260643,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 974,
+            "output_tokens": 48,
+            "elapsed_ms": 1203.554083011113,
+            "model_duration_ns": 1202302541
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 48,
+            "elapsed_ms": 737.1257499908097,
+            "model_duration_ns": 736171167
+          }
+        }
+      },
+      {
+        "id": "validation-research-04",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.0350000336766243,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 48,
+            "elapsed_ms": 735.1632080390118,
+            "model_duration_ns": 734550875
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 969,
+            "output_tokens": 48,
+            "elapsed_ms": 1291.760833002627,
+            "model_duration_ns": 1290263083
+          }
+        }
+      },
+      {
+        "id": "validation-research-00",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.09587500244379044,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 951,
+            "output_tokens": 48,
+            "elapsed_ms": 1341.5474999928847,
+            "model_duration_ns": 1340345542
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 204,
+            "output_tokens": 48,
+            "elapsed_ms": 792.4116250360385,
+            "model_duration_ns": 791197041
+          }
+        }
+      },
+      {
+        "id": "validation-research-02",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.20950002362951636,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 212,
+            "output_tokens": 48,
+            "elapsed_ms": 753.2562910346314,
+            "model_duration_ns": 752374625
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 961,
+            "output_tokens": 48,
+            "elapsed_ms": 1172.5990409613587,
+            "model_duration_ns": 1171853792
+          }
+        }
+      },
+      {
+        "id": "validation-support-05",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.0779160181991756,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 965,
+            "output_tokens": 48,
+            "elapsed_ms": 1187.5409579952247,
+            "model_duration_ns": 1186867000
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 213,
+            "output_tokens": 48,
+            "elapsed_ms": 722.7418329566717,
+            "model_duration_ns": 722103917
+          }
+        }
+      },
+      {
+        "id": "validation-support-01",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03920897142961621,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 48,
+            "elapsed_ms": 785.644666000735,
+            "model_duration_ns": 785017583
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 973,
+            "output_tokens": 48,
+            "elapsed_ms": 1170.529416995123,
+            "model_duration_ns": 1169395166
+          }
+        }
+      },
+      {
+        "id": "validation-support-04",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.05904200952500105,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 974,
+            "output_tokens": 48,
+            "elapsed_ms": 1215.5136250075884,
+            "model_duration_ns": 1214646083
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 223,
+            "output_tokens": 48,
+            "elapsed_ms": 764.8147500003688,
+            "model_duration_ns": 764049000
+          }
+        }
+      },
+      {
+        "id": "validation-support-00",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03154197474941611,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 202,
+            "output_tokens": 48,
+            "elapsed_ms": 779.4015840045176,
+            "model_duration_ns": 778822291
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 953,
+            "output_tokens": 48,
+            "elapsed_ms": 1213.2850830093957,
+            "model_duration_ns": 1212425209
+          }
+        }
+      },
+      {
+        "id": "validation-research-03",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.054957985412329435,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 945,
+            "output_tokens": 48,
+            "elapsed_ms": 1203.5278749535792,
+            "model_duration_ns": 1202745917
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 202,
+            "output_tokens": 48,
+            "elapsed_ms": 732.7792499563657,
+            "model_duration_ns": 732217792
+          }
+        }
+      },
+      {
+        "id": "validation-code-03",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.03225001273676753,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 204,
+            "output_tokens": 48,
+            "elapsed_ms": 737.461875018198,
+            "model_duration_ns": 736933917
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 954,
+            "output_tokens": 48,
+            "elapsed_ms": 1223.3252080040984,
+            "model_duration_ns": 1222762958
+          }
+        }
+      },
+      {
+        "id": "validation-code-05",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03733299672603607,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 955,
+            "output_tokens": 48,
+            "elapsed_ms": 1226.1676660273224,
+            "model_duration_ns": 1225277042
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 755.1892920164391,
+            "model_duration_ns": 754341458
+          }
+        }
+      },
+      {
+        "id": "validation-research-05",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.05804200191050768,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 718.915042001754,
+            "model_duration_ns": 718301041
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 963,
+            "output_tokens": 48,
+            "elapsed_ms": 1252.0062499679625,
+            "model_duration_ns": 1251373291
+          }
+        }
+      },
+      {
+        "id": "validation-code-00",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.0497920555062592,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 957,
+            "output_tokens": 48,
+            "elapsed_ms": 1347.3677089787088,
+            "model_duration_ns": 1346364083
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 206,
+            "output_tokens": 48,
+            "elapsed_ms": 799.3332499754615,
+            "model_duration_ns": 797412500
+          }
+        }
+      },
+      {
+        "id": "validation-support-02",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.10233302600681782,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 211,
+            "output_tokens": 48,
+            "elapsed_ms": 760.3057500091381,
+            "model_duration_ns": 759696041
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 48,
+            "elapsed_ms": 1241.23837496154,
+            "model_duration_ns": 1240049167
+          }
+        }
+      },
+      {
+        "id": "validation-research-01",
+        "workload": "research",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.057582976296544075,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 968,
+            "output_tokens": 48,
+            "elapsed_ms": 1240.021749981679,
+            "model_duration_ns": 1239200041
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 220,
+            "output_tokens": 48,
+            "elapsed_ms": 729.9197090324014,
+            "model_duration_ns": 729090458
+          }
+        }
+      },
+      {
+        "id": "validation-support-03",
+        "workload": "support",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.3,
+          0.0
+        ],
+        "chosen": "compact",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.04841596819460392,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 204,
+            "output_tokens": 48,
+            "elapsed_ms": 737.8268329775892,
+            "model_duration_ns": 737233625
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 951,
+            "output_tokens": 48,
+            "elapsed_ms": 1269.994833972305,
+            "model_duration_ns": 1269395250
+          }
+        }
+      },
+      {
+        "id": "validation-code-01",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          1.0,
+          0.0,
+          0.75,
+          0.0
+        ],
+        "chosen": "full",
+        "order": [
+          "full",
+          "compact"
+        ],
+        "gate_ms": 0.03245903644710779,
+        "arms": {
+          "full": {
+            "success": false,
+            "input_tokens": 974,
+            "output_tokens": 48,
+            "elapsed_ms": 1267.9229159839451,
+            "model_duration_ns": 1267134417
+          },
+          "compact": {
+            "success": false,
+            "input_tokens": 222,
+            "output_tokens": 48,
+            "elapsed_ms": 653.3238750416785,
+            "model_duration_ns": 652617334
+          }
+        }
+      },
+      {
+        "id": "validation-code-02",
+        "workload": "code",
+        "split": "validation",
+        "model": "qwen3:4b",
+        "features": [
+          0.3333333333333333,
+          1.0,
+          0.65,
+          1.0
+        ],
+        "chosen": "full",
+        "order": [
+          "compact",
+          "full"
+        ],
+        "gate_ms": 0.11679198360070586,
+        "arms": {
+          "compact": {
+            "success": false,
+            "input_tokens": 210,
+            "output_tokens": 48,
+            "elapsed_ms": 713.9253329951316,
+            "model_duration_ns": 713198708
+          },
+          "full": {
+            "success": false,
+            "input_tokens": 960,
+            "output_tokens": 48,
+            "elapsed_ms": 1180.1074160030112,
+            "model_duration_ns": 1179355708
+          }
+        }
+      }
+    ]
+  },
+  "observational_inputs": {
+    "manifest.json": "f0bce44a03bfe0ccfda7458061de2808aa6f3328c5a394f26d6f6672e0ca767e",
+    "policy.json": "868a46e007c63d1274c883456fd9d2993502174d81b16daa4ba7cc96330f85f1",
+    "summary.json": "cc383b123c59388140edad6da6d0edf873e65721fff2c56fdfdeb82062a1f1ab",
+    "train.jsonl": "182d11a9f336390c5f438cb7a6eabc9b88151c993e6f67b7be45912622da38e0",
+    "validation-0.jsonl": "4f6858c9186ab1a66870d5f392fd8d5188985e983337a713fce2fadb84f5f9c3",
+    "validation-1.jsonl": "5f67a6ad20b7bb634b03c66a70557b67cbc298eb5cfab8e7bc4d32da3aeb68f2"
+  }
+}

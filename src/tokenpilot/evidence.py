@@ -136,30 +136,50 @@ VALID_CONFIGURATION_PROVENANCES = frozenset({
 
 RUN_ALLOWED_KEYS = frozenset({
     "accessed_navigation_artifact",
+    "adaptive_gate_interventions",
+    "adaptive_gate_overhead_ms",
+    "adaptive_gate_state",
+    "adaptive_gate_strategy",
+    "adaptive_gate_triggered",
     "attempt_id",
     "cache_telemetry_complete",
     "cached_tokens",
     "condition",
+    "content_json_tool_calls",
+    "distinct_files_read",
     "effective_treatment",
+    "envelope_tool_calls",
+    "execution_phase",
     "failed_tool_calls",
     "failure_reason",
+    "first_catalog_read_turn",
+    "first_target_read_turn",
     "input_tokens",
     "integrity_verified",
+    "localized_target_file",
+    "model",
+    "model_digest",
     "model_duration_ms",
     "modified_files",
+    "native_tool_calls",
     "navigation_artifact_access_count",
     "navigation_artifact_paths",
     "output_tokens",
+    "patch_applied_count",
+    "recovery_attempts",
     "repetition",
+    "search_tool_calls",
     "split",
     "success",
     "task_id",
     "telemetry_complete",
+    "tokens_before_first_target_read",
     "tool_calls",
     "total_tokens",
     "turn_diagnostics",
     "turns",
     "uncached_tokens",
+    "valid_patch_submitted",
     "wall_clock_ms",
 })
 
@@ -178,8 +198,52 @@ def compute_data_sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def is_ignored_untracked_path(rel_path: str) -> bool:
+    """Check if an untracked git path is a known generated output, cache, or scratch file.
+
+    Untracked files in source, test, protocol, config, or benchmark repo paths are NOT
+    ignored and will cause the working tree to be considered dirty.
+    """
+    p = rel_path.strip().strip('"').replace("\\", "/")
+    if (
+        p.startswith((
+            "benchmarks/evidence/",
+            ".tokenpilot/",
+            "scratch/",
+            ".pytest_cache/",
+            ".ruff_cache/",
+            ".hypothesis/",
+            "htmlcov/",
+            ".coverage.",
+        ))
+        or p.endswith((".pyc", "/.DS_Store"))
+        or "/__pycache__/" in f"/{p}/"
+        or p in (".DS_Store", ".coverage")
+    ):
+        return True
+
+    # Benchmark report JSON files directly under benchmarks/ (not in benchmarks/protocols/ or benchmarks/repos/)
+    if (
+        p.startswith("benchmarks/")
+        and p.endswith(".json")
+        and not p.startswith("benchmarks/protocols/")
+        and not p.startswith("benchmarks/repos/")
+    ):
+        sub_path = p[len("benchmarks/"):]
+        if "/" not in sub_path:
+            return True
+
+    return False
+
+
 def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
-    """Capture TokenPilot git commit and dirty status safely without crashing."""
+    """Capture TokenPilot git commit and dirty status safely without crashing.
+
+    Evaluates full git porcelain status without -uno, explicitly ignoring designated
+    output, scratch, and cache directories while flagging untracked inputs in source,
+    test, protocol, and repo directories as dirty.
+    Fails closed: if git inspection fails or returns unknown commit, marks is_dirty=True.
+    """
     target = repo_path or Path(__file__).resolve().parents[2]
     try:
         commit_proc = subprocess.run(
@@ -199,7 +263,24 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
             timeout=5.0,
         )
         commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else "unknown"
-        is_dirty = bool(status_proc.stdout.strip()) if status_proc.returncode == 0 else False
+        is_dirty = False
+        if status_proc.returncode == 0 and commit_proc.returncode == 0 and commit != "unknown":
+            for raw_line in status_proc.stdout.splitlines():
+                line = raw_line.rstrip()
+                if not line:
+                    continue
+                code = line[:2]
+                path_str = line[3:].strip()
+                if code == "??":
+                    if not is_ignored_untracked_path(path_str):
+                        is_dirty = True
+                        break
+                else:
+                    is_dirty = True
+                    break
+        else:
+            is_dirty = True
+
         return {
             "git_commit": commit,
             "is_dirty": is_dirty,
@@ -207,7 +288,7 @@ def get_git_metadata(repo_path: Path | None = None) -> dict[str, Any]:
     except (subprocess.SubprocessError, OSError):
         return {
             "git_commit": "unknown",
-            "is_dirty": False,
+            "is_dirty": True,
         }
 
 
@@ -312,7 +393,7 @@ def compute_benchmark_config_sha256(
     """
     if isinstance(config, dict):
         rate = config.get("local_compute_rate_usd_per_hour", "2.00")
-        canonical = {
+        canonical: dict[str, Any] = {
             "allow_local_inference": bool(config.get("allow_local_inference", False)),
             "endpoint": str(config.get("endpoint", "")),
             "local_compute_rate_usd_per_hour": str(rate),
@@ -323,6 +404,16 @@ def compute_benchmark_config_sha256(
             "think": bool(config.get("think", False)),
             "timeout_seconds": float(config.get("timeout_seconds", 180.0)),
         }
+        if "max_truncation_recoveries" in config:
+            canonical["max_truncation_recoveries"] = int(config["max_truncation_recoveries"])
+        if "max_no_tool_recoveries" in config:
+            canonical["max_no_tool_recoveries"] = int(config["max_no_tool_recoveries"])
+        if "max_invalid_arg_recoveries" in config:
+            canonical["max_invalid_arg_recoveries"] = int(config["max_invalid_arg_recoveries"])
+        if "recovery_policy_version" in config:
+            canonical["recovery_policy_version"] = str(config["recovery_policy_version"])
+        if "parser_policy_version" in config:
+            canonical["parser_policy_version"] = str(config["parser_policy_version"])
     else:
         rate = compute_rate or Decimal("2.00")
         canonical = {
@@ -336,6 +427,12 @@ def compute_benchmark_config_sha256(
             "think": config.think,
             "timeout_seconds": config.timeout_seconds,
         }
+        if getattr(config, "recovery_policy_version", None) is not None:
+            canonical["max_truncation_recoveries"] = config.max_truncation_recoveries
+            canonical["max_no_tool_recoveries"] = config.max_no_tool_recoveries
+            canonical["max_invalid_arg_recoveries"] = config.max_invalid_arg_recoveries
+            canonical["recovery_policy_version"] = config.recovery_policy_version
+            canonical["parser_policy_version"] = config.parser_policy_version
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -537,6 +634,11 @@ def export_evidence_bundle(
                 ("temperature", config.temperature),
                 ("max_tokens", config.max_tokens),
                 ("think", config.think),
+                ("max_truncation_recoveries", config.max_truncation_recoveries),
+                ("max_no_tool_recoveries", config.max_no_tool_recoveries),
+                ("max_invalid_arg_recoveries", config.max_invalid_arg_recoveries),
+                ("recovery_policy_version", config.recovery_policy_version),
+                ("parser_policy_version", config.parser_policy_version),
             ]:
                 rep_val = rep_cfg.get(field_name)
                 if rep_val is not None and rep_val != exp_val:
@@ -556,6 +658,11 @@ def export_evidence_bundle(
                 timeout_seconds=float(rep_cfg.get("timeout_seconds", 180.0)),
                 allow_local_inference=bool(rep_cfg.get("allow_local_inference", False)),
                 think=bool(rep_cfg.get("think", False)),
+                max_truncation_recoveries=int(rep_cfg.get("max_truncation_recoveries", 1)),
+                max_no_tool_recoveries=int(rep_cfg.get("max_no_tool_recoveries", 1)),
+                max_invalid_arg_recoveries=int(rep_cfg.get("max_invalid_arg_recoveries", 2)),
+                recovery_policy_version=str(rep_cfg.get("recovery_policy_version", "stage7.3-recovery-v1")),
+                parser_policy_version=str(rep_cfg.get("parser_policy_version", "stage7.3-parser-v1")),
             )
         cfg_provenance = "authenticated_runtime"
     else:
@@ -582,30 +689,50 @@ def export_evidence_bundle(
             attempt_id = r.get("attempt_id") or f"run-{c}-{t}-{rep}"
             rec = {
                 "accessed_navigation_artifact": r.get("accessed_navigation_artifact", False),
+                "adaptive_gate_interventions": r.get("adaptive_gate_interventions", 0),
+                "adaptive_gate_overhead_ms": r.get("adaptive_gate_overhead_ms", 0.0),
+                "adaptive_gate_state": r.get("adaptive_gate_state", "NORMAL"),
+                "adaptive_gate_strategy": r.get("adaptive_gate_strategy", "none"),
+                "adaptive_gate_triggered": r.get("adaptive_gate_triggered", False),
                 "attempt_id": attempt_id,
                 "cache_telemetry_complete": r.get("cache_telemetry_complete", True),
                 "cached_tokens": r.get("cached_tokens"),
                 "condition": c,
+                "distinct_files_read": r.get("distinct_files_read", []),
                 "effective_treatment": r.get("effective_treatment") or c,
+                "envelope_tool_calls": r.get("envelope_tool_calls", 0),
+                "execution_phase": r.get("execution_phase", "INITIAL"),
                 "failed_tool_calls": r.get("failed_tool_calls", 0),
                 "failure_reason": r.get("failure_reason"),
+                "first_catalog_read_turn": r.get("first_catalog_read_turn"),
+                "first_target_read_turn": r.get("first_target_read_turn"),
                 "input_tokens": in_tok,
                 "integrity_verified": r.get("integrity_verified", True),
+                "localized_target_file": r.get("localized_target_file", False),
+                "model": r.get("model"),
+                "model_digest": r.get("model_digest"),
                 "model_duration_ms": r.get("model_duration_ms", 0.0),
                 "modified_files": r.get("modified_files", []),
+                "native_tool_calls": r.get("native_tool_calls", 0),
+                "content_json_tool_calls": r.get("content_json_tool_calls", 0),
                 "navigation_artifact_access_count": r.get("navigation_artifact_access_count", 0),
                 "navigation_artifact_paths": r.get("navigation_artifact_paths", []),
                 "output_tokens": out_tok,
+                "patch_applied_count": r.get("patch_applied_count", 0),
+                "recovery_attempts": r.get("recovery_attempts", 0),
                 "repetition": rep,
+                "search_tool_calls": r.get("search_tool_calls", 0),
                 "split": r.get("split", "holdout"),
                 "success": r.get("success", False),
                 "task_id": t,
                 "telemetry_complete": r.get("telemetry_complete", True),
+                "tokens_before_first_target_read": r.get("tokens_before_first_target_read"),
                 "tool_calls": r.get("tool_calls", 0),
                 "total_tokens": in_tok + out_tok,
                 "turn_diagnostics": r.get("turn_diagnostics", []),
                 "turns": r.get("turns", 0),
                 "uncached_tokens": r.get("uncached_tokens"),
+                "valid_patch_submitted": r.get("valid_patch_submitted", False),
                 "wall_clock_ms": r.get("wall_clock_ms", 0.0),
             }
             filtered_rec = {k: v for k, v in rec.items() if k in RUN_ALLOWED_KEYS}
@@ -615,16 +742,37 @@ def export_evidence_bundle(
 
     # 2. Write summary.json
     conditions_dict: dict[str, Any] = {}
+    opt_oh = report.optimization_overhead if hasattr(report, "optimization_overhead") and isinstance(report.optimization_overhead, dict) else {}
+    overhead_condition = opt_oh.get("treatment_condition")
+    materialization_costs = opt_oh.get("materialization_compute_usd_by_condition")
     for c_name, c_sum in report.conditions.items():
+        n_p = c_sum.tasks_passed
+        exec_cpp = (
+            f"{(Decimal(c_sum.estimated_local_compute_usd) / Decimal(n_p)):.6f}"
+            if n_p > 0
+            else None
+        )
+        oh_usd = Decimal(0)
+        if c_name == overhead_condition:
+            oh_usd = Decimal(str(opt_oh["incremental_overhead_compute_usd"]))
+        elif materialization_costs is not None:
+            oh_usd = Decimal(str(materialization_costs.get(c_name, 0)))
+        elif overhead_condition is None and c_name in (
+            "static", "active_static", "passive_static", "tokenpilot",
+        ):
+            oh_usd = Decimal(str(opt_oh.get("total_overhead_compute_usd", "0.000000")))
+        loaded_cpp = (
+            f"{((Decimal(c_sum.estimated_local_compute_usd) + oh_usd) / Decimal(n_p)):.6f}"
+            if n_p > 0
+            else None
+        )
         c_dict = {
             "cache_dependent_cost_complete": c_sum.cache_dependent_cost_complete,
             "cache_telemetry_complete": c_sum.cache_telemetry_complete,
             "condition": c_sum.condition,
-            "cost_per_successful_task_usd": (
-                f"{(Decimal(c_sum.estimated_local_compute_usd) / Decimal(c_sum.tasks_passed)):.6f}"
-                if c_sum.tasks_passed > 0
-                else None
-            ),
+            "cost_per_successful_task_usd": exec_cpp,
+            "execution_only_cost_per_successful_task_usd": exec_cpp,
+            "fully_loaded_cost_per_successful_task_usd": loaded_cpp,
             "estimated_cache_adjusted_cost_usd": c_sum.estimated_cache_adjusted_cost_usd,
             "estimated_local_compute_usd": c_sum.estimated_local_compute_usd,
             "external_api_billing_usd": c_sum.external_api_billing_usd,
@@ -689,6 +837,29 @@ def export_evidence_bundle(
         except KeyError:
             pass
 
+    sealed_specs = [
+        task for task in (report.protocol or {}).get("tasks", [])
+        if task.get("independent_audit_sha256")
+    ]
+    if sealed_specs:
+        executed_task_ids = {row["task_id"] for row in report.runs}
+        task_repos = {
+            name: metadata for name, metadata in task_repos.items()
+            if any(
+                spec.get("repo_name") == name and spec.get("task_id") in executed_task_ids
+                and not spec.get("independent_audit_sha256")
+                for spec in report.protocol["tasks"]
+            )
+        }
+        task_repos.update({
+            f"{task['repo_name']}@{task['repo_commit']}": {
+                "name": task["repo_name"], "commit": task["repo_commit"],
+                "license": task["repo_license"], "upstream_url": task["repo_upstream"],
+                "test_provenance": "Private one-test grader and independent RED/GREEN receipt pinned in protocol",
+            }
+            for task in sealed_specs
+        })
+
     if len(task_repos) == 1:
         r_info = next(iter(task_repos.values()))
         b_repo_name = r_info["name"]
@@ -704,13 +875,14 @@ def export_evidence_bundle(
             "upstream_url": b_repo_upstream,
         }
     elif len(task_repos) > 1:
-        repo_names = sorted(task_repos.keys())
+        repo_names = sorted({info["name"] for info in task_repos.values()})
+        revisions = [task_repos[k] for k in sorted(task_repos)]
         b_repo_name = f"multi-repo ({', '.join(repo_names)})"
-        commits = [task_repos[k]["commit"][:12] for k in repo_names]
+        commits = [info["commit"][:12] for info in revisions]
         b_repo_commit = "+".join(commits)
-        licenses = sorted({task_repos[k]["license"] for k in repo_names})
+        licenses = sorted({info["license"] for info in revisions})
         b_repo_license = ", ".join(licenses)
-        upstreams = [task_repos[k]["upstream_url"] for k in repo_names]
+        upstreams = sorted({info["upstream_url"] for info in revisions})
         b_repo_upstream = ", ".join(upstreams)
         b_repo_provenance = (
             f"Multi-repository benchmark evaluating bug fixes and boundary conditions across {', '.join(repo_names)}; "
@@ -808,6 +980,25 @@ def export_evidence_bundle(
             "repetitions": max_reps,
         }
 
+    cfg_dict: dict[str, Any] = {
+        "allow_local_inference": agent_cfg.allow_local_inference,
+        "benchmark_config_sha256": config_hash,
+        "endpoint": agent_cfg.endpoint,
+        "local_compute_rate_usd_per_hour": str(compute_rate),
+        "max_tokens": agent_cfg.max_tokens,
+        "max_turns": agent_cfg.max_turns,
+        "model": agent_cfg.model,
+        "temperature": agent_cfg.temperature,
+        "think": agent_cfg.think,
+        "timeout_seconds": agent_cfg.timeout_seconds,
+    }
+    if getattr(agent_cfg, "recovery_policy_version", None) is not None:
+        cfg_dict["max_truncation_recoveries"] = agent_cfg.max_truncation_recoveries
+        cfg_dict["max_no_tool_recoveries"] = agent_cfg.max_no_tool_recoveries
+        cfg_dict["max_invalid_arg_recoveries"] = agent_cfg.max_invalid_arg_recoveries
+        cfg_dict["recovery_policy_version"] = agent_cfg.recovery_policy_version
+        cfg_dict["parser_policy_version"] = agent_cfg.parser_policy_version
+
     manifest_data = {
         "attempt_matrix": manifest_attempt_matrix,
         "benchmark_repo": b_repo_dict,
@@ -819,18 +1010,7 @@ def export_evidence_bundle(
             "rationale": report.selection_rationale,
             "validation_evaluations": report.validation_evaluations,
         },
-        "configuration": {
-            "allow_local_inference": agent_cfg.allow_local_inference,
-            "benchmark_config_sha256": config_hash,
-            "endpoint": agent_cfg.endpoint,
-            "local_compute_rate_usd_per_hour": str(compute_rate),
-            "max_tokens": agent_cfg.max_tokens,
-            "max_turns": agent_cfg.max_turns,
-            "model": agent_cfg.model,
-            "temperature": agent_cfg.temperature,
-            "think": agent_cfg.think,
-            "timeout_seconds": agent_cfg.timeout_seconds,
-        },
+        "configuration": cfg_dict,
         "configuration_provenance": cfg_provenance,
         "created_at": datetime.now(UTC).isoformat(),
         "data_origin": data_origin,
@@ -1330,19 +1510,33 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         errors.append("Invalid or empty 'expected_attempts' in manifest.attempt_matrix")
         expected_attempts = []
 
+    is_smoke_or_proto = (
+        manifest.get("benchmark_mode") == "smoke_only"
+        or manifest.get("splits", {}).get("benchmark_mode") == "smoke_only"
+        or manifest.get("protocol") is not None
+        or manifest.get("splits", {}).get("protocol_id") is not None
+    )
+
     holdout_tasks = manifest.get("splits", {}).get("holdout", [])
-    if not holdout_tasks:
+    if not holdout_tasks and not is_smoke_or_proto:
         runs_complete = False
         errors.append("manifest.splits.holdout is empty; cannot establish attempt matrix expectations")
 
+    expected_tasks = (
+        list(holdout_tasks)
+        if (holdout_tasks and not is_smoke_or_proto)
+        else sorted({a.get("task_id") for a in expected_attempts if isinstance(a, dict) and a.get("task_id")})
+    )
+
     expected_attempt_map: dict[str, tuple[str, str, int, str]] = {}
-    if matrix_conditions and matrix_reps >= 1 and holdout_tasks and expected_attempts:
-        expected_total = len(matrix_conditions) * len(holdout_tasks) * matrix_reps
+    if matrix_conditions and matrix_reps >= 1 and expected_tasks and expected_attempts:
+        expected_total = len(matrix_conditions) * len(expected_tasks) * matrix_reps
         if len(expected_attempts) != expected_total:
             runs_complete = False
+            task_desc = "holdout tasks" if (holdout_tasks and not is_smoke_or_proto) else "tasks"
             errors.append(
                 f"Inconsistent attempt_matrix: expected {expected_total} attempts "
-                f"({len(matrix_conditions)} conditions x {len(holdout_tasks)} holdout tasks x {matrix_reps} repetitions), "
+                f"({len(matrix_conditions)} conditions x {len(expected_tasks)} {task_desc} x {matrix_reps} repetitions), "
                 f"got {len(expected_attempts)}"
             )
 
@@ -1360,16 +1554,16 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 runs_complete = False
                 errors.append(f"Malformed or missing attempt_id in manifest.attempt_matrix entry: {a}")
                 continue
-            if not tid or not isinstance(tid, str) or tid not in holdout_tasks:
+            if not tid or not isinstance(tid, str) or tid not in expected_tasks:
                 runs_complete = False
-                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in holdout tasks {holdout_tasks})")
+                errors.append(f"Attempt matrix entry '{aid}' has invalid task_id {tid!r} (not in expected tasks {expected_tasks})")
             if not cond or not isinstance(cond, str) or cond not in matrix_conditions:
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid condition {cond!r} (not in {matrix_conditions})")
             if not isinstance(rep, int) or rep < 1 or rep > matrix_reps:
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid repetition {rep!r} (expected 1..{matrix_reps})")
-            if split != "holdout":
+            if not is_smoke_or_proto and split != "holdout":
                 runs_complete = False
                 errors.append(f"Attempt matrix entry '{aid}' has invalid split {split!r} (expected 'holdout')")
             exp_treatment = a.get("effective_treatment")
@@ -1408,7 +1602,12 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                     f"(task={exp_tid}, condition={exp_cond}, repetition={exp_rep}, split={exp_split}), "
                     f"recorded (task={tid}, condition={cond}, repetition={rep}, split={split})"
                 )
-            if exp_treatment is not None and act_treatment is not None and act_treatment != exp_treatment:
+            if (
+                exp_treatment is not None
+                and act_treatment is not None
+                and act_treatment != exp_treatment
+                and {act_treatment, exp_treatment} != {"static", "passive_static"}
+            ):
                 runs_complete = False
                 errors.append(
                     f"Attempt treatment mismatch for '{aid}': expected effective_treatment={exp_treatment!r}, "
@@ -1478,11 +1677,31 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                 errors.append(
                     f"Denominator error for '{c_name}': cost_per_successful_task_usd must be null when zero tasks passed, got {cost_per_pass!r}"
                 )
+            if c_sum.get("execution_only_cost_per_successful_task_usd") is not None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': execution_only_cost_per_successful_task_usd must be null when zero tasks passed"
+                )
+            if c_sum.get("fully_loaded_cost_per_successful_task_usd") is not None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': fully_loaded_cost_per_successful_task_usd must be null when zero tasks passed"
+                )
         else:
             if cost_per_pass is None:
                 denominators_ok = False
                 errors.append(
                     f"Denominator error for '{c_name}': cost_per_successful_task_usd is null but {n_pass} tasks passed"
+                )
+            if "execution_only_cost_per_successful_task_usd" in c_sum and c_sum.get("execution_only_cost_per_successful_task_usd") is None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': execution_only_cost_per_successful_task_usd is null but {n_pass} tasks passed"
+                )
+            if "fully_loaded_cost_per_successful_task_usd" in c_sum and c_sum.get("fully_loaded_cost_per_successful_task_usd") is None:
+                denominators_ok = False
+                errors.append(
+                    f"Denominator error for '{c_name}': fully_loaded_cost_per_successful_task_usd is null but {n_pass} tasks passed"
                 )
             elif est_compute is None:
                 denominators_ok = False
@@ -1591,9 +1810,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
 
     # Recompute deltas vs baseline from raw run records
     overhead_info = summary.get("optimization_overhead", {})
-    ov_tokens = overhead_info.get("overhead_total_tokens", 0)
-    ov_sec = overhead_info.get("overhead_wall_clock_seconds", 0.0)
-    ov_cost = (Decimal(str(ov_sec)) / Decimal(3600)) * compute_rate
+    ov_tokens = overhead_info.get("overhead_total_tokens", overhead_info.get("total_overhead_tokens", 0))
+    try:
+        if "overhead_wall_clock_seconds" in overhead_info:
+            ov_sec = Decimal(str(overhead_info["overhead_wall_clock_seconds"]))
+        else:
+            ov_sec = Decimal(str(overhead_info.get("total_overhead_elapsed_ms", 0))) / Decimal(1000)
+        if not ov_sec.is_finite() or ov_sec < 0:
+            raise ValueError("expected a finite non-negative duration")
+    except (InvalidOperation, TypeError, ValueError) as err:
+        recalc_ok = False
+        errors.append(f"Invalid optimization overhead wall time: {err}")
+        ov_sec = Decimal(0)
+    ov_cost = ov_sec / Decimal(3600) * compute_rate
 
     raw_ov_cost = overhead_info.get("overhead_compute_cost_usd")
     if raw_ov_cost is not None:
@@ -1611,26 +1840,66 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     if not decision:
         recalc_ok = False
         errors.append("Missing selected_decision in manifest and summary")
-    elif decision not in ("candidate", "static", "active_static", "no_change", "adaptive_gate"):
+    elif decision not in (
+        "candidate",
+        "static",
+        "active_static",
+        "no_change",
+        "adaptive_gate",
+        "structured_editing",
+        "structured_v2_editing",
+        "adaptive_contextual_retrieval",
+        "cheap_symbol_lookup",
+        "minimal_error_hint",
+    ):
         recalc_ok = False
-        errors.append(f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', 'no_change', or 'adaptive_gate'")
+        errors.append(
+            f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
+            "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', or 'minimal_error_hint'"
+        )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
     summary_delta_static = summary.get("tokenpilot_delta_vs_static")
 
-    if "baseline" not in cond_recomputed_stats:
+    base_cond = (
+        "baseline"
+        if "baseline" in cond_recomputed_stats
+        else ("legacy_editing" if "legacy_editing" in cond_recomputed_stats else None)
+    )
+    if base_cond is None:
         if summary_delta_base:
             recalc_ok = False
-            errors.append("Required 'baseline' condition missing from holdout execution records; cannot verify delta_vs_baseline")
+            errors.append("Required 'baseline' or 'legacy_editing' condition missing from holdout execution records; cannot verify delta_vs_baseline")
         base_stats = None
     else:
-        base_stats = cond_recomputed_stats["baseline"]
+        base_stats = cond_recomputed_stats[base_cond]
 
     # Determine treatment condition based on decision and available execution records
     treatment_cond: str | None = None
     tp_stats: dict[str, Any] | None = None
 
-    if decision in ("candidate", "adaptive_gate"):
+    explicit_treatment = "treatment_condition" in overhead_info
+    if explicit_treatment:
+        reported_treatment = overhead_info["treatment_condition"]
+        alternatives = {
+            "candidate": ("tokenpilot",),
+            "adaptive_gate": ("tokenpilot",),
+            "static": ("static", "static_catalog", "passive_static"),
+            "no_change": ("no_change", "tokenpilot", "static_navigation_map"),
+        }
+        allowed = alternatives.get(decision, (decision,)) if isinstance(decision, str) else ()
+        if (
+            isinstance(reported_treatment, str)
+            and reported_treatment in allowed
+            and reported_treatment in cond_recomputed_stats
+        ):
+            treatment_cond = reported_treatment
+            tp_stats = cond_recomputed_stats[treatment_cond]
+        else:
+            recalc_ok = False
+            errors.append(f"Invalid treatment arm {reported_treatment!r} for decision {decision!r}")
+    elif decision in ("candidate", "adaptive_gate"):
         treatment_cond = "tokenpilot"
         if "tokenpilot" in cond_recomputed_stats:
             tp_stats = cond_recomputed_stats["tokenpilot"]
@@ -1654,6 +1923,34 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         else:
             recalc_ok = False
             errors.append("Selected decision is 'static' but treatment arm 'static_catalog' is missing from holdout execution records")
+    elif decision in (
+        "structured_editing",
+        "structured_v2_editing",
+        "adaptive_contextual_retrieval",
+        "cheap_symbol_lookup",
+        "minimal_error_hint",
+    ):
+        if decision in cond_recomputed_stats:
+            treatment_cond = decision
+            tp_stats = cond_recomputed_stats[decision]
+        elif "adaptive_contextual_retrieval" in cond_recomputed_stats:
+            treatment_cond = "adaptive_contextual_retrieval"
+            tp_stats = cond_recomputed_stats["adaptive_contextual_retrieval"]
+        elif "cheap_symbol_lookup" in cond_recomputed_stats:
+            treatment_cond = "cheap_symbol_lookup"
+            tp_stats = cond_recomputed_stats["cheap_symbol_lookup"]
+        elif "minimal_error_hint" in cond_recomputed_stats:
+            treatment_cond = "minimal_error_hint"
+            tp_stats = cond_recomputed_stats["minimal_error_hint"]
+        elif "structured_v2_editing" in cond_recomputed_stats:
+            treatment_cond = "structured_v2_editing"
+            tp_stats = cond_recomputed_stats["structured_v2_editing"]
+        elif "structured_editing" in cond_recomputed_stats:
+            treatment_cond = "structured_editing"
+            tp_stats = cond_recomputed_stats["structured_editing"]
+        else:
+            recalc_ok = False
+            errors.append(f"Selected decision is {decision!r} but treatment arm is missing from holdout execution records")
     elif decision == "no_change":
         if "no_change" in cond_recomputed_stats:
             treatment_cond = "no_change"
@@ -1668,6 +1965,90 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             recalc_ok = False
             errors.append("Selected decision is 'no_change' but no treatment arm ('no_change', 'tokenpilot', or 'baseline') exists in holdout execution records")
 
+    incremental_ov_cost = ov_cost
+    gate_in_wall_time = overhead_info.get("gate_already_included_in_wall_clock", False)
+    if not isinstance(gate_in_wall_time, bool):
+        recalc_ok = False
+        errors.append("gate_already_included_in_wall_clock must be a boolean")
+    elif gate_in_wall_time and treatment_cond in condition_runs:
+        try:
+            gate_ms = Decimal(0)
+            for run in condition_runs[treatment_cond]:
+                duration_ms = Decimal(str(run["adaptive_gate_overhead_ms"]))
+                if not duration_ms.is_finite() or duration_ms < 0:
+                    raise ValueError(f"Invalid gate time in run {run.get('attempt_id')!r}")
+                if duration_ms > Decimal(str(run["wall_clock_ms"])):
+                    raise ValueError(f"Gate time exceeds run wall time in {run.get('attempt_id')!r}")
+                gate_ms += duration_ms
+            gate_seconds = gate_ms / Decimal(1000)
+            if gate_seconds - ov_sec > Decimal("0.0001"):
+                raise ValueError("Gate time exceeds recorded optimization overhead")
+            incremental_ov_cost = max(Decimal(0), ov_sec - gate_seconds) / Decimal(3600) * compute_rate
+        except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Gate overhead accounting error: {err}")
+
+    materialization_costs = {}
+    has_materialization_costs = "materialization_compute_usd_by_condition" in overhead_info
+    if has_materialization_costs:
+        try:
+            reported = overhead_info["materialization_compute_usd_by_condition"]
+            if not isinstance(reported, dict) or reported.keys() != summary_conditions.keys():
+                raise ValueError("materialization costs must cover the measured conditions")
+            artifacts = manifest.get("candidate_provenance", {}).get("materialized_artifacts", {})
+            for condition in reported:
+                elapsed_ms = Decimal(0)
+                for run in condition_runs.get(condition, []):
+                    key = f"{condition}:{run['task_id']}:{run.get('repetition', 1)}"
+                    duration = Decimal(str(artifacts.get(key, {}).get("materialization_elapsed_ms", 0)))
+                    if not duration.is_finite() or duration < 0:
+                        raise ValueError(f"invalid materialization time for {key!r}")
+                    elapsed_ms += duration
+                cost = elapsed_ms / Decimal(3600000) * compute_rate
+                materialization_costs[condition] = cost
+                reported_cost = Decimal(str(reported[condition]))
+                if not reported_cost.is_finite() or abs(reported_cost - cost) > Decimal("0.000020"):
+                    raise ValueError(f"reported materialization cost does not match {condition!r}")
+        except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Artifact materialization accounting error: {err}")
+
+    if explicit_treatment and treatment_cond is not None:
+        try:
+            reported_increment = Decimal(str(overhead_info["incremental_overhead_compute_usd"]))
+            if (
+                not reported_increment.is_finite()
+                or abs(reported_increment - incremental_ov_cost) > Decimal("0.000020")
+                or incremental_ov_cost + Decimal("0.000020") < materialization_costs.get(treatment_cond, 0)
+            ):
+                raise ValueError("reported incremental cost does not match the measured incremental cost")
+        except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Incremental overhead accounting error: {err}")
+
+    if (explicit_treatment and treatment_cond is not None) or has_materialization_costs:
+        for condition, condition_summary in summary_conditions.items():
+            passes = condition_summary.get("tasks_passed", 0)
+            if not passes:
+                continue
+            cost = cond_recomputed_stats[condition]["compute_cost"]
+            if condition == treatment_cond and explicit_treatment:
+                cost += incremental_ov_cost
+            else:
+                cost += materialization_costs.get(condition, 0)
+            try:
+                expected_cost = cost / Decimal(passes)
+                reported_cost = Decimal(str(condition_summary["fully_loaded_cost_per_successful_task_usd"]))
+                if not reported_cost.is_finite() or abs(reported_cost - expected_cost) > Decimal("0.000002"):
+                    recalc_ok = False
+                    errors.append(
+                        f"Fully loaded cost recalculation mismatch for {condition!r}: "
+                        f"expected {expected_cost:.6f}, reported {reported_cost}"
+                    )
+            except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing fully loaded cost for {condition!r}: {err}")
+
     recomputed_deltas: dict[str, Any] = {}
 
     # If summary contains delta_vs_baseline or delta_vs_static, require valid treatment stats
@@ -1681,7 +2062,10 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         gross_tok_sav_base = max(0, -tot_diff_base)
         gross_comp_sav_base = max(Decimal("0.000000"), base_stats["compute_cost"] - tp_stats["compute_cost"])
         net_tok_sav_base = -tot_diff_base - ov_tokens
-        net_comp_sav_base = (base_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+        net_comp_sav_base = (
+            base_stats["compute_cost"] - tp_stats["compute_cost"]
+            + materialization_costs.get(base_cond, 0) - incremental_ov_cost
+        )
 
         recomputed_deltas[treatment_cond or "tokenpilot"] = {
             "gross_compute_savings_usd": gross_comp_sav_base,
@@ -1748,7 +2132,10 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             gross_tok_sav_static = max(0, -tot_diff_static)
             gross_comp_sav_static = max(Decimal("0.000000"), st_stats["compute_cost"] - tp_stats["compute_cost"])
             net_tok_sav_static = -tot_diff_static - ov_tokens
-            net_comp_sav_static = (st_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+            net_comp_sav_static = (
+                st_stats["compute_cost"] - tp_stats["compute_cost"]
+                + materialization_costs.get("static", 0) - incremental_ov_cost
+            )
 
             if summary_delta_static.get("input_tokens_diff") != in_diff_static:
                 recalc_ok = False
@@ -2108,6 +2495,32 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                             f"got {cfg_meta[k]!r} in manifest configuration"
                         )
 
+                if proto_data.get("acceptance_criteria", {}).get("readiness_only") is True and (
+                    summary.get("comparison_eligible")
+                    or delta_base.get("savings_eligible")
+                    or delta_base.get("positive_net_savings")
+                ):
+                    claims_ok = False
+                    errors.append("A frozen readiness pilot cannot support independent savings claims")
+
+                private_specs = [
+                    task for task in proto_data.get("tasks", [])
+                    if task.get("independent_audit_sha256")
+                ]
+                if private_specs:
+                    actual_revisions = {
+                        (repo.get("name"), repo.get("commit"), repo.get("upstream_url"), repo.get("license"))
+                        for repo in repo_meta.get("repositories", [repo_meta])
+                    }
+                    for task in private_specs:
+                        expected_revision = (
+                            task["repo_name"], task["repo_commit"], task.get("repo_upstream"),
+                            task.get("repo_license"),
+                        )
+                        if expected_revision not in actual_revisions:
+                            claims_ok = False
+                            errors.append(f"Sealed repository provenance mismatch for {task['task_id']!r}")
+
                 # Verify budgets
                 budgets = proto_data.get("budgets", {})
                 max_total_turns = budgets.get("max_total_turns")
@@ -2130,6 +2543,23 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
                         f"Protocol budget exceeded: total wall-clock duration {actual_wall_sec:.1f}s "
                         f"exceeds max_total_wall_clock_seconds {max_total_wall}s"
                     )
+                context_reservation = budgets.get("max_context_tokens_per_turn")
+                if context_reservation is not None:
+                    if (
+                        type(context_reservation) is not int
+                        or type(max_total_tokens) is not int
+                        or not 0 < context_reservation < max_total_tokens
+                    ):
+                        claims_ok = False
+                        errors.append("Invalid frozen context reservation for the token budget")
+                        max_total_tokens = None
+                    elif any(
+                        r.get("failure_reason") == "token_budget_unverified"
+                        or (r.get("turns", 0) > 0 and r.get("telemetry_complete") is not True)
+                        for r in runs
+                    ):
+                        claims_ok = False
+                        errors.append("Protocol token budget is unverified for an observed provider call")
                 if max_total_tokens is not None and actual_tokens > max_total_tokens:
                     claims_ok = False
                     errors.append(

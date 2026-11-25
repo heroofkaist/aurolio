@@ -1,14 +1,20 @@
-"""TokenPilot CLI for offline demos and explicitly authorized experiments."""
+"""Aurolio CLI for offline demos and explicitly authorized experiments."""
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
+from typing import Any
 
 from .anthropic_agent import (
     AnthropicMessagesAgent,
     create_live_client,
 )
+from .benchmark import prospective_audit
+from .benchmark.tasks import validate_split_isolation
 from .budget import ExperimentBudgetGuard
 from .core import demo
 from .experiment import (
@@ -20,9 +26,11 @@ from .experiment import (
 from .optimization.engine import load_optimization_config, run_optimization
 from .researcher_smoke import load_researcher_smoke_config, run_researcher_smoke
 
+logger = logging.getLogger(__name__)
+
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="tokenpilot")
+    parser = argparse.ArgumentParser(prog="aurolio")
     commands = parser.add_subparsers(dest="command", required=True)
 
     demo_parser = commands.add_parser("demo", help="Run the offline baseline-vs-index demo")
@@ -169,15 +177,64 @@ def main(argv: list[str] | None = None) -> None:
     )
     benchmark_parser.add_argument(
         "--protocol-preset",
-        choices=["stage7-pilot", "stage7-active-static-pilot"],
+        "--preset",
+        dest="protocol_preset",
+        choices=[
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+            "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
+            "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
+        ],
         default=None,
-        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot)",
+        help="Execute under a frozen protocol preset (e.g. stage7-pilot, stage7-active-static-pilot, stage7-reliable-pilot, stage7-cost-benchmark, stage7-5-verified-repair, stage7-6-reliability-ablation, stage8a-navigation-ablation, stage8b-repair-reliability, stage8b1-structured-editing, stage8b2-small-model-reliability, stage9a-stronger-model-baseline, stage9a1-stronger-model-baseline, stage9b-navigation-cost-pilot, stage10a-adaptive-recovery-pilot, stage10b-development-pilot, stage10b-holdout-evaluation, stage10d-prospective-benchmark)",
+    )
+    benchmark_parser.add_argument(
+        "--allow-legacy-replay",
+        action="store_true",
+        help="Allow replaying historical protocols lacking recovery policy versions under strict legacy semantics (0 recoveries)",
+    )
+    benchmark_parser.add_argument(
+        "--sealed-bundle", type=Path,
+        help="Local private grader bundle for a frozen holdout protocol",
     )
     benchmark_parser.add_argument(
         "--export-evidence",
         type=Path,
         default=None,
         help="Export a verifiable evidence bundle to directory (manifest, runs, summary, methodology, checksums)",
+    )
+    benchmark_parser.add_argument(
+        "--require-clean-tree",
+        action="store_true",
+        help="Enforce that the repository working tree has no uncommitted modifications; fail closed before inference if dirty",
+    )
+    benchmark_parser.add_argument(
+        "--preflight-only",
+        action="store_true",
+        help="Execute preflight integrity, environment, and model checks without running model inference",
+    )
+    benchmark_parser.add_argument(
+        "--authorize-holdout-evaluation",
+        action="store_true",
+        help="Explicit operator authorization required to execute benchmarks containing sealed holdout tasks",
+    )
+    benchmark_parser.add_argument(
+        "--allow-offline",
+        action="store_true",
+        help="Allow preflight check to pass without a running local model daemon (only valid for non-holdout development protocols)",
     )
     benchmark_parser.add_argument("--dry-run", action="store_true")
     benchmark_parser.add_argument(
@@ -195,26 +252,126 @@ def main(argv: list[str] | None = None) -> None:
     proto_inspect.add_argument("path", type=Path, help="Path to protocol JSON file")
 
     proto_export = protocol_sub.add_parser("export", help="Export a frozen protocol JSON")
-    proto_export.add_argument("--preset", choices=["stage7-pilot"], default="stage7-pilot")
+    proto_export.add_argument(
+        "--preset",
+        "--protocol-preset",
+        dest="preset",
+        choices=[
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+            "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
+            "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
+        ],
+        default="stage7-pilot",
+    )
     proto_export.add_argument("--output", type=Path, required=True, help="Output JSON path")
     proto_export.add_argument("--task", type=str, default="rsa-int2bytes-fill-size")
     proto_export.add_argument("--repetitions", type=int, default=1)
-    proto_export.add_argument("--max-turns", type=int, default=6)
-    proto_export.add_argument("--timeout", type=float, default=120.0)
+    proto_export.add_argument("--max-turns", type=int, default=8)
+    proto_export.add_argument("--timeout", type=float, default=180.0)
 
     proto_val = protocol_sub.add_parser("validate", help="Validate test file hashes against frozen protocol")
     proto_val.add_argument("path", type=Path, help="Path to protocol JSON file")
 
     verify_parser = commands.add_parser(
         "verify-evidence",
-        help="Independently verify TokenPilot evidence bundle mathematical, file, and privacy integrity",
+        help="Independently verify Aurolio evidence bundle mathematical, file, and privacy integrity",
     )
     verify_parser.add_argument("bundle", type=Path, help="Directory path to evidence bundle")
     verify_parser.add_argument(
         "--json", action="store_true", help="Output verification result as JSON"
     )
 
+    audit_parser = commands.add_parser(
+        "audit-graders", help="Verify prospective graders against local upstream revisions"
+    )
+    prospective_audit.add_arguments(audit_parser)
+    commands.add_parser("runtime-demo", help="Exercise the general agent SDK with offline fixtures")
+    local_eval_parser = commands.add_parser(
+        "evaluate-ollama", help="Measure context deduplication against an installed local model",
+    )
+    local_eval_parser.add_argument("cases", type=Path, help="JSON file with exact-answer cases")
+    local_eval_parser.add_argument("--model", required=True, help="Exact installed Ollama model tag")
+    local_eval_parser.add_argument("--structured", action="store_true",
+                                   help="Require a JSON answer in both comparison arms")
+    local_eval_parser.add_argument("--hourly-rate", type=float,
+                                   help="Optional local compute estimate in USD per hour")
+    dashboard_parser = commands.add_parser(
+        "dashboard", help="View verified benchmark evidence and local SDK activity",
+    )
+    dashboard_parser.add_argument("--port", type=int, default=8765)
+    dashboard_parser.add_argument(
+        "--bundle", action="append", type=Path,
+        help="Include a verified evidence bundle (repeat to compare sources)",
+    )
+    dashboard_parser.add_argument(
+        "--database", type=Path, default=Path(".tokenpilot/aurolio-runtime.sqlite"),
+        help="Read local SDK telemetry from this database",
+    )
+
     args = parser.parse_args(argv)
+    if args.command == "evaluate-ollama":
+        import httpx2
+
+        from aurolio.local_eval import evaluate, load_cases
+
+        try:
+            result = evaluate(load_cases(args.cases), args.model, structured=args.structured,
+                              hourly_rate=args.hourly_rate)
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, httpx2.HTTPError) as error:
+            local_eval_parser.error(f"Evaluation preflight failed: {error}")
+        print(json.dumps(result, indent=2, allow_nan=False))
+        if not result["complete"]:
+            raise SystemExit(1)
+        return
+
+    if args.command == "runtime-demo":
+        from aurolio.offline import run_demo
+
+        print(json.dumps(run_demo(), indent=2))
+        return
+
+    if args.command == "dashboard":
+        from aurolio.dashboard import create_server
+
+        bundles = args.bundle
+        if bundles is None:
+            evidence_path = Path("benchmarks/evidence")
+            bundles = sorted(
+                (item for item in evidence_path.glob("*") if (item / "summary.json").is_file()),
+                reverse=True,
+            )
+            bundles.sort(key=lambda item: item.name != "stage10g_sealed_readiness")
+        try:
+            server = create_server(args.port, bundles, args.database)
+        except (OSError, OverflowError) as error:
+            dashboard_parser.error(str(error))
+        with server:
+            print(f"Aurolio dashboard http://127.0.0.1:{server.server_port}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
+
+    if args.command == "audit-graders":
+        if prospective_audit.run(args, audit_parser):
+            raise SystemExit(1)
+        return
+
     if args.command == "verify-evidence":
         from .evidence import verify_evidence_bundle
 
@@ -230,16 +387,166 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "protocol":
         if args.protocol_action == "export":
-            from .benchmark.protocol import create_stage7_pilot_protocol
+            from .benchmark.protocol import (
+                create_stage7_5_verified_repair_protocol,
+                create_stage7_6_reliability_ablation_protocol,
+                create_stage7_active_static_pilot_protocol,
+                create_stage7_cost_benchmark_protocol,
+                create_stage7_pilot_protocol,
+                create_stage7_reliable_pilot_protocol,
+                create_stage8a_navigation_ablation_protocol,
+                create_stage8b1_structured_editing_protocol,
+                create_stage8b2_small_model_reliability_protocol,
+                create_stage8b_repair_reliability_protocol,
+                create_stage9a1_stronger_model_baseline_protocol,
+                create_stage9a_stronger_model_baseline_protocol,
+                create_stage9b_navigation_cost_pilot_protocol,
+                create_stage10a_adaptive_recovery_protocol,
+                create_stage10b_development_pilot_protocol,
+                create_stage10b_holdout_evaluation_protocol,
+                create_stage10d_prospective_benchmark_protocol,
+            )
             from .benchmark.tasks import get_task_by_id
 
-            target_task = get_task_by_id(args.task)
-            proto = create_stage7_pilot_protocol(
-                task=target_task,
-                repetitions=args.repetitions,
-                max_turns=args.max_turns,
-                timeout_seconds=args.timeout,
-            )
+            target_task = get_task_by_id(args.task, prospective=True)
+            if args.preset == "stage10d-prospective-benchmark":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10d_prospective_benchmark_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10b-development-pilot":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10b_development_pilot_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10b-holdout-evaluation":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10b_holdout_evaluation_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage10a-adaptive-recovery-pilot":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage10a_adaptive_recovery_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage9b-navigation-cost-pilot":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9b_navigation_cost_pilot_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage9a1-stronger-model-baseline":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9a1_stronger_model_baseline_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage9a-stronger-model-baseline":
+                chosen_model = getattr(args, "model", None)
+                if not chosen_model or chosen_model == "qwen3:4b":
+                    chosen_model = "qwen2.5-coder:7b"
+                proto = create_stage9a_stronger_model_baseline_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                    model=chosen_model,
+                )
+            elif args.preset == "stage8b2-small-model-reliability":
+                proto = create_stage8b2_small_model_reliability_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage8b1-structured-editing":
+                proto = create_stage8b1_structured_editing_protocol(
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage8b-repair-reliability":
+                proto = create_stage8b_repair_reliability_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage8a-navigation-ablation":
+                proto = create_stage8a_navigation_ablation_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-6-reliability-ablation":
+                proto = create_stage7_6_reliability_ablation_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-5-verified-repair":
+                proto = create_stage7_5_verified_repair_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-cost-benchmark":
+                proto = create_stage7_cost_benchmark_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-reliable-pilot":
+                proto = create_stage7_reliable_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            elif args.preset == "stage7-active-static-pilot":
+                proto = create_stage7_active_static_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
+            else:
+                proto = create_stage7_pilot_protocol(
+                    task=target_task,
+                    repetitions=args.repetitions,
+                    max_turns=args.max_turns,
+                    timeout_seconds=args.timeout,
+                )
             out_p = proto.save(args.output)
             print(
                 json.dumps(
@@ -293,8 +600,150 @@ def main(argv: list[str] | None = None) -> None:
         # Protocol-driven benchmark execution
         protocol: ExperimentProtocol | None = None
         preset_name = getattr(args, "protocol_preset", None)
-        if preset_name in ("stage7-pilot", "stage7-active-static-pilot"):
-            preset_filename = "stage7_pilot.json" if preset_name == "stage7-pilot" else "stage7_active_static_pilot.json"
+        if preset_name in (
+            "stage7-pilot",
+            "stage7-active-static-pilot",
+            "stage7-reliable-pilot",
+            "stage7-cost-benchmark",
+            "stage7-5-verified-repair",
+            "stage7-6-reliability-ablation",
+            "stage8a-navigation-ablation",
+            "stage8b-repair-reliability",
+            "stage8b1-structured-editing",
+            "stage8b2-small-model-reliability",
+            "stage9a-stronger-model-baseline",
+            "stage9a1-stronger-model-baseline",
+            "stage9b-navigation-cost-pilot",
+            "stage10a-adaptive-recovery-pilot",
+            "stage10b-development-pilot",
+            "stage10b-holdout-evaluation",
+            "stage10d-prospective-benchmark",
+        ):
+            if preset_name == "stage10d-prospective-benchmark":
+                preset_filename = "stage10d_prospective_benchmark.json"
+                pinned_task = "rsa-byte-size-negative, tinydb-queries-matches-flags"
+                allowed_tasks = ("rsa-byte-size-negative", "tinydb-queries-matches-flags")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10b-development-pilot":
+                preset_filename = "stage10b_development_pilot.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size, tinydb-operations-increment-type, tinydb-queries-matches-flags"
+                allowed_tasks = (
+                    "rsa-assert-int-bool",
+                    "rsa-int2bytes-fill-size",
+                    "tinydb-operations-increment-type",
+                    "tinydb-queries-matches-flags",
+                )
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'minimal_error_hint', 'cheap_symbol_lookup', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10b-holdout-evaluation":
+                preset_filename = "stage10b_holdout_evaluation.json"
+                pinned_task = "rsa-byte-size-negative, tinydb-storage-readonly-write"
+                allowed_tasks = ("rsa-byte-size-negative", "tinydb-storage-readonly-write")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'minimal_error_hint', 'cheap_symbol_lookup', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage10a-adaptive-recovery-pilot":
+                preset_filename = "stage10a_adaptive_recovery_pilot.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'minimal_error_hint', 'adaptive_contextual_retrieval')"
+            elif preset_name == "stage9b-navigation-cost-pilot":
+                preset_filename = "stage9b_navigation_cost_pilot.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control', 'search_first_control')"
+            elif preset_name == "stage9a1-stronger-model-baseline":
+                preset_filename = "stage9a1_stronger_model_baseline.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline',)"
+            elif preset_name == "stage9a-stronger-model-baseline":
+                preset_filename = "stage9a_stronger_model_baseline.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = ("6", "8")
+                pinned_timeouts = ("120", "120.0", "180", "180.0")
+                expected_conds = "('baseline',)"
+            elif preset_name == "stage8b2-small-model-reliability":
+                preset_filename = "stage8b2_small_model_reliability.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('legacy_editing', 'structured_editing', 'structured_v2_editing')"
+            elif preset_name == "stage8b1-structured-editing":
+                preset_filename = "stage8b1_structured_editing.json"
+                pinned_task = "rsa-assert-int-bool, rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-assert-int-bool", "rsa-int2bytes-fill-size")
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('legacy_editing', 'structured_editing')"
+            elif preset_name == "stage8b-repair-reliability":
+                preset_filename = "stage8b_repair_reliability.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control')"
+            elif preset_name == "stage8a-navigation-ablation":
+                preset_filename = "stage8a_navigation_ablation.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'passive_static', 'active_static', 'prompt_control')"
+            elif preset_name == "stage7-pilot":
+                preset_filename = "stage7_pilot.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
+                pinned_turns = "6"
+                pinned_timeouts = ("120", "120.0")
+                expected_conds = "('baseline', 'static')"
+            elif preset_name == "stage7-active-static-pilot":
+                preset_filename = "stage7_active_static_pilot.json"
+                pinned_task = "rsa-int2bytes-fill-size"
+                allowed_tasks = ("rsa-int2bytes-fill-size",)
+                pinned_turns = "6"
+                pinned_timeouts = ("120", "120.0")
+                expected_conds = "('baseline', 'active_static')"
+            elif preset_name == "stage7-6-reliability-ablation":
+                preset_filename = "stage7_6_reliability_ablation.json"
+                pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'static', 'active_static')"
+            elif preset_name == "stage7-5-verified-repair":
+                preset_filename = "stage7_5_verified_repair.json"
+                pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'active_static')"
+            elif preset_name == "stage7-cost-benchmark":
+                preset_filename = "stage7_cost_benchmark.json"
+                pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'active_static')"
+            else:  # stage7-reliable-pilot
+                preset_filename = "stage7_reliable_pilot.json"
+                pinned_task = "rsa-assert-int-bool"
+                allowed_tasks = ("rsa-assert-int-bool",)
+                pinned_turns = "8"
+                pinned_timeouts = ("180", "180.0")
+                expected_conds = "('baseline', 'active_static')"
+
             pilot_json = Path(__file__).resolve().parents[2] / "benchmarks" / "protocols" / preset_filename
             if not pilot_json.is_file():
                 raise FileNotFoundError(f"Checked-in protocol preset file missing at: {pilot_json}")
@@ -311,24 +760,29 @@ def main(argv: list[str] | None = None) -> None:
                 return None
 
             user_task = _get_flag("--task")
-            if user_task is not None and user_task not in ("all", "rsa-int2bytes-fill-size"):
-                conflicts.append(f"--task '{user_task}' (preset pins 'rsa-int2bytes-fill-size')")
+            if user_task is not None and user_task != "all" and user_task not in allowed_tasks:
+                conflicts.append(f"--task '{user_task}' (preset pins '{pinned_task}')")
 
             user_rep = _get_flag("--repetitions")
             if user_rep is not None and user_rep != "1":
                 conflicts.append(f"--repetitions {user_rep} (preset pins 1)")
 
             user_turns = _get_flag("--max-turns")
-            if user_turns is not None and user_turns != "6":
-                conflicts.append(f"--max-turns {user_turns} (preset pins 6)")
+            is_turn_mismatch = (
+                user_turns not in pinned_turns
+                if isinstance(pinned_turns, tuple)
+                else user_turns != pinned_turns
+            )
+            if user_turns is not None and is_turn_mismatch:
+                expected_disp = ", ".join(pinned_turns) if isinstance(pinned_turns, tuple) else pinned_turns
+                conflicts.append(f"--max-turns {user_turns} (preset pins {expected_disp})")
 
             user_timeout = _get_flag("--timeout")
-            if user_timeout is not None and user_timeout not in ("120", "120.0"):
-                conflicts.append(f"--timeout {user_timeout} (preset pins 120.0)")
+            if user_timeout is not None and user_timeout not in pinned_timeouts:
+                conflicts.append(f"--timeout {user_timeout} (preset pins {pinned_timeouts[0]})")
 
             user_cond = _get_flag("--condition")
             if user_cond is not None and user_cond != "all":
-                expected_conds = "('baseline', 'static')" if preset_name == "stage7-pilot" else "('baseline', 'active_static')"
                 conflicts.append(f"--condition '{user_cond}' (preset evaluates {expected_conds})")
 
             if conflicts:
@@ -342,27 +796,221 @@ def main(argv: list[str] | None = None) -> None:
         elif getattr(args, "protocol", None) is not None:
             protocol = ExperimentProtocol.load(args.protocol.resolve())
 
+        sealed_tasks = {}
+        if args.sealed_bundle:
+            if protocol is None or not any(t.independent_audit_sha256 for t in protocol.tasks):
+                raise ValueError("--sealed-bundle requires a frozen protocol with private graders")
+            from urllib.parse import urlsplit
+
+            from .benchmark.sealed_holdout import load_sealed_tasks
+
+            endpoint = urlsplit(protocol.ollama_endpoint)
+            if (
+                endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "::1"}
+                or endpoint.username is not None or endpoint.path not in {"", "/"}
+                or endpoint.query or endpoint.fragment
+            ):
+                raise ValueError("A sealed holdout requires a numeric loopback Ollama endpoint")
+            sealed_tasks = load_sealed_tasks(args.sealed_bundle)
+
         if protocol is not None:
             allow_local_inference = bool(args.allow_local_inference)
-            if not allow_local_inference and not args.dry_run:
+            if not allow_local_inference and not args.dry_run and not getattr(args, "preflight_only", False):
                 raise PermissionError(
                     "Live benchmark execution requires explicit authorization via --allow-local-inference flag."
                 )
 
-            agent_config = OllamaAgentConfig(
-                model=protocol.target_model,
-                endpoint=protocol.ollama_endpoint,
-                max_turns=int(protocol.runtime_config.get("max_turns", args.max_turns)),
-                timeout_seconds=float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
-                allow_local_inference=allow_local_inference,
-                temperature=float(protocol.runtime_config.get("temperature", 0.0)),
-                max_tokens=int(protocol.runtime_config.get("max_tokens", 4096)),
-                think=bool(protocol.runtime_config.get("think", False)),
+            is_legacy_protocol = (
+                "recovery_policy_version" not in protocol.runtime_config
+                or protocol.runtime_config.get("recovery_policy_version") == "legacy"
             )
+            allow_legacy_replay = getattr(args, "allow_legacy_replay", False)
+
+            if is_legacy_protocol and not allow_legacy_replay and not args.dry_run:
+                raise RuntimeError(
+                    f"Historical protocol '{protocol.protocol_id}' lacks explicit recovery policy versions. "
+                    "Replaying historical protocols in the upgraded harness cannot silently adopt new recovery semantics. "
+                    "To execute under strict historical legacy semantics (0 recoveries), pass '--allow-legacy-replay'. "
+                    "To evaluate with upgraded recovery semantics, export a new protocol using 'tokenpilot protocol export'."
+                )
+
+            agent_kwargs: dict[str, Any] = {
+                "model": protocol.target_model,
+                "endpoint": protocol.ollama_endpoint,
+                "max_turns": int(protocol.runtime_config.get("max_turns", args.max_turns)),
+                "timeout_seconds": float(protocol.runtime_config.get("timeout_seconds", args.timeout)),
+                "allow_local_inference": allow_local_inference,
+                "temperature": float(protocol.runtime_config.get("temperature", 0.0)),
+                "max_tokens": int(protocol.runtime_config.get("max_tokens", 4096)),
+                "think": bool(protocol.runtime_config.get("think", False)),
+            }
+            if is_legacy_protocol:
+                agent_kwargs["recovery_policy_version"] = "legacy"
+                agent_kwargs["parser_policy_version"] = "legacy"
+                agent_kwargs["max_truncation_recoveries"] = 0
+                agent_kwargs["max_no_tool_recoveries"] = 0
+                agent_kwargs["max_invalid_arg_recoveries"] = 0
+            else:
+                if "max_truncation_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_truncation_recoveries"] = int(protocol.runtime_config["max_truncation_recoveries"])
+                if "max_no_tool_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_no_tool_recoveries"] = int(protocol.runtime_config["max_no_tool_recoveries"])
+                if "max_invalid_arg_recoveries" in protocol.runtime_config:
+                    agent_kwargs["max_invalid_arg_recoveries"] = int(protocol.runtime_config["max_invalid_arg_recoveries"])
+                if "recovery_policy_version" in protocol.runtime_config:
+                    agent_kwargs["recovery_policy_version"] = str(protocol.runtime_config["recovery_policy_version"])
+                if "parser_policy_version" in protocol.runtime_config:
+                    agent_kwargs["parser_policy_version"] = str(protocol.runtime_config["parser_policy_version"])
+            agent_config = OllamaAgentConfig(**agent_kwargs)
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
-            test_violations = protocol.validate_test_integrity()
+            test_violations = protocol.validate_test_integrity(
+                sealed_tasks=sealed_tasks
+            ) if sealed_tasks else protocol.validate_test_integrity()
             prompt_violations = protocol.validate_prompt_integrity()
+
+            # Holdout detection and execution gate
+            is_holdout = any(t.split == "holdout" for t in protocol.tasks) or "holdout" in str(preset_name)
+            require_clean = bool(getattr(args, "require_clean_tree", False) or is_holdout)
+
+            from .evidence import get_git_metadata
+
+            project_root = Path(__file__).resolve().parents[2]
+            git_meta = get_git_metadata(project_root)
+
+            # Query local model status upfront
+            model_accessible = False
+            model_digest_matches = False
+            observed_digest = None
+            target_digest = getattr(protocol, "model_digest", None) or protocol.runtime_config.get("model_digest")
+            try:
+                import urllib.request
+
+                with urllib.request.urlopen(
+                    f"{agent_config.endpoint.rstrip('/')}/api/tags", timeout=5.0
+                ) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    for m in data.get("models", []):
+                        if m.get("name") == agent_config.model or m.get("model") == agent_config.model:
+                            model_accessible = True
+                            observed_digest = m.get("digest")
+                            if (not target_digest) or (observed_digest == target_digest):
+                                model_digest_matches = True
+                            break
+            except (OSError, ValueError, TimeoutError) as preflight_err:
+                logger.debug("Ollama model preflight query failed: %s", preflight_err)
+
+            clean_tree = not git_meta["is_dirty"]
+            git_commit = git_meta.get("git_commit")
+            head_valid = bool(git_commit and git_commit != "unknown" and len(git_commit) == 40)
+            tree_valid = bool(clean_tree and head_valid) if require_clean else clean_tree
+
+            digest_conflict = bool(
+                model_accessible
+                and target_digest
+                and not model_digest_matches
+            )
+            allow_offline = bool(getattr(args, "allow_offline", False)) and not is_holdout
+
+            if allow_offline:
+                model_valid = not digest_conflict
+            else:
+                model_valid = bool(
+                    model_accessible
+                    and (model_digest_matches or not target_digest)
+                )
+
+            operator_authorized = bool(getattr(args, "authorize_holdout_evaluation", False))
+            auth_valid = operator_authorized if is_holdout else True
+
+            allow_legacy_replay = bool(getattr(args, "allow_legacy_replay", False))
+            valid_splits = {"training", "development", "validation", "holdout"}
+            split_violations = validate_split_isolation(protocol.tasks, allow_legacy=allow_legacy_replay)
+            splits_valid = (
+                all(getattr(t, "split", "") in valid_splits for t in protocol.tasks)
+                and len(split_violations) == 0
+            )
+
+            budgets_valid = protocol.has_bounded_resources()
+
+            expected_hash = protocol.compute_protocol_hash()
+            hash_valid = expected_hash == protocol.protocol_hash
+            cfg_valid = len(cfg_mismatches) == 0
+            tests_valid = len(test_violations) == 0
+            prompts_valid = len(prompt_violations) == 0
+
+            all_preflight_passed = bool(
+                hash_valid
+                and cfg_valid
+                and tests_valid
+                and prompts_valid
+                and (tree_valid if require_clean else True)
+                and model_valid
+                and auth_valid
+                and splits_valid
+                and budgets_valid
+            )
+
+            if getattr(args, "preflight_only", False):
+                preflight_result = {
+                    "status": "PREFLIGHT_PASSED" if all_preflight_passed else "PREFLIGHT_FAILED",
+                    "protocol_id": protocol.protocol_id,
+                    "protocol_hash": protocol.protocol_hash,
+                    "protocol_hash_valid": hash_valid,
+                    "git_commit": git_commit,
+                    "git_head_valid": head_valid,
+                    "working_tree_clean": clean_tree,
+                    "require_clean_tree": require_clean,
+                    "tree_valid": tree_valid,
+                    "target_model": agent_config.model,
+                    "model_accessible": model_accessible,
+                    "model_digest_matches": model_digest_matches,
+                    "observed_model_digest": observed_digest,
+                    "expected_model_digest": target_digest,
+                    "model_valid": model_valid,
+                    "config_valid": cfg_valid,
+                    "tests_valid": tests_valid,
+                    "prompts_valid": prompts_valid,
+                    "is_holdout_protocol": is_holdout,
+                    "operator_authorized": operator_authorized,
+                    "auth_valid": auth_valid,
+                    "splits_valid": splits_valid,
+                    "budgets_valid": budgets_valid,
+                    "allow_offline": allow_offline,
+                    "tasks": [t.task_id for t in protocol.tasks],
+                    "splits": {t.task_id: getattr(t, "split", "unknown") for t in protocol.tasks},
+                    "violations": {
+                        "cfg_mismatches": cfg_mismatches,
+                        "test_violations": test_violations,
+                        "prompt_violations": prompt_violations,
+                        "split_violations": split_violations,
+                    },
+                    "budgets": protocol.budgets,
+                }
+                print(json.dumps(preflight_result, indent=2))
+                if not all_preflight_passed:
+                    raise SystemExit(1)
+                return
+
+            if require_clean and not tree_valid and not args.dry_run:
+                raise RuntimeError(
+                    "Cannot execute benchmark evaluation: Aurolio working tree has uncommitted modifications "
+                    "or unknown git HEAD. Holdout evaluation and clean-tree execution require a clean, committed git state. "
+                    "Commit all modified and untracked files before running inference."
+                )
+
+            if is_holdout and not operator_authorized and not args.dry_run:
+                raise PermissionError(
+                    f"Protocol '{protocol.protocol_id}' contains sealed holdout tasks. "
+                    "Executing holdout evaluation requires explicit operator authorization via '--authorize-holdout-evaluation'. "
+                    "To inspect protocol integrity without live model inference, pass '--preflight-only' or '--dry-run'."
+                )
+
+            if not model_valid and not args.dry_run:
+                raise RuntimeError(
+                    f"Cannot execute benchmark evaluation: target model '{agent_config.model}' is not accessible "
+                    f"or digest does not match pinned protocol digest '{target_digest}'."
+                )
 
             if args.dry_run:
                 print(
@@ -376,11 +1024,17 @@ def main(argv: list[str] | None = None) -> None:
                             "execution_order": [list(x) for x in protocol.execution_order],
                             "preflight_validation": {
                                 "config_mismatches": cfg_mismatches,
-                                "config_valid": len(cfg_mismatches) == 0,
+                                "config_valid": cfg_valid,
                                 "test_violations": test_violations,
-                                "tests_valid": len(test_violations) == 0,
+                                "tests_valid": tests_valid,
                                 "prompt_violations": prompt_violations,
-                                "prompts_valid": len(prompt_violations) == 0,
+                                "prompts_valid": prompts_valid,
+                                "tree_valid": tree_valid,
+                                "model_valid": model_valid,
+                                "auth_valid": auth_valid,
+                                "splits_valid": splits_valid,
+                                "split_violations": split_violations,
+                                "budgets_valid": budgets_valid,
                             },
                             "protocol_hash": protocol.protocol_hash,
                             "protocol_id": protocol.protocol_id,
@@ -400,9 +1054,26 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError(
                     f"Test suite integrity mismatch with frozen protocol: {'; '.join(test_violations)}"
                 )
+            if prompt_violations:
+                raise ValueError(
+                    f"Prompt template integrity mismatch with frozen protocol: {'; '.join(prompt_violations)}"
+                )
+            if split_violations:
+                raise ValueError(
+                    f"Benchmark split isolation violation: {'; '.join(split_violations)}"
+                )
+            if not hash_valid:
+                raise ValueError(
+                    f"Protocol hash mismatch: expected {protocol.protocol_hash}, computed {expected_hash}"
+                )
+
+            if not budgets_valid:
+                raise ValueError("Frozen protocol requires positive finite resource budgets")
 
             runner = BenchmarkRunner(agent_config)
-            report = runner.run_protocol(protocol)
+            report = runner.run_protocol(
+                protocol, require_sealed_holdout=args.require_sealed_holdout, sealed_tasks=sealed_tasks,
+            )
 
             if args.output:
                 out_path = args.output.resolve()
@@ -465,6 +1136,25 @@ def main(argv: list[str] | None = None) -> None:
         train_tasks = (get_task_by_id(args.train_task),) if args.train_task else None
         validation_tasks = (get_task_by_id(args.validation_task),) if args.validation_task else None
         holdout_tasks = (get_task_by_id(args.holdout_task),) if args.holdout_task else None
+
+        all_selected_tasks = []
+        if train_tasks:
+            all_selected_tasks.extend(train_tasks)
+        if validation_tasks:
+            all_selected_tasks.extend(validation_tasks)
+        if holdout_tasks:
+            all_selected_tasks.extend(holdout_tasks)
+        if not all_selected_tasks:
+            all_selected_tasks = list(tasks_to_run)
+
+        split_violations = validate_split_isolation(all_selected_tasks)
+        if split_violations and (
+            args.require_sealed_holdout
+            or any(getattr(t, "split", "") == "holdout" for t in all_selected_tasks)
+        ):
+            raise ValueError(
+                f"Benchmark split isolation violation: {'; '.join(split_violations)}"
+            )
 
         runner = BenchmarkRunner(
             agent_config,

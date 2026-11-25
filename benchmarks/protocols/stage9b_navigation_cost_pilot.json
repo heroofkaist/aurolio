@@ -1,0 +1,924 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-rsa-assert-int-bool-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-passive_static-rsa-assert-int-bool-1",
+      "condition": "passive_static",
+      "effective_treatment": "static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-passive_static-rsa-int2bytes-fill-size-1",
+      "condition": "passive_static",
+      "effective_treatment": "static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-active_static-rsa-assert-int-bool-1",
+      "condition": "active_static",
+      "effective_treatment": "active_static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+      "condition": "active_static",
+      "effective_treatment": "active_static",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-prompt_control-rsa-assert-int-bool-1",
+      "condition": "prompt_control",
+      "effective_treatment": "prompt_control",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-prompt_control-rsa-int2bytes-fill-size-1",
+      "condition": "prompt_control",
+      "effective_treatment": "prompt_control",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    },
+    {
+      "attempt_id": "run-search_first_control-rsa-assert-int-bool-1",
+      "condition": "search_first_control",
+      "effective_treatment": "search_first_control",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-assert-int-bool"
+    },
+    {
+      "attempt_id": "run-search_first_control-rsa-int2bytes-fill-size-1",
+      "condition": "search_first_control",
+      "effective_treatment": "search_first_control",
+      "repetition": 1,
+      "split": "training",
+      "task_id": "rsa-int2bytes-fill-size"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_estimated_compute_usd": "1.000000",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 180.0,
+    "max_total_tokens": 250000,
+    "max_total_turns": 80,
+    "max_total_wall_clock_seconds": 2700.0,
+    "max_turns_per_attempt": 8,
+    "total_attempts": 10
+  },
+  "canonical_prompts": {
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+    "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+    "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+    "prompt_control_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nCareful repository navigation and structural inspection are recommended. Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+    "search_first_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease locate the relevant source files using search_code or list_files before reading or patching, fix the bug with apply_patch, and verify by calling run_tests.",
+    "arm_prompts": {
+      "baseline": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "passive_static": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "active_static": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "069f543988c0bdac8906bcffe3e868b1f27223a092c820263072129dc343d213",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "prompt_control": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nCareful repository navigation and structural inspection are recommended. Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "6e2acbab2bf61e7d0c09917195b30060cc6fa6b53b5fcee8d93704db8fafe9ea",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      },
+      "search_first_control": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease locate the relevant source files using search_code or list_files before reading or patching, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "be2e0fbe191cc4f6872362058ea938d951b934b125a634b1ef68ba397b0cdf5b",
+        "tools_schema": [
+          {
+            "type": "function",
+            "function": {
+              "name": "list_files",
+              "description": "List repository files and directories relative to the workspace root.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "description": "Relative directory path to list (default: '.')"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "search_code",
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "description": "Text or regex pattern to search for."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "Optional relative path or directory to limit search (default: '.')."
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read contents of a source file in the repository.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to read."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number to read from."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number to read to."
+                  },
+                  "structured": {
+                    "type": "boolean",
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest."
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "apply_patch",
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Relative path of the file to modify."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "The exact existing text block to be replaced."
+                  },
+                  "replacement": {
+                    "type": "string",
+                    "description": "The new replacement text to insert."
+                  },
+                  "start_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based start line number for anchored replacement."
+                  },
+                  "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based end line number for anchored replacement."
+                  },
+                  "expected_file_hash": {
+                    "type": "string",
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits."
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "type": "function",
+            "function": {
+              "name": "run_tests",
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "parameters": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8"
+      }
+    }
+  },
+  "conditions": [
+    "baseline",
+    "passive_static",
+    "active_static",
+    "prompt_control",
+    "search_first_control"
+  ],
+  "created_at": "2026-11-20T02:00:00Z",
+  "execution_order": [
+    [
+      "rsa-assert-int-bool",
+      "baseline",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "baseline",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "passive_static",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "passive_static",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "active_static",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "active_static",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "prompt_control",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "prompt_control",
+      1
+    ],
+    [
+      "rsa-assert-int-bool",
+      "search_first_control",
+      1
+    ],
+    [
+      "rsa-int2bytes-fill-size",
+      "search_first_control",
+      1
+    ]
+  ],
+  "model_digest": "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "41bd54143cce66c50cf9496e380dc22a5afb61037d3a9e8dc382f8eb6e994702",
+  "protocol_id": "protocol-stage9b-navigation-cost-pilot-rsa-assert-int-bool-rsa-int2bytes-fill-size-rep1",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "model": "qwen2.5-coder:7b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage9-model-agnostic-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "target_model": "qwen2.5-coder:7b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_assert_int_rejects_bool",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "training",
+      "target_file": "rsa/core.py",
+      "task_id": "rsa-assert-int-bool",
+      "task_type": "direct_file_control",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_integers",
+        "-k",
+        "test_assert_int_rejects_bool"
+      ],
+      "trusted_test_relpath": "tests/test_integers.py",
+      "trusted_test_sha256": "1d0b1646a3d2677d84d8c2e7040d10ff42fef99be2c262f5a4aeccb0157c185b",
+      "description_sha256": "50dadb53d597f078ffaf6d0f572f518f65c1287af66688c681160ee7d2c22832",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    },
+    {
+      "allowed_source_prefixes": [
+        "rsa"
+      ],
+      "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+      "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+      "repo_name": "python-rsa",
+      "split": "training",
+      "target_file": "rsa/transform.py",
+      "task_id": "rsa-int2bytes-fill-size",
+      "task_type": "navigation_sensitive",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_transform",
+        "-k",
+        "test_raises_ValueError_when_negative_fill_size"
+      ],
+      "trusted_test_relpath": "tests/test_transform.py",
+      "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
+      "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+      "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+# Aurolio agent SDK
+
+The SDK wraps an existing Python agent callback. The callback translates the request to its provider or harness, executes the task, grades the result, and returns that result with measured usage. The same contract works across coding, research, support, and other workloads with an adapter and a task-specific grader.
+
+```python
+from decimal import Decimal
+
+from aurolio import AgentRequest, Aurolio, ContextBlock, Measurement, Outcome, Strategy
+
+runtime = Aurolio(
+    ".tokenpilot/aurolio-runtime.sqlite",
+    gate_cost_per_second_usd=Decimal("0.002"),
+)
+
+def adapter(request):
+    result = existing_agent.run(
+        task=request.task,
+        model=request.model,
+        context=[block.text for block in request.context],
+    )
+    return Outcome(
+        value=result.answer,
+        measurement=Measurement(
+            success=grader.passed(request.task, result),
+            cost_usd=result.measured_cost_usd,
+            tokens=result.total_tokens,
+            elapsed_ms=result.elapsed_ms,
+        ),
+    )
+
+request = AgentRequest(
+    task="Find the warranty term in the reference manual.",
+    workspace="support-team",
+    workload="policy-lookup",
+    revision="provider-harness-grader-v1",
+    model="default-model",
+    context=(ContextBlock("Use the policy manual.", pinned=True),),
+)
+result = runtime.run(request, adapter, strategies=(Strategy.CONTEXT,))
+print(result.outcome.value, result.total_cost_usd)
+```
+
+The rate in this example is illustrative. Supply your measured per-second local rate to include gate time in the estimate. With the default rate of zero the SDK records gate time and leaves its dollar charge at zero. The adapter should include provider spend, tool charges, retries inside the adapter, and attributable execution costs in `Measurement.cost_usd`. Report any intervention-specific portion of that total in `overhead_usd`. Use `Decimal` for both dollar amounts.
+
+## Available interventions
+
+| Strategy | Adapter input |
+| --- | --- |
+| Context | Deduplicates identical unpinned blocks while retaining the first occurrence and all pinned blocks. |
+| Cache | Sets a stable key for the leading pinned context when a cache namespace is explicit. The adapter connects the key to its provider's cache and reports measured hits and charges through its cost instrumentation. |
+| Tools | Deduplicates identical tool definitions. The adapter still owns tool execution. |
+| Navigation | Adds a short, caller-approved hint about where to look in the tool or data environment. |
+| Verified experience | Adds an approved note saved with `runtime.remember(request, note, measurement)` after a verified success. Updated notes require new paired results. |
+| Environment | Adds a short, caller-approved environment hint. The adapter owns filesystem, permissions, and harness changes. |
+| Model | Selects an alternate from `allowed_models` using separately measured results for that target. The adapter must implement each model identifier. |
+
+Keep workspace and workload IDs stable. Change the revision ID when the provider, prompt or harness policy, model mapping, workload definition, or grader changes. Use opaque task IDs for paired evaluations and avoid putting confidential content in any identifier. The local telemetry stores workload, strategy, grader outcome, cost, usage, timings, and rollback status. The database separately stores any experience text you explicitly approve.
+
+## Qualify a strategy
+
+Use `runtime.evaluate_pair(request, strategy, task_id, adapter)` in an isolated evaluation environment. Prepare comparable task state for each arm and control cache and execution order. Set `treatment_first=True` when the frozen order calls for it. A previously measured baseline for the same task and scope is reused when you compare another strategy. For model routing, pass `target_model="allowed-model"`. External frozen results can be imported with `runtime.record_pair(request, strategy, Pair(task_id, baseline, treatment))`; the caller is responsible for using the same task, grader, and intervention in both environments.
+
+Evaluations and imports for the same database are serialized so concurrent comparisons reuse the same baseline. A busy evaluation can return a SQLite lock timeout before its adapter runs. Operational SDK runs can continue using the existing evidence.
+
+The gate examines up to 100 paired tasks in each scope. The initial policy requires five distinct pairs, at least one baseline success, zero losses on baseline-passing tasks, at least 5% lower estimated cost per success, and at most 3% treatment overhead, including the priced SDK gate. The gate selects at most one qualified intervention. With no qualified intervention, it passes the original request through. These thresholds are local eligibility criteria. Assess generalization on an independent holdout before claiming savings.
+
+A failed treatment is quarantined for the scope and candidate. With `replay_safe=True`, a graded failure can trigger one baseline retry. The run charges both measured attempts. An adapter exception is propagated and recorded as incomplete accounting, with any previously measured spend retained. Move to a new revision after diagnosing an intervention failure and qualifying the revised configuration.
+
+## Inspect the results
+
+Run `aurolio dashboard --database .tokenpilot/aurolio-runtime.sqlite` and select **Runtime activity**. The dashboard shows the latest 100 runs, with a workload filter. The benchmark view independently verifies each bundle and leaves cost per success undefined when an arm records zero successes. The SDK's paired evaluations are qualification evidence and the runtime view shows operational telemetry.

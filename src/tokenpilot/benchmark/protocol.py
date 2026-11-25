@@ -22,13 +22,50 @@ from ..ollama_agent import (
     ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
     BASELINE_USER_PROMPT_TEMPLATE,
     CODING_AGENT_SYSTEM_PROMPT,
+    CODING_AGENT_SYSTEM_PROMPT_V1,
+    CODING_TOOL_SCHEMAS,
+    PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+    RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B1_LEGACY_SYSTEM_PROMPT,
+    STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+    STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+    STAGE8B2_LEGACY_SYSTEM_PROMPT,
+    STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+    STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+    STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+    STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+    STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+    STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+    STAGE8B_USER_PROMPT_TEMPLATE,
+    STAGE9A_LEGACY_SYSTEM_PROMPT,
+    STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+    STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT,
+    STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+    STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+    STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+    STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+    STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+    STAGE9B_SYSTEM_PROMPT,
     OllamaAgentConfig,
+    ProtocolToolPromptMismatchError,
+    validate_arm_prompt_consistency,
 )
 from .tasks import (
     BENCHMARK_REPO_COMMIT,
     BENCHMARK_REPO_NAME,
     RSA_REPO_SOURCE,
+    TASK_ASSERT_INT,
+    TASK_BYTE_SIZE,
     TASK_INT2BYTES,
+    TASK_INT2BYTES_PROSPECTIVE,
+    TASK_TINYDB_OPERATIONS_INCREMENT,
+    TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+    TASK_TINYDB_STORAGE_READONLY_WRITE,
     TINYDB_REPO_SOURCE,
     CodingTask,
 )
@@ -53,6 +90,9 @@ class FrozenTaskSpec:
     source_tree_sha256: str = ""
     task_type: str = "navigation_sensitive"
     split: str = "holdout"
+    independent_audit_sha256: str = ""
+    repo_upstream: str = ""
+    repo_license: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -72,6 +112,10 @@ class FrozenTaskSpec:
             d["description_sha256"] = self.description_sha256
         if self.source_tree_sha256:
             d["source_tree_sha256"] = self.source_tree_sha256
+        if self.independent_audit_sha256:
+            d["independent_audit_sha256"] = self.independent_audit_sha256
+            d["repo_upstream"] = self.repo_upstream
+            d["repo_license"] = self.repo_license
         return d
 
     @classmethod
@@ -88,6 +132,9 @@ class FrozenTaskSpec:
             allowed_source_prefixes=tuple(str(x) for x in data["allowed_source_prefixes"]),
             description_sha256=str(data.get("description_sha256", "")),
             source_tree_sha256=str(data.get("source_tree_sha256", "")),
+            independent_audit_sha256=str(data.get("independent_audit_sha256", "")),
+            repo_upstream=str(data.get("repo_upstream", "")),
+            repo_license=str(data.get("repo_license", "")),
             task_type=str(data.get("task_type", "navigation_sensitive")),
             split=str(data.get("split", "holdout")),
         )
@@ -128,6 +175,10 @@ class FrozenAttemptSpec:
 
 def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
     """Resolve relative test path and compute its SHA-256 hash from repository source."""
+    if task.sealed_grader is not None:
+        from .sealed_holdout import SEALED_GRADER_LABEL, sha256
+
+        return SEALED_GRADER_LABEL, sha256(task.sealed_grader.path)
     test_mod = task.test_command[3] if len(task.test_command) > 3 else ""
     test_rel = test_mod.replace(".", "/") + ".py"
     test_path = task.repo_source / test_rel
@@ -177,9 +228,23 @@ def freeze_task(task: CodingTask) -> FrozenTaskSpec:
         allowed_source_prefixes=task.allowed_source_prefixes,
         description_sha256=desc_hash,
         source_tree_sha256=source_tree_hash,
+        independent_audit_sha256=task.sealed_grader.receipt_digest if task.sealed_grader else "",
+        repo_upstream=task.repo_upstream if task.sealed_grader else "",
+        repo_license=task.repo_license if task.sealed_grader else "",
         task_type=task.task_type,
         split=task.split,
     )
+
+
+def compute_str_sha256(s: str) -> str:
+    """Compute sha256 hex digest for a string encoded in UTF-8."""
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def compute_tools_sha256(tools: Sequence[dict[str, Any]]) -> str:
+    """Compute deterministic sha256 hex digest for a tool schema list."""
+    canonical_json = json.dumps(tools, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -202,6 +267,19 @@ class ExperimentProtocol:
     model_digest: str | None = None
     protocol_version: str = PROTOCOL_SCHEMA_VERSION
     protocol_hash: str = ""
+
+    def has_bounded_resources(self) -> bool:
+        """Require the resource limits checked before frozen benchmark execution."""
+        tokens = self.budgets.get("max_total_tokens")
+        turns = self.budgets.get("max_turns_per_attempt")
+        seconds = self.budgets.get("max_total_wall_clock_seconds")
+        context = self.budgets.get("max_context_tokens_per_turn")
+        return (
+            type(tokens) is int and tokens > 0
+            and type(turns) is int and turns > 0
+            and type(seconds) in (int, float) and 0 < seconds < float("inf")
+            and (context is None or (type(context) is int and 0 < context < tokens))
+        )
 
     def compute_protocol_hash(self) -> str:
         """Calculate canonical SHA-256 hash of the complete protocol content."""
@@ -307,6 +385,11 @@ class ExperimentProtocol:
             "timeout_seconds": config.timeout_seconds,
             "allow_local_inference": config.allow_local_inference,
             "think": config.think,
+            "max_truncation_recoveries": config.max_truncation_recoveries,
+            "max_no_tool_recoveries": config.max_no_tool_recoveries,
+            "max_invalid_arg_recoveries": config.max_invalid_arg_recoveries,
+            "recovery_policy_version": config.recovery_policy_version,
+            "parser_policy_version": config.parser_policy_version,
         }
         for k, v in self.runtime_config.items():
             if k in cfg_map and cfg_map[k] != v:
@@ -318,14 +401,30 @@ class ExperimentProtocol:
         violations: list[str] = []
         c_prompts = self.canonical_prompts or {}
 
-        # 1. System prompt check
+        # 1. System prompt check: accept either historical V1 or RELIABLE prompt
         sys_prompt = c_prompts.get("system_prompt", "")
-        if sys_prompt != CODING_AGENT_SYSTEM_PROMPT:
+        allowed_sys_prompts = (
+            CODING_AGENT_SYSTEM_PROMPT,
+            CODING_AGENT_SYSTEM_PROMPT_V1,
+            RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+            STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+            STAGE8B1_LEGACY_SYSTEM_PROMPT,
+            STAGE8B2_LEGACY_SYSTEM_PROMPT,
+            STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+            STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+            STAGE9A_LEGACY_SYSTEM_PROMPT,
+            STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT,
+            STAGE9B_SYSTEM_PROMPT,
+        )
+        if sys_prompt not in allowed_sys_prompts:
             violations.append(
                 "canonical_prompts.system_prompt mismatch: protocol system prompt does not match active agent execution prompt"
             )
         sys_sha = c_prompts.get("system_prompt_sha256", "")
-        expected_sys_sha = hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
+        expected_sys_sha = hashlib.sha256(sys_prompt.encode("utf-8")).hexdigest()
         if sys_sha != expected_sys_sha:
             violations.append(
                 f"canonical_prompts.system_prompt_sha256 mismatch: expected {expected_sys_sha!r}, got {sys_sha!r}"
@@ -333,7 +432,19 @@ class ExperimentProtocol:
 
         # 2. Baseline user prompt template check
         user_template = c_prompts.get("user_prompt_template", "")
-        if user_template != BASELINE_USER_PROMPT_TEMPLATE:
+        allowed_user_templates = (
+            BASELINE_USER_PROMPT_TEMPLATE,
+            STAGE8B_USER_PROMPT_TEMPLATE,
+            STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+            STAGE8B1_LEGACY_USER_PROMPT_TEMPLATE,
+            STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+            STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+            STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+            STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        )
+        if user_template not in allowed_user_templates:
             violations.append(
                 "canonical_prompts.user_prompt_template mismatch: protocol template does not match active agent execution template"
             )
@@ -344,17 +455,111 @@ class ExperimentProtocol:
             or "active_static_user_prompt_template" in c_prompts
         ):
             act_template = c_prompts.get("active_static_user_prompt_template", "")
-            if act_template != ACTIVE_STATIC_USER_PROMPT_TEMPLATE:
+            allowed_active_templates = (
+                ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+                STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+                STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            )
+            if act_template not in allowed_active_templates:
                 violations.append(
                     "canonical_prompts.active_static_user_prompt_template mismatch: protocol template does not match active agent execution template"
                 )
 
+        # 4. Prompt control user prompt template check
+        if (
+            any(c in ("prompt_control", "prompt_control_catalog") for c in self.conditions)
+            or "prompt_control_user_prompt_template" in c_prompts
+        ):
+            pc_template = c_prompts.get("prompt_control_user_prompt_template", "")
+            allowed_pc_templates = (
+                PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+                STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+                STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+            )
+            if pc_template not in allowed_pc_templates:
+                violations.append(
+                    "canonical_prompts.prompt_control_user_prompt_template mismatch: protocol template does not match active agent execution template"
+                )
+
+        # 5. Search first control user prompt template check
+        if (
+            any(c in ("search_first_control", "search_first") for c in self.conditions)
+            or "search_first_user_prompt_template" in c_prompts
+        ):
+            sf_template = c_prompts.get("search_first_user_prompt_template", "")
+            allowed_sf_templates = (
+                STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+            )
+            if sf_template and sf_template not in allowed_sf_templates:
+                violations.append(
+                    "canonical_prompts.search_first_user_prompt_template mismatch: protocol template does not match active agent execution template"
+                )
+
+        # 5. Per-arm prompt and tool schema consistency check
+        if "arm_prompts" in c_prompts:
+            arm_prompts = c_prompts["arm_prompts"]
+            if not isinstance(arm_prompts, dict):
+                violations.append("canonical_prompts.arm_prompts must be a dictionary")
+            else:
+                for arm_name, arm_spec in arm_prompts.items():
+                    if not isinstance(arm_spec, dict):
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name} must be a dictionary")
+                        continue
+                    arm_sys = arm_spec.get("system_prompt", "")
+                    arm_sys_sha = arm_spec.get("system_prompt_sha256", "")
+                    if not arm_sys:
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.system_prompt is empty")
+                    elif compute_str_sha256(arm_sys) != arm_sys_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.system_prompt_sha256 mismatch: "
+                            f"expected {compute_str_sha256(arm_sys)!r}, got {arm_sys_sha!r}"
+                        )
+
+                    arm_tmpl = arm_spec.get("user_prompt_template", "")
+                    arm_tmpl_sha = arm_spec.get("user_prompt_template_sha256", "")
+                    if not arm_tmpl:
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.user_prompt_template is empty")
+                    elif compute_str_sha256(arm_tmpl) != arm_tmpl_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.user_prompt_template_sha256 mismatch: "
+                            f"expected {compute_str_sha256(arm_tmpl)!r}, got {arm_tmpl_sha!r}"
+                        )
+
+                    arm_tools = arm_spec.get("tools_schema", [])
+                    arm_tools_sha = arm_spec.get("tools_schema_sha256", "")
+                    if not isinstance(arm_tools, list):
+                        violations.append(f"canonical_prompts.arm_prompts.{arm_name}.tools_schema must be a list")
+                    elif compute_tools_sha256(arm_tools) != arm_tools_sha:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name}.tools_schema_sha256 mismatch: "
+                            f"expected {compute_tools_sha256(arm_tools)!r}, got {arm_tools_sha!r}"
+                        )
+
+                    try:
+                        validate_arm_prompt_consistency(arm_name, arm_tools, arm_sys, arm_tmpl)
+                    except ProtocolToolPromptMismatchError as err:
+                        violations.append(
+                            f"canonical_prompts.arm_prompts.{arm_name} tool-prompt mismatch: {err}"
+                        )
+
         return violations
 
-    def validate_test_integrity(self, repo_sources: Mapping[str, Path] | None = None) -> list[str]:
+    def validate_test_integrity(
+        self,
+        repo_sources: Mapping[str, Path] | None = None,
+        *,
+        sealed_tasks: Mapping[str, CodingTask] | None = None,
+    ) -> list[str]:
         """Verify ground-truth test files on disk match frozen cryptographic hashes."""
         violations: list[str] = []
         for t_spec in self.tasks:
+            if t_spec.independent_audit_sha256:
+                task = (sealed_tasks or {}).get(t_spec.task_id)
+                if task is None:
+                    violations.append(f"Task '{t_spec.task_id}': missing private sealed bundle")
+                else:
+                    violations.extend(self.validate_task_spec(task))
+                continue
             repo_dir = None
             if repo_sources and t_spec.repo_name in repo_sources:
                 repo_dir = repo_sources[t_spec.repo_name]
@@ -422,7 +627,12 @@ class ExperimentProtocol:
                 f"Task '{task.task_id}' task_type mismatch: expected {matching_spec.task_type!r}, "
                 f"got {task.task_type!r}"
             )
-        if task.split != matching_spec.split:
+        allowed_splits = {task.split}
+        if getattr(task, "prospective_split", None):
+            allowed_splits.add(task.prospective_split)
+        if getattr(task, "historical_split", None):
+            allowed_splits.add(task.historical_split)
+        if matching_spec.split not in allowed_splits:
             violations.append(
                 f"Task '{task.task_id}' split mismatch: expected {matching_spec.split!r}, "
                 f"got {task.split!r}"
@@ -445,8 +655,31 @@ class ExperimentProtocol:
         else:
             repo_dir = RSA_REPO_SOURCE
 
-        test_path = repo_dir / matching_spec.trusted_test_relpath
-        if not test_path.is_file():
+        if matching_spec.independent_audit_sha256 or task.sealed_grader is not None:
+            from .sealed_holdout import SEALED_GRADER_LABEL, is_public_source, sha256
+
+            grader = task.sealed_grader
+            if (
+                not matching_spec.repo_upstream or not matching_spec.repo_license
+                or matching_spec.repo_upstream != task.repo_upstream
+                or matching_spec.repo_license != task.repo_license
+            ):
+                violations.append(f"Task '{task.task_id}': sealed repository provenance mismatch")
+            if (
+                grader is None
+                or grader.method != matching_spec.failing_test_name
+                or grader.package != matching_spec.repo_name
+                or grader.digest != matching_spec.trusted_test_sha256
+                or grader.receipt_digest != matching_spec.independent_audit_sha256
+                or not is_public_source(repo_dir, f"src/{task.repo_name}")
+                or matching_spec.trusted_test_relpath != SEALED_GRADER_LABEL
+                or not grader.path.is_file()
+                or not grader.receipt.is_file()
+                or sha256(grader.path) != matching_spec.trusted_test_sha256
+                or sha256(grader.receipt) != matching_spec.independent_audit_sha256
+            ):
+                violations.append(f"Task '{task.task_id}': private grader or receipt digest mismatch")
+        elif not (test_path := repo_dir / matching_spec.trusted_test_relpath).is_file():
             violations.append(f"Task '{task.task_id}' test file missing at {test_path}")
         else:
             cur_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
@@ -512,55 +745,110 @@ def build_experiment_protocol(
     think: bool = False,
     compute_rate: Decimal = Decimal("2.00"),
     created_at: str = "2026-11-15T00:00:00Z",
+    system_prompt: str | None = None,
+    max_truncation_recoveries: int | None = None,
+    max_no_tool_recoveries: int | None = None,
+    max_invalid_arg_recoveries: int | None = None,
+    recovery_policy_version: str | None = None,
+    parser_policy_version: str | None = None,
+    max_total_wall_clock_seconds: float | None = None,
+    max_total_tokens: int | None = None,
+    max_context_tokens_per_turn: int | None = None,
+    user_prompt_template: str | None = None,
+    active_static_user_prompt_template: str | None = None,
+    prompt_control_user_prompt_template: str | None = None,
+    search_first_user_prompt_template: str | None = None,
+    arm_prompts: Mapping[str, Mapping[str, Any]] | None = None,
+    execution_order_override: Sequence[tuple[str, str, int]] | None = None,
+    max_compute_cost_usd: Decimal | None = None,
 ) -> ExperimentProtocol:
     """Construct an immutable ExperimentProtocol with deterministic ordering and budget bounds."""
     frozen_tasks = tuple(freeze_task(t) for t in tasks)
     cond_list = tuple(conditions)
 
-    # Deterministic alternating execution order across repetitions
+    # Deterministic alternating or explicitly counterbalanced execution order
     execution_order: list[tuple[str, str, int]] = []
     attempt_matrix: list[FrozenAttemptSpec] = []
 
-    for rep in range(1, repetitions + 1):
-        cond_order = list(cond_list) if rep % 2 == 1 else list(reversed(cond_list))
-        for cond in cond_order:
-            for t_spec in frozen_tasks:
-                execution_order.append((t_spec.task_id, cond, rep))
-                aid = f"run-{cond}-{t_spec.task_id}-{rep}"
-                eff_treat = (
-                    "active_static"
-                    if cond in ("active_static", "active_static_catalog")
-                    else ("static" if cond in ("static", "static_catalog") else ("baseline" if cond == "baseline" else cond))
+    if execution_order_override is not None:
+        execution_order = list(execution_order_override)
+        for tid, cond, rep in execution_order:
+            t_spec = next(t for t in frozen_tasks if t.task_id == tid)
+            aid = f"run-{cond}-{tid}-{rep}"
+            eff_treat = (
+                "active_static"
+                if cond in ("active_static", "active_static_catalog")
+                else (
+                    "static"
+                    if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
+                    else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
                 )
-                attempt_matrix.append(
-                    FrozenAttemptSpec(
-                        attempt_id=aid,
-                        task_id=t_spec.task_id,
-                        condition=cond,
-                        effective_treatment=eff_treat,
-                        repetition=rep,
-                        split=t_spec.split,
+            )
+            attempt_matrix.append(
+                FrozenAttemptSpec(
+                    attempt_id=aid,
+                    task_id=tid,
+                    condition=cond,
+                    effective_treatment=eff_treat,
+                    repetition=rep,
+                    split=t_spec.split,
+                )
+            )
+    else:
+        for rep in range(1, repetitions + 1):
+            cond_order = list(cond_list) if rep % 2 == 1 else list(reversed(cond_list))
+            for cond in cond_order:
+                for t_spec in frozen_tasks:
+                    execution_order.append((t_spec.task_id, cond, rep))
+                    aid = f"run-{cond}-{t_spec.task_id}-{rep}"
+                    eff_treat = (
+                        "active_static"
+                        if cond in ("active_static", "active_static_catalog")
+                        else (
+                            "static"
+                            if cond in ("static", "static_catalog", "passive_static", "passive_static_catalog")
+                            else ("prompt_control" if cond in ("prompt_control", "prompt_control_catalog") else ("baseline" if cond == "baseline" else cond))
+                        )
                     )
-                )
+                    attempt_matrix.append(
+                        FrozenAttemptSpec(
+                            attempt_id=aid,
+                            task_id=t_spec.task_id,
+                            condition=cond,
+                            effective_treatment=eff_treat,
+                            repetition=rep,
+                            split=t_spec.split,
+                        )
+                    )
 
     total_attempts = len(attempt_matrix)
     max_total_turns = total_attempts * max_turns
-    max_total_wall_sec = round(total_attempts * timeout_seconds, 1)
-    # Generous token safety bound: ~20k tokens per attempt
-    max_total_tokens = total_attempts * 25_000
-    max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
+    max_total_wall_sec = (
+        round(max_total_wall_clock_seconds, 1)
+        if max_total_wall_clock_seconds is not None
+        else round(total_attempts * timeout_seconds, 1)
+    )
+    # Generous token safety bound: default ~25k tokens per attempt
+    actual_max_total_tokens = max_total_tokens if max_total_tokens is not None else total_attempts * 25_000
+    if max_compute_cost_usd is not None:
+        max_compute_usd = max_compute_cost_usd.quantize(Decimal("0.000001"))
+    else:
+        max_compute_usd = (Decimal(str(max_total_wall_sec / 3600.0)) * compute_rate).quantize(Decimal("0.000001"))
 
     budgets = {
         "compute_rate_usd_per_hour": f"{compute_rate:.2f}",
         "max_estimated_compute_usd": str(max_compute_usd),
         "max_external_billing_usd": "0.00",
         "max_timeout_per_turn_seconds": timeout_seconds,
-        "max_total_tokens": max_total_tokens,
+        "max_total_tokens": actual_max_total_tokens,
         "max_total_turns": max_total_turns,
         "max_total_wall_clock_seconds": max_total_wall_sec,
         "max_turns_per_attempt": max_turns,
         "total_attempts": total_attempts,
     }
+
+    if max_context_tokens_per_turn is not None:
+        budgets["max_context_tokens_per_turn"] = max_context_tokens_per_turn
 
     acceptance_criteria = {
         "forbid_cloud_billing_claims": True,
@@ -570,7 +858,7 @@ def build_experiment_protocol(
         "require_independent_test_pass": True,
     }
 
-    runtime_config = {
+    runtime_config: dict[str, Any] = {
         "allow_local_inference": allow_local_inference,
         "endpoint": endpoint,
         "max_tokens": max_tokens,
@@ -580,14 +868,37 @@ def build_experiment_protocol(
         "think": think,
         "timeout_seconds": timeout_seconds,
     }
+    if max_truncation_recoveries is not None:
+        runtime_config["max_truncation_recoveries"] = max_truncation_recoveries
+    if max_no_tool_recoveries is not None:
+        runtime_config["max_no_tool_recoveries"] = max_no_tool_recoveries
+    if max_invalid_arg_recoveries is not None:
+        runtime_config["max_invalid_arg_recoveries"] = max_invalid_arg_recoveries
+    if recovery_policy_version is not None:
+        runtime_config["recovery_policy_version"] = recovery_policy_version
+    if parser_policy_version is not None:
+        runtime_config["parser_policy_version"] = parser_policy_version
 
+    active_sys_prompt = system_prompt or CODING_AGENT_SYSTEM_PROMPT
     canonical_prompts = {
-        "system_prompt": CODING_AGENT_SYSTEM_PROMPT,
-        "system_prompt_sha256": hashlib.sha256(CODING_AGENT_SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
-        "user_prompt_template": BASELINE_USER_PROMPT_TEMPLATE,
+        "system_prompt": active_sys_prompt,
+        "system_prompt_sha256": hashlib.sha256(active_sys_prompt.encode("utf-8")).hexdigest(),
+        "user_prompt_template": user_prompt_template or BASELINE_USER_PROMPT_TEMPLATE,
     }
     if any(c in ("active_static", "active_static_catalog") for c in cond_list):
-        canonical_prompts["active_static_user_prompt_template"] = ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+        canonical_prompts["active_static_user_prompt_template"] = (
+            active_static_user_prompt_template or ACTIVE_STATIC_USER_PROMPT_TEMPLATE
+        )
+    if any(c in ("prompt_control", "prompt_control_catalog") for c in cond_list):
+        canonical_prompts["prompt_control_user_prompt_template"] = (
+            prompt_control_user_prompt_template or PROMPT_CONTROL_USER_PROMPT_TEMPLATE
+        )
+    if any(c in ("search_first_control", "search_first") for c in cond_list):
+        canonical_prompts["search_first_user_prompt_template"] = (
+            search_first_user_prompt_template or STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE
+        )
+    if arm_prompts is not None:
+        canonical_prompts["arm_prompts"] = dict(arm_prompts)
 
     proto = ExperimentProtocol(
         protocol_id=protocol_id,
@@ -650,6 +961,7 @@ def create_stage7_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-15T12:00:00Z",
+        system_prompt=CODING_AGENT_SYSTEM_PROMPT_V1,
     )
 
 
@@ -677,4 +989,1113 @@ def create_stage7_active_static_pilot_protocol(
         timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at="2026-11-16T12:00:00Z",
+        system_prompt=CODING_AGENT_SYSTEM_PROMPT_V1,
+    )
+
+
+def create_stage7_reliable_pilot_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 1,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.3-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.3 reliability pilot protocol.
+
+    Compares Baseline vs Active STATIC with reliable coding agent harness
+    (tool discipline, pythonic call parsing, bounded recovery) on training task.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-reliable-pilot-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-17T12:00:00Z",
+        system_prompt=RELIABLE_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+    )
+
+
+def create_stage7_cost_benchmark_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.4-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.4 empirical coding-agent cost and reliability benchmark protocol.
+
+    Compares Baseline vs Active STATIC under strict fail-closed parsing,
+    unpolluted assistant context, and bounded envelope recovery on training task.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-cost-benchmark-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-18T12:00:00Z",
+        system_prompt=STAGE7_4_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=720.0,
+        max_total_tokens=75_000,
+    )
+
+
+def create_stage7_5_verified_repair_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.5 native tool dispatch reliability & verified repair protocol.
+
+    Compares Baseline vs Active STATIC under strict fail-closed parsing,
+    phase-aware envelope recovery, concise thought bounds, and deduplicated tool execution.
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-5-verified-repair-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at="2026-11-19T02:00:00Z",
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=720.0,
+        max_total_tokens=75_000,
+    )
+
+
+def create_stage7_6_reliability_ablation_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-18T17:35:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 7.6 reliability replication & causal ablation protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace
+      - Static: Passive CATALOG.md materialized in workspace root (unprompted)
+      - Active Static: CATALOG.md materialized in root with explicit navigation instruction
+    """
+    target_task = task or TASK_ASSERT_INT
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage7-6-reliability-ablation-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "static", "active_static"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1080.0,
+        max_total_tokens=100_000,
+    )
+
+
+def create_stage8a_navigation_ablation_protocol(
+    task: CodingTask | None = None,
+    *,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage7.5-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-18T18:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8A 4-arm navigation ablation & attribution protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace
+      - Passive Static: CATALOG.md materialized in workspace root (unprompted)
+      - Active Static: CATALOG.md materialized in root with explicit navigation instruction
+      - Prompt Control: Length-matched neutral navigation prompt in clean workspace (no catalog)
+    """
+    from .tasks import TASK_INT2BYTES_PROSPECTIVE
+
+    target_task = task or TASK_INT2BYTES_PROSPECTIVE
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8a-navigation-ablation-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "passive_static", "active_static", "prompt_control"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE7_5_CODING_AGENT_SYSTEM_PROMPT,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b_repair_reliability_protocol(
+    task: CodingTask | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T03:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B repair reliability & leakage-free navigation protocol.
+
+    Ablation arms:
+      - Baseline: Unassisted exploration in clean workspace with leakage-free prompt
+      - Passive Static: CATALOG.md in root, unguided leakage-free prompt
+      - Active Static: CATALOG.md in root, explicit catalog instruction
+      - Prompt Control: Clean workspace, length-matched neutral navigation prompt
+    """
+    from .tasks import TASK_INT2BYTES_PROSPECTIVE
+
+    target_task = task or TASK_INT2BYTES_PROSPECTIVE
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b-repair-reliability-{target_task.task_id}-rep{repetitions}",
+        tasks=[target_task],
+        conditions=("baseline", "passive_static", "active_static", "prompt_control"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B_CODING_AGENT_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B_USER_PROMPT_TEMPLATE,
+        active_static_user_prompt_template=STAGE8B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+        prompt_control_user_prompt_template=STAGE8B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b1_structured_editing_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b1-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T09:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B.1 structured line editing vs legacy patch protocol.
+
+    Ablation arms:
+      - legacy_editing: Legacy apply_patch tool in clean workspace
+      - structured_editing: Structured replace_lines tool with 64-char sha256 verification and structured read
+    Evaluated across training tasks: rsa-assert-int-bool and rsa-int2bytes-fill-size.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b1-structured-editing-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=("legacy_editing", "structured_editing"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B1_STRUCTURED_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B1_STRUCTURED_USER_PROMPT_TEMPLATE,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage8b2_small_model_reliability_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage8b2-recovery-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model_digest: str | None = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    created_at: str = "2026-11-19T11:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 8B.2 experimental integrity & small-model reliability protocol.
+
+    Ablation arms:
+      - legacy_editing: apply_patch with exact matched legacy prompt and tool schema
+      - structured_editing: replace_lines with 64-char sha256 verification and structured v1 prompt
+      - structured_v2_editing: replace_lines_v2 with session-scoped file_ref and structured v2 prompt
+    Evaluated across training tasks rsa-assert-int-bool and rsa-int2bytes-fill-size
+    under counterbalanced execution order.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    structured_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("apply_patch", "replace_lines_v2")
+    ]
+    structured_v2_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("apply_patch", "replace_lines")
+    ]
+
+    arm_prompts = {
+        "legacy_editing": {
+            "system_prompt": STAGE8B2_LEGACY_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_LEGACY_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_LEGACY_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": compute_tools_sha256(legacy_tools),
+        },
+        "structured_editing": {
+            "system_prompt": STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V1_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V1_USER_PROMPT_TEMPLATE),
+            "tools_schema": structured_tools,
+            "tools_schema_sha256": compute_tools_sha256(structured_tools),
+        },
+        "structured_v2_editing": {
+            "system_prompt": STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE),
+            "tools_schema": structured_v2_tools,
+            "tools_schema_sha256": compute_tools_sha256(structured_v2_tools),
+        },
+    }
+
+    # Counterbalanced execution order:
+    # Task 0 (assert_int): legacy -> structured -> structured_v2
+    # Task 1 (int2bytes): structured_v2 -> structured -> legacy
+    exec_order: list[tuple[str, str, int]] = []
+    for idx, t in enumerate(target_tasks):
+        conds = (
+            ("legacy_editing", "structured_editing", "structured_v2_editing")
+            if idx % 2 == 0
+            else ("structured_v2_editing", "structured_editing", "legacy_editing")
+        )
+        for c in conds:
+            exec_order.append((t.task_id, c, 1))
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage8b2-small-model-reliability-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=("legacy_editing", "structured_editing", "structured_v2_editing"),
+        repetitions=repetitions,
+        model="qwen3:4b",
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE8B2_STRUCTURED_V2_SYSTEM_PROMPT,
+        user_prompt_template=STAGE8B2_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1440.0,
+        max_total_tokens=150_000,
+    )
+
+
+def create_stage9a_stronger_model_baseline_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = None,
+    include_structured_v2: bool = False,
+    created_at: str = "2026-11-19T13:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 9A stronger coding model baseline protocol.
+
+    Establishes an independent, unoptimized baseline for a stronger local model
+    (default: qwen2.5-coder:7b) across training tasks rsa-assert-int-bool and
+    rsa-int2bytes-fill-size using legacy apply_patch editing in a pure repo environment.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    structured_v2_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("apply_patch", "replace_lines")
+    ]
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        "baseline": {
+            "system_prompt": STAGE9A_LEGACY_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9A_LEGACY_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9A_LEGACY_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": compute_tools_sha256(legacy_tools),
+        },
+    }
+
+    if include_structured_v2:
+        arm_prompts["structured_v2_editing"] = {
+            "system_prompt": STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9A_STRUCTURED_V2_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9A_STRUCTURED_V2_USER_PROMPT_TEMPLATE),
+            "tools_schema": structured_v2_tools,
+            "tools_schema_sha256": compute_tools_sha256(structured_v2_tools),
+        }
+        conditions = ("baseline", "structured_v2_editing")
+        exec_order: list[tuple[str, str, int]] = []
+        for idx, t in enumerate(target_tasks):
+            conds = ("baseline", "structured_v2_editing") if idx % 2 == 0 else ("structured_v2_editing", "baseline")
+            for c in conds:
+                exec_order.append((t.task_id, c, 1))
+    else:
+        conditions = ("baseline",)
+        exec_order = [(t.task_id, "baseline", 1) for t in target_tasks]
+
+    total_attempts = len(target_tasks) * len(conditions) * repetitions
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage9a-stronger-model-baseline-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9A_LEGACY_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=float(total_attempts * timeout_seconds * 1.5),
+        max_total_tokens=100_000 if not include_structured_v2 else 150_000,
+    )
+
+
+def create_stage9a1_stronger_model_baseline_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T01:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 9A.1 stronger coding model baseline protocol with verified digest.
+
+    Establishes an empirical, unoptimized baseline for qwen2.5-coder:7b across training tasks
+    rsa-assert-int-bool and rsa-int2bytes-fill-size using legacy apply_patch editing in a
+    pure repository environment under strict 8-turn and 180s limits.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        "baseline": {
+            "system_prompt": STAGE9A_LEGACY_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9A_LEGACY_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9A_LEGACY_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": compute_tools_sha256(legacy_tools),
+        },
+    }
+
+    conditions = ("baseline",)
+    exec_order = [(t.task_id, "baseline", 1) for t in target_tasks]
+    total_attempts = len(target_tasks) * len(conditions) * repetitions
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage9a1-stronger-model-baseline-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9A_LEGACY_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9A_LEGACY_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=float(total_attempts * timeout_seconds * 1.5),
+        max_total_tokens=100_000,
+    )
+
+
+def create_stage9b_navigation_cost_pilot_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T02:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 9B 5-arm causal navigation optimization & cost-per-success protocol.
+
+    Arms:
+      - Arm A (baseline): Pure repository, standard prompt.
+      - Arm B (passive_static): CATALOG.md in root, standard prompt (unprompted).
+      - Arm C (active_static): CATALOG.md in root, prompt directs agent to inspect CATALOG.md.
+      - Arm D (prompt_control): Pure repository, length-matched neutral navigation instruction.
+      - Arm E (search_first_control): Pure repository, minimal generic instruction to use search_code / list_files.
+
+    Tasks: rsa-assert-int-bool and rsa-int2bytes-fill-size (training split).
+    Model: qwen2.5-coder:7b with verified local digest.
+    Budgets: 8 turns/attempt, 180s timeout/turn, 2,700s wall clock, 250,000 tokens, $1.00 max compute.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "passive_static",
+        "active_static",
+        "prompt_control",
+        "search_first_control",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        "baseline": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "passive_static": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "active_static": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "prompt_control": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+        "search_first_control": {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        },
+    }
+
+    # Interleaved execution order across tasks and conditions (10 attempts total)
+    exec_order: list[tuple[str, str, int]] = []
+    for cond in conditions:
+        for t in target_tasks:
+            exec_order.append((t.task_id, cond, 1))
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage9b-navigation-cost-pilot-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        active_static_user_prompt_template=STAGE9B_ACTIVE_STATIC_USER_PROMPT_TEMPLATE,
+        prompt_control_user_prompt_template=STAGE9B_PROMPT_CONTROL_USER_PROMPT_TEMPLATE,
+        search_first_user_prompt_template=STAGE9B_SEARCH_FIRST_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=2700.0,
+        max_total_tokens=250_000,
+        max_compute_cost_usd=Decimal("1.00"),
+    )
+
+
+def create_stage10a_adaptive_recovery_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T05:30:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10A 3-arm triggered adaptive navigation recovery protocol.
+
+    Arms:
+      - Arm A (baseline): Pure repository, standard prompt, gate disabled.
+      - Arm B (minimal_error_hint): Pure repository, gate offers short list of real nearby package source paths on failure.
+      - Arm C (adaptive_contextual_retrieval): Pure repository, gate ranks up to 3 candidate files via AST symbol matching on failure.
+
+    Tasks: rsa-assert-int-bool (control) and rsa-int2bytes-fill-size (navigation sensitive).
+    Model: qwen2.5-coder:7b with verified local digest.
+    Execution order: counterbalanced across 6 attempts to neutralize warm-up and task ordering effects:
+      1. rsa-assert-int-bool, baseline
+      2. rsa-int2bytes-fill-size, adaptive_contextual_retrieval
+      3. rsa-assert-int-bool, minimal_error_hint
+      4. rsa-int2bytes-fill-size, minimal_error_hint
+      5. rsa-assert-int-bool, adaptive_contextual_retrieval
+      6. rsa-int2bytes-fill-size, baseline
+    Budgets: 8 turns/attempt, 180s timeout/turn, 1,800s wall clock, 150,000 tokens, $1.00 max compute.
+    """
+    target_tasks = list(tasks) if tasks is not None else [TASK_ASSERT_INT, TASK_INT2BYTES_PROSPECTIVE]
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "minimal_error_hint",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    # Counterbalanced execution order:
+    exec_order = [
+        ("rsa-assert-int-bool", "baseline", 1),
+        ("rsa-int2bytes-fill-size", "adaptive_contextual_retrieval", 1),
+        ("rsa-assert-int-bool", "minimal_error_hint", 1),
+        ("rsa-int2bytes-fill-size", "minimal_error_hint", 1),
+        ("rsa-assert-int-bool", "adaptive_contextual_retrieval", 1),
+        ("rsa-int2bytes-fill-size", "baseline", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10a-adaptive-recovery-pilot-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1800.0,
+        max_total_tokens=150_000,
+        max_compute_cost_usd=Decimal("1.00"),
+    )
+
+
+def create_stage10b_development_pilot_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T06:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10B 4-arm adaptive navigation development pilot protocol.
+
+    Evaluates cross-repository generalization across Python-RSA and TinyDB:
+      - rsa-assert-int-bool (python-rsa, direct file control, training)
+      - rsa-int2bytes-fill-size (python-rsa, navigation sensitive, training)
+      - tinydb-operations-increment-type (tinydb, direct file control, training)
+      - tinydb-queries-matches-flags (tinydb, navigation sensitive, validation)
+
+    Conditions (4 arms):
+      - Arm A: baseline (pure unassisted repository)
+      - Arm B: minimal_error_hint (real nearby package source paths on failure)
+      - Arm C: cheap_symbol_lookup (bounded substring/token symbol lookup without AST)
+      - Arm D: adaptive_contextual_retrieval (bounded AST-ranked candidate retrieval)
+
+    Execution order: counterbalanced across 16 attempts.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_ASSERT_INT,
+            TASK_INT2BYTES_PROSPECTIVE,
+            TASK_TINYDB_OPERATIONS_INCREMENT,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+        ]
+    )
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "minimal_error_hint",
+        "cheap_symbol_lookup",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    # Counterbalanced execution order: 4 tasks x 4 arms = 16 attempts
+    exec_order = [
+        ("rsa-assert-int-bool", "baseline", 1),
+        ("tinydb-queries-matches-flags", "adaptive_contextual_retrieval", 1),
+        ("rsa-int2bytes-fill-size", "cheap_symbol_lookup", 1),
+        ("tinydb-operations-increment-type", "minimal_error_hint", 1),
+        ("tinydb-queries-matches-flags", "baseline", 1),
+        ("rsa-assert-int-bool", "cheap_symbol_lookup", 1),
+        ("tinydb-operations-increment-type", "adaptive_contextual_retrieval", 1),
+        ("rsa-int2bytes-fill-size", "minimal_error_hint", 1),
+        ("rsa-int2bytes-fill-size", "baseline", 1),
+        ("tinydb-operations-increment-type", "cheap_symbol_lookup", 1),
+        ("tinydb-queries-matches-flags", "minimal_error_hint", 1),
+        ("rsa-assert-int-bool", "adaptive_contextual_retrieval", 1),
+        ("tinydb-operations-increment-type", "baseline", 1),
+        ("rsa-int2bytes-fill-size", "adaptive_contextual_retrieval", 1),
+        ("rsa-assert-int-bool", "minimal_error_hint", 1),
+        ("tinydb-queries-matches-flags", "cheap_symbol_lookup", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10b-development-pilot-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=3600.0,
+        max_total_tokens=250_000,
+        max_compute_cost_usd=Decimal("2.00"),
+    )
+
+
+def create_stage10b_holdout_evaluation_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T06:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10B sealed holdout evaluation protocol.
+
+    NOTE: This protocol is registered and frozen for future evaluation, but must NOT be
+    executed during Stage 10B development without explicit operator review.
+
+    Sealed tasks:
+      - rsa-byte-size-negative (python-rsa holdout)
+      - tinydb-storage-readonly-write (tinydb holdout)
+
+    Conditions (4 arms):
+      - baseline
+      - minimal_error_hint
+      - cheap_symbol_lookup
+      - adaptive_contextual_retrieval
+
+    Execution order: counterbalanced across 8 attempts.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_BYTE_SIZE,
+            TASK_TINYDB_STORAGE_READONLY_WRITE,
+        ]
+    )
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "minimal_error_hint",
+        "cheap_symbol_lookup",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    exec_order = [
+        ("rsa-byte-size-negative", "baseline", 1),
+        ("tinydb-storage-readonly-write", "adaptive_contextual_retrieval", 1),
+        ("rsa-byte-size-negative", "cheap_symbol_lookup", 1),
+        ("tinydb-storage-readonly-write", "minimal_error_hint", 1),
+        ("rsa-byte-size-negative", "minimal_error_hint", 1),
+        ("tinydb-storage-readonly-write", "cheap_symbol_lookup", 1),
+        ("rsa-byte-size-negative", "adaptive_contextual_retrieval", 1),
+        ("tinydb-storage-readonly-write", "baseline", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10b-holdout-evaluation-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1800.0,
+        max_total_tokens=150_000,
+        max_compute_cost_usd=Decimal("1.00"),
+    )
+
+
+def create_stage10d_prospective_benchmark_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    repetitions: int = 1,
+    max_turns: int = 8,
+    timeout_seconds: float = 180.0,
+    max_truncation_recoveries: int = 1,
+    max_no_tool_recoveries: int = 2,
+    max_invalid_arg_recoveries: int = 2,
+    recovery_policy_version: str = "stage9-model-agnostic-v1",
+    parser_policy_version: str = "stage7.3-parser-v1",
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    created_at: str = "2026-11-20T08:00:00Z",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 10D two-arm prospective validation benchmark protocol.
+
+    Compares Baseline vs Adaptive Contextual Retrieval on independent, unexposed
+    validation tasks under strict fail-closed preflight and identical model conditions.
+
+    Arms (2 primary arms):
+      - baseline
+      - adaptive_contextual_retrieval
+
+    Evaluated tasks (unexposed validation split):
+      - rsa-byte-size-negative (python-rsa validation, navigation sensitive)
+      - tinydb-queries-matches-flags (tinydb validation, navigation sensitive)
+
+    Execution order: counterbalanced Latin square across 4 attempts.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_BYTE_SIZE,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+        ]
+    )
+    task_ids = "-".join(t.task_id for t in target_tasks)
+
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+
+    conditions = (
+        "baseline",
+        "adaptive_contextual_retrieval",
+    )
+
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+
+    exec_order = [
+        ("rsa-byte-size-negative", "baseline", 1),
+        ("tinydb-queries-matches-flags", "adaptive_contextual_retrieval", 1),
+        ("tinydb-queries-matches-flags", "baseline", 1),
+        ("rsa-byte-size-negative", "adaptive_contextual_retrieval", 1),
+    ]
+
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage10d-prospective-benchmark-{task_ids}-rep{repetitions}",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=repetitions,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=max_turns,
+        timeout_seconds=timeout_seconds,
+        allow_local_inference=True,
+        created_at=created_at,
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=max_truncation_recoveries,
+        max_no_tool_recoveries=max_no_tool_recoveries,
+        max_invalid_arg_recoveries=max_invalid_arg_recoveries,
+        recovery_policy_version=recovery_policy_version,
+        parser_policy_version=parser_policy_version,
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1200.0,
+        max_total_tokens=100_000,
+        max_compute_cost_usd=Decimal("1.00"),
     )

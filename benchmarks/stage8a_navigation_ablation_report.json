@@ -1,0 +1,1073 @@
+{
+  "model": "qwen3:4b",
+  "tasks": [
+    "rsa-int2bytes-fill-size"
+  ],
+  "splits": {
+    "benchmark_mode": "smoke_only",
+    "holdout": [],
+    "holdout_sealed": false,
+    "holdout_unsealed_reason": "exploratory_task_adaptation: ACTIVE_STATIC was motivated by prior inspection of this task; classified as exploratory smoke_only, not an independent generalization holdout",
+    "model_digest_status": "pinned",
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "preregistration_commitment_sha256": "1341c165087b44ead4ca0537fa3ee8b562dcc0f7ac5669627407430a26407800",
+    "preregistration_type": "internal_canonical_protocol_hash",
+    "protocol_id": "protocol-stage8a-navigation-ablation-rsa-int2bytes-fill-size-rep1",
+    "train": [
+      "rsa-assert-int-bool",
+      "tinydb-operations-increment-type"
+    ],
+    "validation": [
+      "rsa-byte-size-negative",
+      "tinydb-queries-matches-flags"
+    ]
+  },
+  "benchmark_mode": "smoke_only",
+  "conditions": {
+    "baseline": {
+      "condition": "baseline",
+      "tasks_attempted": 1,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 14089,
+      "total_cached_tokens": 3864,
+      "total_uncached_tokens": 10225,
+      "total_output_tokens": 11546,
+      "total_tool_calls": 4,
+      "failed_tool_calls": 2,
+      "total_turns": 6,
+      "wall_clock_seconds": 188.73,
+      "model_duration_seconds": 188.42,
+      "estimated_local_compute_usd": "0.104851",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 1,
+      "total_patches_applied": 0
+    },
+    "passive_static": {
+      "condition": "passive_static",
+      "tasks_attempted": 1,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 17425,
+      "total_cached_tokens": 10763,
+      "total_uncached_tokens": 6662,
+      "total_output_tokens": 15135,
+      "total_tool_calls": 6,
+      "failed_tool_calls": 2,
+      "total_turns": 8,
+      "wall_clock_seconds": 237.87,
+      "model_duration_seconds": 237.43,
+      "estimated_local_compute_usd": "0.132152",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 1,
+      "total_patches_applied": 0
+    },
+    "active_static": {
+      "condition": "active_static",
+      "tasks_attempted": 1,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 14414,
+      "total_cached_tokens": 10224,
+      "total_uncached_tokens": 4190,
+      "total_output_tokens": 10636,
+      "total_tool_calls": 6,
+      "failed_tool_calls": 4,
+      "total_turns": 6,
+      "wall_clock_seconds": 161.72,
+      "model_duration_seconds": 161.42,
+      "estimated_local_compute_usd": "0.089843",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 1,
+      "total_navigation_artifact_reads": 1,
+      "localized_target_count": 1,
+      "total_patches_applied": 0
+    },
+    "prompt_control": {
+      "condition": "prompt_control",
+      "tasks_attempted": 1,
+      "tasks_passed": 0,
+      "success_rate": 0.0,
+      "total_input_tokens": 11245,
+      "total_cached_tokens": 5807,
+      "total_uncached_tokens": 5438,
+      "total_output_tokens": 8509,
+      "total_tool_calls": 4,
+      "failed_tool_calls": 2,
+      "total_turns": 6,
+      "wall_clock_seconds": 127.38,
+      "model_duration_seconds": 127.21,
+      "estimated_local_compute_usd": "0.070769",
+      "external_api_billing_usd": "0.00",
+      "telemetry_complete": true,
+      "cache_telemetry_complete": true,
+      "cache_dependent_cost_complete": true,
+      "estimated_cache_adjusted_cost_usd": null,
+      "navigation_artifacts_accessed": 0,
+      "total_navigation_artifact_reads": 0,
+      "localized_target_count": 1,
+      "total_patches_applied": 0
+    }
+  },
+  "runs": [
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 3864,
+      "condition": "baseline",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "baseline",
+      "failed_tool_calls": 2,
+      "failure_reason": "no_tool_called",
+      "first_catalog_read_turn": null,
+      "input_tokens": 14089,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 188417.23,
+      "modified_files": [],
+      "native_tool_calls": 4,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 11546,
+      "patch_applied_count": 0,
+      "recovery_attempts": 3,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tool_calls": 4,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 754,
+          "cached_tokens": 0,
+          "uncached_tokens": 754,
+          "output_tokens": 789,
+          "response_duration_ms": 13015.79,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2505,
+          "cached_tokens": 752,
+          "uncached_tokens": 1753,
+          "output_tokens": 185,
+          "response_duration_ms": 3931.11,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3390,
+          "cached_tokens": 2503,
+          "uncached_tokens": 887,
+          "output_tokens": 2330,
+          "response_duration_ms": 37517.03,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3900,
+          "cached_tokens": 601,
+          "uncached_tokens": 3299,
+          "output_tokens": 3676,
+          "response_duration_ms": 61542.67,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch",
+            "run_tests"
+          ],
+          "prompt_tokens": 681,
+          "cached_tokens": 4,
+          "uncached_tokens": 677,
+          "output_tokens": 3530,
+          "response_duration_ms": 53981.28,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama",
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 2859,
+          "cached_tokens": 4,
+          "uncached_tokens": 2855,
+          "output_tokens": 1036,
+          "response_duration_ms": 18457.65,
+          "has_thinking": false,
+          "stop_reason": "protocol_failure_no_tool",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": []
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 10225,
+      "wall_clock_ms": 188732.17
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-passive_static-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 10763,
+      "condition": "passive_static",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "passive_static",
+      "failed_tool_calls": 2,
+      "failure_reason": "no_tool_called",
+      "first_catalog_read_turn": null,
+      "input_tokens": 17425,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 237431.46,
+      "modified_files": [],
+      "native_tool_calls": 6,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 15135,
+      "patch_applied_count": 0,
+      "recovery_attempts": 3,
+      "repetition": 1,
+      "search_tool_calls": 2,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tool_calls": 6,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 754,
+          "cached_tokens": 603,
+          "uncached_tokens": 151,
+          "output_tokens": 789,
+          "response_duration_ms": 11907.57,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2579,
+          "cached_tokens": 752,
+          "uncached_tokens": 1827,
+          "output_tokens": 315,
+          "response_duration_ms": 6217.87,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3594,
+          "cached_tokens": 2577,
+          "uncached_tokens": 1017,
+          "output_tokens": 3807,
+          "response_duration_ms": 65289.55,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch",
+            "run_tests"
+          ],
+          "prompt_tokens": 681,
+          "cached_tokens": 603,
+          "uncached_tokens": 78,
+          "output_tokens": 3530,
+          "response_duration_ms": 52432.43,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama",
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "list_files"
+          ],
+          "prompt_tokens": 2858,
+          "cached_tokens": 2765,
+          "uncached_tokens": 93,
+          "output_tokens": 616,
+          "response_duration_ms": 9251.47,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 3587,
+          "cached_tokens": 2856,
+          "uncached_tokens": 731,
+          "output_tokens": 444,
+          "response_duration_ms": 7341.71,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 7,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 2728,
+          "cached_tokens": 603,
+          "uncached_tokens": 2125,
+          "output_tokens": 4096,
+          "response_duration_ms": 63843.57,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 8,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 644,
+          "cached_tokens": 4,
+          "uncached_tokens": 640,
+          "output_tokens": 1538,
+          "response_duration_ms": 21183.37,
+          "has_thinking": false,
+          "stop_reason": "protocol_failure_no_tool",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": []
+        }
+      ],
+      "turns": 8,
+      "uncached_tokens": 6662,
+      "wall_clock_ms": 237873.86
+    },
+    {
+      "accessed_navigation_artifact": true,
+      "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 10224,
+      "condition": "active_static",
+      "distinct_files_read": [
+        "CATALOG.md",
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "active_static",
+      "failed_tool_calls": 4,
+      "failure_reason": "integrity_violation",
+      "first_catalog_read_turn": 1,
+      "input_tokens": 14414,
+      "integrity_verified": false,
+      "localized_target_file": true,
+      "model_duration_ms": 161422.23,
+      "modified_files": [],
+      "native_tool_calls": 6,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 1,
+      "navigation_artifact_paths": [
+        "CATALOG.md"
+      ],
+      "output_tokens": 10636,
+      "patch_applied_count": 0,
+      "recovery_attempts": 5,
+      "repetition": 1,
+      "search_tool_calls": 0,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tool_calls": 6,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 765,
+          "cached_tokens": 603,
+          "uncached_tokens": 162,
+          "output_tokens": 1004,
+          "response_duration_ms": 13657.1,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2636,
+          "cached_tokens": 763,
+          "uncached_tokens": 1873,
+          "output_tokens": 440,
+          "response_duration_ms": 7991.87,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3776,
+          "cached_tokens": 2634,
+          "uncached_tokens": 1142,
+          "output_tokens": 3607,
+          "response_duration_ms": 53219.59,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch",
+            "run_tests"
+          ],
+          "prompt_tokens": 681,
+          "cached_tokens": 603,
+          "uncached_tokens": 78,
+          "output_tokens": 3530,
+          "response_duration_ms": 53165.91,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama",
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 2858,
+          "cached_tokens": 2765,
+          "uncached_tokens": 93,
+          "output_tokens": 780,
+          "response_duration_ms": 12120.64,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch",
+            "run_tests"
+          ],
+          "prompt_tokens": 3698,
+          "cached_tokens": 2856,
+          "uncached_tokens": 842,
+          "output_tokens": 1275,
+          "response_duration_ms": 21296.6,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama",
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 4190,
+      "wall_clock_ms": 161716.75
+    },
+    {
+      "accessed_navigation_artifact": false,
+      "attempt_id": "run-prompt_control-rsa-int2bytes-fill-size-1",
+      "cache_telemetry_complete": true,
+      "cached_tokens": 5807,
+      "condition": "prompt_control",
+      "distinct_files_read": [
+        "rsa/transform.py"
+      ],
+      "effective_treatment": "prompt_control",
+      "failed_tool_calls": 2,
+      "failure_reason": "invalid_tool_arguments",
+      "first_catalog_read_turn": null,
+      "input_tokens": 11245,
+      "integrity_verified": true,
+      "localized_target_file": true,
+      "model_duration_ms": 127212.56,
+      "modified_files": [],
+      "native_tool_calls": 4,
+      "envelope_tool_calls": 0,
+      "navigation_artifact_access_count": 0,
+      "navigation_artifact_paths": [],
+      "output_tokens": 8509,
+      "patch_applied_count": 0,
+      "recovery_attempts": 4,
+      "repetition": 1,
+      "search_tool_calls": 1,
+      "split": "training",
+      "success": false,
+      "task_id": "rsa-int2bytes-fill-size",
+      "telemetry_complete": true,
+      "tool_calls": 4,
+      "turn_diagnostics": [
+        {
+          "turn_index": 1,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "search_code"
+          ],
+          "prompt_tokens": 764,
+          "cached_tokens": 725,
+          "uncached_tokens": 39,
+          "output_tokens": 736,
+          "response_duration_ms": 10361.71,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 2,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "read_file"
+          ],
+          "prompt_tokens": 2462,
+          "cached_tokens": 762,
+          "uncached_tokens": 1700,
+          "output_tokens": 343,
+          "response_duration_ms": 6243.64,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 3,
+          "done_reason": "length",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 3505,
+          "cached_tokens": 2460,
+          "uncached_tokens": 1045,
+          "output_tokens": 4096,
+          "response_duration_ms": 60915.55,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_truncation",
+          "is_recovery": true,
+          "recovery_for": "generation_truncated",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 4,
+          "done_reason": "stop",
+          "has_tool_call": false,
+          "tool_names": [],
+          "prompt_tokens": 644,
+          "cached_tokens": 4,
+          "uncached_tokens": 640,
+          "output_tokens": 1538,
+          "response_duration_ms": 20550.22,
+          "has_thinking": false,
+          "stop_reason": "recovering_from_no_tool",
+          "is_recovery": true,
+          "recovery_for": "no_tool_called",
+          "tool_call_origins": []
+        },
+        {
+          "turn_index": 5,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch"
+          ],
+          "prompt_tokens": 1216,
+          "cached_tokens": 642,
+          "uncached_tokens": 574,
+          "output_tokens": 1382,
+          "response_duration_ms": 21464.27,
+          "has_thinking": false,
+          "stop_reason": "tool_executed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        },
+        {
+          "turn_index": 6,
+          "done_reason": "stop",
+          "has_tool_call": true,
+          "tool_names": [
+            "apply_patch"
+          ],
+          "prompt_tokens": 2654,
+          "cached_tokens": 1214,
+          "uncached_tokens": 1440,
+          "output_tokens": 414,
+          "response_duration_ms": 7699.14,
+          "has_thinking": false,
+          "stop_reason": "task_completed",
+          "is_recovery": false,
+          "recovery_for": null,
+          "tool_call_origins": [
+            "native_ollama"
+          ]
+        }
+      ],
+      "turns": 6,
+      "uncached_tokens": 5438,
+      "wall_clock_ms": 127383.7
+    }
+  ],
+  "per_task_results": {
+    "rsa-int2bytes-fill-size": {
+      "baseline": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 14089,
+        "cached_tokens": 3864,
+        "uncached_tokens": 10225,
+        "output_tokens": 11546,
+        "tool_calls": 4,
+        "cache_telemetry_complete": true
+      },
+      "passive_static": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 17425,
+        "cached_tokens": 10763,
+        "uncached_tokens": 6662,
+        "output_tokens": 15135,
+        "tool_calls": 6,
+        "cache_telemetry_complete": true
+      },
+      "active_static": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 14414,
+        "cached_tokens": 10224,
+        "uncached_tokens": 4190,
+        "output_tokens": 10636,
+        "tool_calls": 6,
+        "cache_telemetry_complete": true
+      },
+      "prompt_control": {
+        "attempts": 1,
+        "passed": 0,
+        "success_rate": 0.0,
+        "input_tokens": 11245,
+        "cached_tokens": 5807,
+        "uncached_tokens": 5438,
+        "output_tokens": 8509,
+        "tool_calls": 4,
+        "cache_telemetry_complete": true
+      }
+    }
+  },
+  "optimization_overhead": {
+    "candidate_selected": null,
+    "optimization_measured": true,
+    "overhead_elapsed_ms": 15.39,
+    "overhead_wall_clock_seconds": 0.0154,
+    "overhead_compute_cost_usd": "0.000009",
+    "overhead_local_compute_usd": "0.000009",
+    "research_trace_collection": {
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "tokens": 0
+    },
+    "researcher_and_screening_tokens": 0,
+    "researcher_inference": {
+      "calls": 0,
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "external_api_billing_usd": "0.00",
+      "tokens": 0
+    },
+    "strategy": "deterministic_active_static_catalog",
+    "total_overhead_compute_usd": "0.000009",
+    "total_overhead_elapsed_ms": 15.39,
+    "total_overhead_tokens": 0,
+    "validation_evaluations": {
+      "compute_usd": "0.000000",
+      "evaluations_count": 0,
+      "rejected_candidates": [],
+      "tokens": 0
+    }
+  },
+  "tokenpilot_delta_vs_baseline": {
+    "base_compute_usd": "0.104851",
+    "cache_dependent_cost_complete": true,
+    "cache_telemetry_complete": true,
+    "economic_cost_accounting": "Token reduction is a physical proxy; economic savings reflects local compute duration minus total researcher, screening, and validation overhead in USD.",
+    "gross_economic_savings_usd": "0.015008",
+    "gross_input_token_savings": 0,
+    "gross_output_token_savings": 910,
+    "gross_token_savings": 0,
+    "gross_total_token_savings": 585,
+    "input_tokens_diff": 325,
+    "input_tokens_pct_change": 2.31,
+    "net_economic_savings_usd": "0.014999",
+    "net_input_token_savings": 0,
+    "net_token_savings": 0,
+    "net_total_token_savings": 585,
+    "output_tokens_diff": -910,
+    "overhead_compute_usd": "0.000009",
+    "positive_net_savings": false,
+    "savings_eligible": false,
+    "savings_ineligible_reasons": [
+      "Smoke-only run or overlapping splits cannot be reported as independent benchmark savings",
+      "Zero tasks passed in both baseline and treatment arms"
+    ],
+    "significance_note": "insufficient sample size (N < 30) for statistical hypothesis testing",
+    "statistically_significant": false,
+    "success_rate_diff": 0.0,
+    "tasks_attempted_diff": 0,
+    "tasks_passed_diff": 0,
+    "tool_calls_diff": 2,
+    "total_tokens_diff": -585,
+    "total_tokens_pct_change": -2.28,
+    "treatment_compute_usd": "0.089843",
+    "turns_diff": 0
+  },
+  "tokenpilot_delta_vs_static": {},
+  "selected_decision": "active_static",
+  "selection_rationale": "Frozen experiment protocol deterministic ACTIVE_STATIC navigation strategy",
+  "validation_evaluations": {},
+  "selected_candidate": null,
+  "measurable_run": true,
+  "comparison_eligible": false,
+  "materialized_artifacts": {
+    "passive_static:rsa-int2bytes-fill-size:1": {
+      "artifact_type": "metadata_catalog",
+      "artifact_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+      "target_repository_snapshot_hash": "2041e0af4c97e896a073527b556edf4c1fba33650b3de7edfd135306dd72705f",
+      "target_artifact_canonical_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+      "rendered_markdown_sha256": "f0a5f00744a7a383f6ac1ae74d9491baf38975b27611cdc1dd90891c4083c57b",
+      "file_name": "CATALOG.md",
+      "source": "deterministic_static_baseline",
+      "target_artifact_validated": true,
+      "materialization_elapsed_ms": 72.883
+    },
+    "active_static:rsa-int2bytes-fill-size:1": {
+      "artifact_type": "metadata_catalog",
+      "artifact_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+      "target_repository_snapshot_hash": "2041e0af4c97e896a073527b556edf4c1fba33650b3de7edfd135306dd72705f",
+      "target_artifact_canonical_hash": "df050d31da4bd6a4b0e48fbcad2545d4b2a2fb4b5abdf131f5ed94cc1818fb34",
+      "rendered_markdown_sha256": "f0a5f00744a7a383f6ac1ae74d9491baf38975b27611cdc1dd90891c4083c57b",
+      "file_name": "CATALOG.md",
+      "source": "deterministic_active_static_baseline",
+      "target_artifact_validated": true,
+      "materialization_elapsed_ms": 15.39
+    }
+  },
+  "runtime_configuration": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_tokens": 4096,
+    "max_turns": 8,
+    "model": "qwen3:4b",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0,
+    "max_truncation_recoveries": 1,
+    "max_no_tool_recoveries": 2,
+    "max_invalid_arg_recoveries": 2,
+    "recovery_policy_version": "stage7.5-recovery-v1",
+    "parser_policy_version": "stage7.3-parser-v1"
+  },
+  "gate_decision": null,
+  "protocol": {
+    "acceptance_criteria": {
+      "forbid_cloud_billing_claims": true,
+      "forbid_misleading_savings_claims": true,
+      "min_success_rate_for_savings": 1.0,
+      "require_artifact_access_for_advantage": true,
+      "require_independent_test_pass": true
+    },
+    "attempt_matrix": [
+      {
+        "attempt_id": "run-baseline-rsa-int2bytes-fill-size-1",
+        "condition": "baseline",
+        "effective_treatment": "baseline",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-passive_static-rsa-int2bytes-fill-size-1",
+        "condition": "passive_static",
+        "effective_treatment": "static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-active_static-rsa-int2bytes-fill-size-1",
+        "condition": "active_static",
+        "effective_treatment": "active_static",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      },
+      {
+        "attempt_id": "run-prompt_control-rsa-int2bytes-fill-size-1",
+        "condition": "prompt_control",
+        "effective_treatment": "prompt_control",
+        "repetition": 1,
+        "split": "training",
+        "task_id": "rsa-int2bytes-fill-size"
+      }
+    ],
+    "budgets": {
+      "compute_rate_usd_per_hour": "2.00",
+      "max_estimated_compute_usd": "0.800000",
+      "max_external_billing_usd": "0.00",
+      "max_timeout_per_turn_seconds": 180.0,
+      "max_total_tokens": 150000,
+      "max_total_turns": 32,
+      "max_total_wall_clock_seconds": 1440.0,
+      "max_turns_per_attempt": 8,
+      "total_attempts": 4
+    },
+    "canonical_prompts": {
+      "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file.\n2. Apply fix with apply_patch using exact unique target and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal thoughts concise (under 50 words). Immediately output the tool call.\n- In every turn, output ONLY the tool call in <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output explanations, conversational prose, markdown code blocks, or raw python function calls.\n- In apply_patch, target must be exact verbatim text from the file.\n- Immediately invoke run_tests after apply_patch.",
+      "system_prompt_sha256": "591b545d2ae2d6aace03d6a7b8d5e591aa42029e696611af33126d43706d14b5",
+      "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests.",
+      "active_static_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nA repository navigation catalog is available at CATALOG.md. Please inspect CATALOG.md with read_file, fix the bug with apply_patch, and verify by running tests.",
+      "prompt_control_user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nFailing Test Command:\n{test_command}\n\nCareful repository navigation and structural inspection are recommended. Please inspect the codebase with read_file, fix the bug with apply_patch, and verify by running tests."
+    },
+    "conditions": [
+      "baseline",
+      "passive_static",
+      "active_static",
+      "prompt_control"
+    ],
+    "created_at": "2026-11-18T18:30:00Z",
+    "execution_order": [
+      [
+        "rsa-int2bytes-fill-size",
+        "baseline",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "passive_static",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "active_static",
+        1
+      ],
+      [
+        "rsa-int2bytes-fill-size",
+        "prompt_control",
+        1
+      ]
+    ],
+    "model_digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+    "ollama_endpoint": "http://127.0.0.1:11434",
+    "protocol_hash": "1341c165087b44ead4ca0537fa3ee8b562dcc0f7ac5669627407430a26407800",
+    "protocol_id": "protocol-stage8a-navigation-ablation-rsa-int2bytes-fill-size-rep1",
+    "protocol_version": "tokenpilot-protocol-v1",
+    "repetitions": 1,
+    "runtime_config": {
+      "allow_local_inference": true,
+      "endpoint": "http://127.0.0.1:11434",
+      "max_tokens": 4096,
+      "max_turns": 8,
+      "model": "qwen3:4b",
+      "temperature": 0.0,
+      "think": false,
+      "timeout_seconds": 180.0,
+      "max_truncation_recoveries": 1,
+      "max_no_tool_recoveries": 2,
+      "max_invalid_arg_recoveries": 2,
+      "recovery_policy_version": "stage7.5-recovery-v1",
+      "parser_policy_version": "stage7.3-parser-v1"
+    },
+    "target_model": "qwen3:4b",
+    "tasks": [
+      {
+        "allowed_source_prefixes": [
+          "rsa"
+        ],
+        "failing_test_name": "test_raises_ValueError_when_negative_fill_size",
+        "repo_commit": "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea",
+        "repo_name": "python-rsa",
+        "split": "training",
+        "target_file": "rsa/transform.py",
+        "task_id": "rsa-int2bytes-fill-size",
+        "task_type": "navigation_sensitive",
+        "test_command": [
+          "python3",
+          "-m",
+          "unittest",
+          "tests.test_transform",
+          "-k",
+          "test_raises_ValueError_when_negative_fill_size"
+        ],
+        "trusted_test_relpath": "tests/test_transform.py",
+        "trusted_test_sha256": "39dfde437f859e35e3cf6c3d7b9a55fdd2bf51de480953d793c7aadbf9bcf0bd",
+        "description_sha256": "0d4bb5d36f0b97e35e4265b913b0d3de201b552f6c93f58986c11470ec71a178",
+        "source_tree_sha256": "f6902b20df2809eff79cc03ee66dde6fdf9b8c91b15b49b2bc0c9edc28648d75"
+      }
+    ]
+  },
+  "protocol_hash": "1341c165087b44ead4ca0537fa3ee8b562dcc0f7ac5669627407430a26407800"
+}
