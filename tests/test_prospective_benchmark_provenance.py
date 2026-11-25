@@ -163,7 +163,11 @@ class TestProspectiveBenchmarkProvenance(unittest.TestCase):
                 text=True,
                 timeout=5.0,
             )
-            self.assertNotEqual(proc.returncode, 0, f"Command {cmd} unexpectedly passed on unpatched repo (expected RED)")
+            self.assertEqual(proc.returncode, 1, f"Unexpected RED exit code: {proc.stderr}")
+            self.assertRegex(proc.stderr, r"Ran 1 test in")
+            self.assertRegex(proc.stderr, r"FAILED \(failures=1\)")
+            self.assertNotIn("ImportError", proc.stderr)
+            self.assertNotIn("ModuleNotFoundError", proc.stderr)
 
         # 2. Verify GREEN state when reference fix is applied in a temporary workspace
         with tempfile.TemporaryDirectory() as td_rsa, tempfile.TemporaryDirectory() as td_tinydb:
@@ -227,6 +231,8 @@ class TestProspectiveBenchmarkProvenance(unittest.TestCase):
                     timeout=5.0,
                 )
                 self.assertEqual(proc.returncode, 0, f"Command {cmd} failed on patched repo (expected GREEN): {proc.stderr}")
+                self.assertRegex(proc.stderr, r"Ran 1 test in")
+                self.assertRegex(proc.stderr, r"\bOK\b")
 
 
 if __name__ == "__main__":
