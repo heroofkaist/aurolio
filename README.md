@@ -2,7 +2,7 @@
 
 **Same task. Less waste.**
 
-A private, evidence-driven optimization engine for existing AI coding agents. Aurolio (formerly TokenPilot) measures the cost per successfully completed task and intervenes only when a bounded optimization is justified. The adaptive recovery gate is experimental; no universal savings are claimed.
+A private, evidence-driven optimization engine for existing AI agents. Aurolio (formerly TokenPilot) measures the cost per successfully completed task and uses paired evidence to decide when to intervene. The research benchmark currently focuses on coding agents.
 
 Aurolio helps teams measure and reduce the cost of AI-agent execution while keeping task quality visible. It provides an offline benchmark, token-usage cost accounting, and a controlled way to compare agent environments.
 
@@ -29,6 +29,17 @@ aurolio demo
 ```
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
+
+### Agent SDK and local dashboard
+
+```bash
+aurolio runtime-demo
+aurolio dashboard
+```
+
+The runtime demo exercises all seven strategies on deterministic coding, research, and support fixtures. Open the [local dashboard](http://127.0.0.1:8765/) to inspect verified benchmarks and recent SDK runs. From a repository checkout the panel starts with the archived Stage 10G results. Use `--bundle PATH` to load a specific evidence bundle and `--database PATH` to read activity from your SDK database.
+
+Use the [SDK guide](docs/agent-sdk.md) to wrap an existing agent, evaluate strategies on isolated tasks, and collect cost and quality metrics.
 
 ### Run a sealed benchmark
 
@@ -157,7 +168,7 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 
 ## Roadmap
 
-The immediate release gate is an independent, executable benchmark, not a new feature count. Stage 10D registered 20 task specifications but integrated only four in the prospective set. The development pilot is not evidence of production savings. See `docs/research/aurolio_validation_plan.md` for the private validation plan.
+Stage 10G completed a sealed seven-task coding pilot with 42 attempts. Both recovery arms solved 2 of 14 attempts and the baseline solved 0 of 14, leaving cost per successful baseline task undefined. Larger holdouts, comparable baseline performance, and cross-model runs are needed to establish savings. See the [sealed pilot report](docs/research/stage10g_sealed_holdout.md) and [validation plan](docs/research/aurolio_validation_plan.md).
 
 - Enable researcher-provider experiments only after separate authorization, audited budgets and pricing, and controlled offline validation.
 - Compare standard and optimized environments using identical tasks, settings, and evaluation criteria.

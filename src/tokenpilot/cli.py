@@ -299,8 +299,50 @@ def main(argv: list[str] | None = None) -> None:
         "audit-graders", help="Verify prospective graders against local upstream revisions"
     )
     prospective_audit.add_arguments(audit_parser)
+    commands.add_parser("runtime-demo", help="Exercise the general agent SDK with offline fixtures")
+    dashboard_parser = commands.add_parser(
+        "dashboard", help="View verified benchmark evidence and local SDK activity",
+    )
+    dashboard_parser.add_argument("--port", type=int, default=8765)
+    dashboard_parser.add_argument(
+        "--bundle", action="append", type=Path,
+        help="Include a verified evidence bundle (repeat to compare sources)",
+    )
+    dashboard_parser.add_argument(
+        "--database", type=Path, default=Path(".tokenpilot/aurolio-runtime.sqlite"),
+        help="Read local SDK telemetry from this database",
+    )
 
     args = parser.parse_args(argv)
+    if args.command == "runtime-demo":
+        from aurolio.offline import run_demo
+
+        print(json.dumps(run_demo(), indent=2))
+        return
+
+    if args.command == "dashboard":
+        from aurolio.dashboard import create_server
+
+        bundles = args.bundle
+        if bundles is None:
+            evidence_path = Path("benchmarks/evidence")
+            bundles = sorted(
+                (item for item in evidence_path.glob("*") if (item / "summary.json").is_file()),
+                reverse=True,
+            )
+            bundles.sort(key=lambda item: item.name != "stage10g_sealed_readiness")
+        try:
+            server = create_server(args.port, bundles, args.database)
+        except (OSError, OverflowError) as error:
+            dashboard_parser.error(str(error))
+        with server:
+            print(f"Aurolio dashboard http://127.0.0.1:{server.server_port}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+        return
+
     if args.command == "audit-graders":
         if prospective_audit.run(args, audit_parser):
             raise SystemExit(1)
