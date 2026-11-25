@@ -1,4 +1,4 @@
-"""TokenPilot CLI for offline demos and explicitly authorized experiments."""
+"""Aurolio CLI for offline demos and explicitly authorized experiments."""
 from __future__ import annotations
 
 import argparse
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="tokenpilot")
+    parser = argparse.ArgumentParser(prog="aurolio")
     commands = parser.add_subparsers(dest="command", required=True)
 
     demo_parser = commands.add_parser("demo", help="Run the offline baseline-vs-index demo")
@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> None:
 
     verify_parser = commands.add_parser(
         "verify-evidence",
-        help="Independently verify TokenPilot evidence bundle mathematical, file, and privacy integrity",
+        help="Independently verify Aurolio evidence bundle mathematical, file, and privacy integrity",
     )
     verify_parser.add_argument("bundle", type=Path, help="Directory path to evidence bundle")
     verify_parser.add_argument(
@@ -899,7 +899,7 @@ def main(argv: list[str] | None = None) -> None:
 
             if require_clean and not tree_valid and not args.dry_run:
                 raise RuntimeError(
-                    "Cannot execute benchmark evaluation: TokenPilot working tree has uncommitted modifications "
+                    "Cannot execute benchmark evaluation: Aurolio working tree has uncommitted modifications "
                     "or unknown git HEAD. Holdout evaluation and clean-tree execution require a clean, committed git state. "
                     "Commit all modified and untracked files before running inference."
                 )

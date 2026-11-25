@@ -60,9 +60,9 @@ class AdaptiveStrategy(str, Enum):
 
 
 def conservative_token_count(text: str) -> int:
-    """Conservative token upper-bound for byte-level BPE tokenizers.
+    """Heuristic token estimate, not a tokenizer-independent upper bound.
 
-    Guarantees conservative overestimation across:
+    Uses conservative approximations for:
     - Dense punctuation: each symbol is counted as at least 1 token.
     - Unicode: each non-ASCII code point counts as its UTF-8 byte length (up to 4 tokens per char).
     - Long identifiers: partitioned into 3-character chunks.
@@ -103,11 +103,12 @@ def _format_bounded_hint(
     candidates is a sequence of (rel_path, optional_annotation_string).
     Returns (hint_text, tuple_of_included_rel_paths).
     """
+    def fits(value: str) -> bool:
+        return len(value) <= max_chars and conservative_token_count(value) <= max_tokens
+
     if not candidates:
         fallback = f"{header}No source files discovered.{suffix}"
-        if len(fallback) > max_chars:
-            fallback = fallback[: max_chars - 3] + "..."
-        return fallback, ()
+        return (fallback if fits(fallback) else ""), ()
 
     base_prefix = header
     base_suffix = suffix
@@ -156,7 +157,8 @@ def _format_bounded_hint(
             and len(minimal_hint) <= max_chars
         ):
             return minimal_hint, (first_path,)
-        return f"{base_prefix}Existing source modules present.{base_suffix}", ()
+        fallback = f"{base_prefix}Existing source modules present.{base_suffix}"
+        return (fallback if fits(fallback) else ""), ()
 
     final_cands = ", ".join(formatted_items)
     final_hint = f"{base_prefix}{final_cands}.{base_suffix}"
@@ -203,6 +205,10 @@ class AdaptiveNavigationGate:
         else:
             self._strategy = strategy
 
+        if max_interventions not in (0, 1):
+            raise ValueError("Only zero or one recovery intervention is supported")
+        if max_token_budget < 0 or max_char_budget < 0:
+            raise ValueError("Recovery budgets must be nonnegative")
         self._max_interventions = max_interventions
         self._allowed_source_prefixes = tuple(
             p.strip().strip("/") for p in (allowed_source_prefixes or ()) if p.strip()
@@ -211,7 +217,11 @@ class AdaptiveNavigationGate:
         self._max_token_budget = max_token_budget
         self._max_char_budget = max_char_budget
 
-        self._state = AdaptiveGateState.NORMAL if self._strategy != AdaptiveStrategy.NONE else AdaptiveGateState.DISABLED
+        self._state = (
+            AdaptiveGateState.NORMAL
+            if self._strategy != AdaptiveStrategy.NONE and max_interventions > 0
+            else AdaptiveGateState.DISABLED
+        )
         self._interventions_count = 0
         self._history: list[AdaptiveRecoveryIntervention] = []
         self._total_overhead_ms = 0.0
@@ -264,15 +274,26 @@ class AdaptiveNavigationGate:
             "__pycache__", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
         })
 
-        for root, dirs, files in os.walk(self.workspace_root):
+        # Bound directory traversal as well as candidate count. Never follow symlink directories.
+        max_directories = 512
+        max_files = 512
+        max_entries = 8192
+        entries_seen = 0
+        for directory_number, (root, dirs, files) in enumerate(os.walk(self.workspace_root), 1):
+            if directory_number > max_directories:
+                break
             # Prune hidden dirs and ignored directories
-            dirs[:] = [
+            dirs[:] = sorted(
                 d for d in dirs
                 if not d.startswith(".")
                 and d not in ignore_dirs
                 and not d.endswith(".egg-info")
-            ]
+                and not (Path(root) / d).is_symlink()
+            )
             for f in sorted(files):
+                entries_seen += 1
+                if entries_seen > max_entries:
+                    return sorted(candidates)
                 if not f.endswith(".py") or f.startswith("."):
                     continue
                 fpath = Path(root) / f
@@ -288,8 +309,27 @@ class AdaptiveNavigationGate:
                     continue
 
                 candidates.append(rel)
+                if len(candidates) >= max_files:
+                    return sorted(candidates)
 
         return sorted(candidates)
+
+    def _read_bounded_source(self, relative_path: str) -> str:
+        """Read at most 64 KiB per candidate; skip oversized or unsafe files."""
+        path = self.workspace_root / relative_path
+        if path.is_symlink() or not path.is_file():
+            return ""
+        try:
+            path.resolve().relative_to(self.workspace_root)
+            if path.stat().st_size > 65536:
+                return ""
+            with path.open("rb") as source:
+                data = source.read(65537)
+            if len(data) > 65536:
+                return ""
+            return data.decode("utf-8", errors="replace")
+        except (OSError, ValueError):
+            return ""
 
     def _generate_minimal_error_hint(self, attempted_path: str) -> tuple[str, tuple[str, ...]]:
         """Arm B: Generate a short list of real nearby source paths."""
@@ -354,7 +394,6 @@ class AdaptiveNavigationGate:
 
         candidate_scores: list[tuple[float, str, list[str]]] = []
         for rel_path in candidates:
-            full_path = self.workspace_root / rel_path
             score = 0.0
             matched_terms: list[str] = []
 
@@ -374,8 +413,8 @@ class AdaptiveNavigationGate:
 
             # Literal substring search across file content (no AST parsing)
             try:
-                content_lower = full_path.read_text(encoding="utf-8", errors="replace").lower()
-                for token in desc_tokens:
+                content_lower = self._read_bounded_source(rel_path).lower()
+                for token in sorted(desc_tokens):
                     if token in content_lower:
                         score += 3.0
                         if token not in matched_terms and len(matched_terms) < 3:
@@ -422,7 +461,6 @@ class AdaptiveNavigationGate:
         candidate_scores: list[tuple[float, str, list[str]]] = []
 
         for rel_path in candidates:
-            full_path = self.workspace_root / rel_path
             score = 0.0
             matching_symbols: list[str] = []
 
@@ -443,7 +481,7 @@ class AdaptiveNavigationGate:
 
             # Feature C: AST Symbol extraction & matching
             try:
-                content = full_path.read_text(encoding="utf-8", errors="replace")
+                content = self._read_bounded_source(rel_path)
                 tree = ast.parse(content, filename=rel_path)
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -459,7 +497,7 @@ class AdaptiveNavigationGate:
                             score += 5.0
                             if sym_name not in matching_symbols and len(matching_symbols) < 3:
                                 matching_symbols.append(sym_name)
-            except (SyntaxError, OSError):
+            except (SyntaxError, OSError, ValueError, RecursionError):
                 pass
 
             candidate_scores.append((-score, rel_path, matching_symbols[:3]))
@@ -603,10 +641,13 @@ class AdaptiveNavigationGate:
             return None
 
         overhead_ms = round((time.perf_counter() - t0) * 1000.0, 3)
-        self._interventions_count += 1
         self._total_overhead_ms += overhead_ms
-
+        # Every return path, including no-candidate and long attempted paths, must fit.
         token_estimate = conservative_token_count(hint)
+        if not hint or token_estimate > self._max_token_budget or len(hint) > self._max_char_budget:
+            self._state = AdaptiveGateState.DISABLED
+            return None
+        self._interventions_count += 1
 
         intervention = AdaptiveRecoveryIntervention(
             turn_index=turn,
