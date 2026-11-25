@@ -530,7 +530,8 @@ class BenchmarkRunner:
         with OllamaTargetAgent(self.config, http_client=self.http_client) as agent:
             for task in target_tasks:
                 task_repo_source = getattr(task, "repo_source", None) or self.repo_source
-                task_test_source = trusted_test_source or task_repo_source
+                private = task.sealed_grader
+                task_test_source = None if private else trusted_test_source or task_repo_source
 
                 # Resolve allowed_source_prefixes: every task uses its own security policy by default.
                 # Explicit overrides are strictly checked to ensure they do not expand access beyond the
@@ -584,6 +585,7 @@ class BenchmarkRunner:
                         deadline=deadline,
                         allowed_source_prefixes=task_allowed_prefixes,
                         trusted_test_source=task_test_source,
+                        sealed_grader=private.grade if private else None,
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,
@@ -933,6 +935,7 @@ class BenchmarkRunner:
         *,
         deadline: float | None = None,
         require_sealed_holdout: bool = False,
+        sealed_tasks: Mapping[str, CodingTask] | None = None,
     ) -> BenchmarkReport:
         """Execute a frozen, reproducible benchmark protocol strictly according to commitments.
 
@@ -979,6 +982,12 @@ class BenchmarkRunner:
         # 2. Resolve tasks and validate against frozen specifications
         task_map: dict[str, CodingTask] = {}
         for t_spec in protocol.tasks:
+            if t_spec.independent_audit_sha256:
+                task = (sealed_tasks or {}).get(t_spec.task_id)
+                if task is None or t_spec.split != "holdout":
+                    raise ValueError(f"Task '{t_spec.task_id}': missing a qualified sealed holdout")
+                task_map[t_spec.task_id] = task
+                continue
             try:
                 task_map[t_spec.task_id] = get_task_by_id(t_spec.task_id)
             except KeyError:
@@ -1402,8 +1411,9 @@ class BenchmarkRunner:
 
             cache_complete_both = base_summary.cache_telemetry_complete and tp_summary.cache_telemetry_complete
 
-            savings_eligible = True
-            ineligible_reasons = []
+            readiness_only = protocol.acceptance_criteria.get("readiness_only") is True
+            savings_eligible = not readiness_only
+            ineligible_reasons = ["Frozen holdout readiness pilot"] if readiness_only else []
 
             if benchmark_mode == "smoke_only":
                 savings_eligible = False
@@ -1441,6 +1451,7 @@ class BenchmarkRunner:
 
             comparison_eligible = (
                 benchmark_mode == "independent_benchmark"
+                and not readiness_only
                 and measurable_run
                 and base_summary.tasks_attempted > 0
                 and tp_summary.tasks_attempted > 0

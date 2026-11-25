@@ -207,6 +207,10 @@ def main(argv: list[str] | None = None) -> None:
         help="Allow replaying historical protocols lacking recovery policy versions under strict legacy semantics (0 recoveries)",
     )
     benchmark_parser.add_argument(
+        "--sealed-bundle", type=Path,
+        help="Local private grader bundle for a frozen holdout protocol",
+    )
+    benchmark_parser.add_argument(
         "--export-evidence",
         type=Path,
         default=None,
@@ -726,6 +730,23 @@ def main(argv: list[str] | None = None) -> None:
         elif getattr(args, "protocol", None) is not None:
             protocol = ExperimentProtocol.load(args.protocol.resolve())
 
+        sealed_tasks = {}
+        if args.sealed_bundle:
+            if protocol is None or not any(t.independent_audit_sha256 for t in protocol.tasks):
+                raise ValueError("--sealed-bundle requires a frozen protocol with private graders")
+            from urllib.parse import urlsplit
+
+            from .benchmark.sealed_holdout import load_sealed_tasks
+
+            endpoint = urlsplit(protocol.ollama_endpoint)
+            if (
+                endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "::1"}
+                or endpoint.username is not None or endpoint.path not in {"", "/"}
+                or endpoint.query or endpoint.fragment
+            ):
+                raise ValueError("A sealed holdout requires a numeric loopback Ollama endpoint")
+            sealed_tasks = load_sealed_tasks(args.sealed_bundle)
+
         if protocol is not None:
             allow_local_inference = bool(args.allow_local_inference)
             if not allow_local_inference and not args.dry_run and not getattr(args, "preflight_only", False):
@@ -777,7 +798,9 @@ def main(argv: list[str] | None = None) -> None:
             agent_config = OllamaAgentConfig(**agent_kwargs)
 
             cfg_mismatches = protocol.validate_runtime_config(agent_config)
-            test_violations = protocol.validate_test_integrity()
+            test_violations = protocol.validate_test_integrity(
+                sealed_tasks=sealed_tasks
+            ) if sealed_tasks else protocol.validate_test_integrity()
             prompt_violations = protocol.validate_prompt_integrity()
 
             # Holdout detection and execution gate
@@ -982,7 +1005,9 @@ def main(argv: list[str] | None = None) -> None:
                 raise ValueError("Frozen protocol requires positive finite resource budgets")
 
             runner = BenchmarkRunner(agent_config)
-            report = runner.run_protocol(protocol, require_sealed_holdout=args.require_sealed_holdout)
+            report = runner.run_protocol(
+                protocol, require_sealed_holdout=args.require_sealed_holdout, sealed_tasks=sealed_tasks,
+            )
 
             if args.output:
                 out_path = args.output.resolve()

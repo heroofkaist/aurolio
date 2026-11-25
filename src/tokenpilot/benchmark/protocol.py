@@ -90,6 +90,9 @@ class FrozenTaskSpec:
     source_tree_sha256: str = ""
     task_type: str = "navigation_sensitive"
     split: str = "holdout"
+    independent_audit_sha256: str = ""
+    repo_upstream: str = ""
+    repo_license: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -109,6 +112,10 @@ class FrozenTaskSpec:
             d["description_sha256"] = self.description_sha256
         if self.source_tree_sha256:
             d["source_tree_sha256"] = self.source_tree_sha256
+        if self.independent_audit_sha256:
+            d["independent_audit_sha256"] = self.independent_audit_sha256
+            d["repo_upstream"] = self.repo_upstream
+            d["repo_license"] = self.repo_license
         return d
 
     @classmethod
@@ -125,6 +132,9 @@ class FrozenTaskSpec:
             allowed_source_prefixes=tuple(str(x) for x in data["allowed_source_prefixes"]),
             description_sha256=str(data.get("description_sha256", "")),
             source_tree_sha256=str(data.get("source_tree_sha256", "")),
+            independent_audit_sha256=str(data.get("independent_audit_sha256", "")),
+            repo_upstream=str(data.get("repo_upstream", "")),
+            repo_license=str(data.get("repo_license", "")),
             task_type=str(data.get("task_type", "navigation_sensitive")),
             split=str(data.get("split", "holdout")),
         )
@@ -165,6 +175,10 @@ class FrozenAttemptSpec:
 
 def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
     """Resolve relative test path and compute its SHA-256 hash from repository source."""
+    if task.sealed_grader is not None:
+        from .sealed_holdout import SEALED_GRADER_LABEL, sha256
+
+        return SEALED_GRADER_LABEL, sha256(task.sealed_grader.path)
     test_mod = task.test_command[3] if len(task.test_command) > 3 else ""
     test_rel = test_mod.replace(".", "/") + ".py"
     test_path = task.repo_source / test_rel
@@ -214,6 +228,9 @@ def freeze_task(task: CodingTask) -> FrozenTaskSpec:
         allowed_source_prefixes=task.allowed_source_prefixes,
         description_sha256=desc_hash,
         source_tree_sha256=source_tree_hash,
+        independent_audit_sha256=task.sealed_grader.receipt_digest if task.sealed_grader else "",
+        repo_upstream=task.repo_upstream if task.sealed_grader else "",
+        repo_license=task.repo_license if task.sealed_grader else "",
         task_type=task.task_type,
         split=task.split,
     )
@@ -527,10 +544,22 @@ class ExperimentProtocol:
 
         return violations
 
-    def validate_test_integrity(self, repo_sources: Mapping[str, Path] | None = None) -> list[str]:
+    def validate_test_integrity(
+        self,
+        repo_sources: Mapping[str, Path] | None = None,
+        *,
+        sealed_tasks: Mapping[str, CodingTask] | None = None,
+    ) -> list[str]:
         """Verify ground-truth test files on disk match frozen cryptographic hashes."""
         violations: list[str] = []
         for t_spec in self.tasks:
+            if t_spec.independent_audit_sha256:
+                task = (sealed_tasks or {}).get(t_spec.task_id)
+                if task is None:
+                    violations.append(f"Task '{t_spec.task_id}': missing private sealed bundle")
+                else:
+                    violations.extend(self.validate_task_spec(task))
+                continue
             repo_dir = None
             if repo_sources and t_spec.repo_name in repo_sources:
                 repo_dir = repo_sources[t_spec.repo_name]
@@ -626,8 +655,31 @@ class ExperimentProtocol:
         else:
             repo_dir = RSA_REPO_SOURCE
 
-        test_path = repo_dir / matching_spec.trusted_test_relpath
-        if not test_path.is_file():
+        if matching_spec.independent_audit_sha256 or task.sealed_grader is not None:
+            from .sealed_holdout import SEALED_GRADER_LABEL, is_public_source, sha256
+
+            grader = task.sealed_grader
+            if (
+                not matching_spec.repo_upstream or not matching_spec.repo_license
+                or matching_spec.repo_upstream != task.repo_upstream
+                or matching_spec.repo_license != task.repo_license
+            ):
+                violations.append(f"Task '{task.task_id}': sealed repository provenance mismatch")
+            if (
+                grader is None
+                or grader.method != matching_spec.failing_test_name
+                or grader.package != matching_spec.repo_name
+                or grader.digest != matching_spec.trusted_test_sha256
+                or grader.receipt_digest != matching_spec.independent_audit_sha256
+                or not is_public_source(repo_dir, f"src/{task.repo_name}")
+                or matching_spec.trusted_test_relpath != SEALED_GRADER_LABEL
+                or not grader.path.is_file()
+                or not grader.receipt.is_file()
+                or sha256(grader.path) != matching_spec.trusted_test_sha256
+                or sha256(grader.receipt) != matching_spec.independent_audit_sha256
+            ):
+                violations.append(f"Task '{task.task_id}': private grader or receipt digest mismatch")
+        elif not (test_path := repo_dir / matching_spec.trusted_test_relpath).is_file():
             violations.append(f"Task '{task.task_id}' test file missing at {test_path}")
         else:
             cur_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
