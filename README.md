@@ -30,6 +30,10 @@ aurolio demo
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
+### Run a sealed benchmark
+
+Use `aurolio benchmark --protocol … --sealed-bundle … --preflight-only` to check a frozen protocol and its local private grader bundle. The [Stage 10G guide](docs/research/stage10g_sealed_holdout.md) shows the authorization, execution and verification commands.
+
 ### Verify Benchmark Evidence
 
 Aurolio produces self-contained, auditable Evidence Bundles for benchmark runs. Verify an evidence bundle completely offline without network access or model execution:
