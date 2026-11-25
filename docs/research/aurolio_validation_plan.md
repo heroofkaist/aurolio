@@ -26,3 +26,7 @@ For N tasks, compare all costs: setup, indexing, training, storage, optimizer ca
 Historical protocols, evidence schemas, paths and hashes are immutable. The distribution and new CLI use Aurolio; legacy Python imports and entry point remain to keep the historical artifacts reproducible. New behavior requires new protocol versions. Stage 10B's four-task development pilot is exploratory and comparison-ineligible; it is not a claim of net savings. Stage 10D's frozen executable protocol covers two validation tasks, not the full prospective set.
 
 The release decision is based on measured quality-preserving net benefit, not number of tests or features. A proposed target is at least 15% lower cost per success with a defensible non-inferiority criterion for success rate and uncertainty bounds, to be finalized before holdout execution.
+
+## Stage 10E grader audit
+
+The [prospective grader audit](stage10e_prospective_graders.md) verifies seven external development and validation graders on their upstream first-parent and fix revisions. It records one candidate whose registered runtime defect is unsupported by its cited fix, and preserves the eight prospective holdout tasks for independent evaluation.

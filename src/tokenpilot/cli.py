@@ -13,6 +13,7 @@ from .anthropic_agent import (
     AnthropicMessagesAgent,
     create_live_client,
 )
+from .benchmark import prospective_audit
 from .benchmark.tasks import validate_split_isolation
 from .budget import ExperimentBudgetGuard
 from .core import demo
@@ -290,7 +291,17 @@ def main(argv: list[str] | None = None) -> None:
         "--json", action="store_true", help="Output verification result as JSON"
     )
 
+    audit_parser = commands.add_parser(
+        "audit-graders", help="Verify prospective graders against local upstream revisions"
+    )
+    prospective_audit.add_arguments(audit_parser)
+
     args = parser.parse_args(argv)
+    if args.command == "audit-graders":
+        if prospective_audit.run(args, audit_parser):
+            raise SystemExit(1)
+        return
+
     if args.command == "verify-evidence":
         from .evidence import verify_evidence_bundle
 
