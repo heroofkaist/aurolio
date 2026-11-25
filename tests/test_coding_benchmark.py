@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx2
 
@@ -357,6 +359,53 @@ class BenchmarkRunnerTests(unittest.TestCase):
         self.assertFalse(delta_base["savings_eligible"])
         self.assertIn("Zero or negative token reduction over baseline", delta_base["savings_ineligible_reasons"])
         client.close()
+
+    def test_no_economic_savings_claim_when_fewer_tokens_cost_more(self) -> None:
+        holdout = [
+            replace(TASK_BYTE_SIZE, task_id=f"untouched-{index}", split="holdout")
+            for index in range(2)
+        ]
+        runner = BenchmarkRunner(
+            OllamaAgentConfig(),
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_BYTE_SIZE],
+            holdout_tasks=holdout,
+        )
+
+        def measured_runs(condition, *, tasks, **kwargs):
+            baseline = condition == "baseline"
+            return [
+                CodingAgentRun(
+                    task_id=task.task_id, condition=condition, success=True, turns=1,
+                    tool_calls=1, failed_tool_calls=0, modified_files=(task.target_file,),
+                    input_tokens=100 if baseline else 50, cached_tokens=0,
+                    uncached_tokens=100 if baseline else 50, output_tokens=10,
+                    model_duration_ms=100, wall_clock_ms=1000 if baseline else 9000,
+                    tool_time_ms=0, tool_events=(),
+                )
+                for task in tasks
+            ]
+
+        with patch.object(runner, "run_arm", side_effect=measured_runs):
+            result = runner.run_comparison(
+                conditions=("baseline", "no_change"), optimization_measured=True,
+                require_sealed_holdout=True,
+            )
+        delta = result.tokenpilot_delta_vs_baseline
+        self.assertTrue(result.comparison_eligible)
+        self.assertGreater(delta["net_total_token_savings"], 0)
+        self.assertTrue(delta["net_economic_savings_usd"].startswith("-"))
+        self.assertFalse(delta["positive_net_savings"])
+
+    def test_runner_rejects_exposed_task_in_an_otherwise_disjoint_holdout(self) -> None:
+        runner = BenchmarkRunner(
+            OllamaAgentConfig(),
+            train_tasks=[TASK_ASSERT_INT],
+            validation_tasks=[TASK_BYTE_SIZE],
+            holdout_tasks=[TASK_TINYDB_QUERIES_MATCHES_FLAGS, TASK_TINYDB_STORAGE_READONLY_WRITE],
+        )
+        with self.assertRaisesRegex(ValueError, "stage10b_development_pilot_run"):
+            runner.run_comparison(conditions=("baseline",), require_sealed_holdout=True)
 
     def test_runner_unmeasured_overhead_handling(self) -> None:
         client = httpx2.Client(
@@ -1114,8 +1163,9 @@ class BenchmarkRunnerTests(unittest.TestCase):
             optimization_overhead_tokens=150,
             optimization_overhead_ms=3000.0,
             optimization_measured=True,
-            require_sealed_holdout=True,
         )
+        self.assertEqual(report.benchmark_mode, "smoke_only")
+        self.assertIn("split_contamination", report.splits["holdout_unsealed_reason"])
 
         # 2 conditions x 2 holdout tasks (1 RSA + 1 TinyDB) x 1 rep = 4 runs
         self.assertEqual(len(report.runs), 4)

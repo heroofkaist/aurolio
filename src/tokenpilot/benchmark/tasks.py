@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .prospective_checks import GRADERS
+
 BENCHMARK_REPO_NAME = "python-rsa"
 BENCHMARK_REPO_UPSTREAM = "https://github.com/sybrenstuvel/python-rsa"
 BENCHMARK_REPO_COMMIT = "42b0e14ffbeeb9d99d1037e6440a2cc61780e4ea"
@@ -20,6 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 RSA_REPO_SOURCE = PROJECT_ROOT / "benchmarks" / "repos" / "python_rsa"
 TINYDB_REPO_SOURCE = PROJECT_ROOT / "benchmarks" / "repos" / "tinydb"
 DEFAULT_REPO_SOURCE = RSA_REPO_SOURCE
+TINYDB_MATCHES_EXPOSURE = ("stage10b_development_pilot_run",)
 
 REPOSITORIES: dict[str, dict[str, Any]] = {
     "python-rsa": {
@@ -287,7 +290,7 @@ TASK_TINYDB_QUERIES_MATCHES_FLAGS = CodingTask(
     historical_split="validation",
     prospective_split="validation",
     target_path_disclosed=False,
-    prior_evaluation_exposure=(),
+    prior_evaluation_exposure=TINYDB_MATCHES_EXPOSURE,
 )
 
 TASK_TINYDB_STORAGE_READONLY_WRITE = CodingTask(
@@ -496,9 +499,9 @@ TASK_AUDIT_CLASSIFICATIONS: dict[str, dict[str, Any]] = {
         "target_path_disclosed": False,
         "disclosed_path": None,
         "solution_leakage": False,
-        "prior_evaluation_exposure": (),
-        "contamination_status": "clean_validation",
-        "audit_rationale": "Target path tinydb/queries.py withheld; zero prior model exposures; valid for validation strategy selection.",
+        "prior_evaluation_exposure": TINYDB_MATCHES_EXPOSURE,
+        "contamination_status": "exposed_validation",
+        "audit_rationale": "Evaluated in four Stage 10B development arms; eligible for development and validation only.",
     },
     "tinydb-storage-readonly-write": {
         "historical_split": "holdout",
@@ -1086,6 +1089,58 @@ PROSPECTIVE_20_TASK_SPECIFICATIONS: dict[str, dict[str, Any]] = {
 }
 
 
+RETIRED_PROSPECTIVE_TASKS = {
+    "requests-headers-mutability": "upstream PR #7431 changes type annotations",
+    "requests-session-hooks-copy": "upstream PR #7425 changes the hooks type annotation",
+}
+
+# Stage 10D records remain available for historical audit. Use this revision for new work.
+PROSPECTIVE_TASK_SPECIFICATIONS_V2: dict[str, dict[str, Any]] = {
+    task_id: dict(task)
+    for task_id, task in PROSPECTIVE_20_TASK_SPECIFICATIONS.items()
+    if task_id not in RETIRED_PROSPECTIVE_TASKS
+}
+PROSPECTIVE_TASK_SPECIFICATIONS_V2["tinydb-queries-matches-flags"][
+    "prior_evaluation_exposure"
+] = TINYDB_MATCHES_EXPOSURE
+PROSPECTIVE_TASK_SPECIFICATIONS_V2["requests-encode-files-getattr"].update(
+    defect_description=(
+        "Multipart request preparation rejects file wrappers that provide read through "
+        "dynamic attribute forwarding, including a named temporary file on CPython 3.12."
+    ),
+    reference_fix_description=(
+        "Recognize a dynamically provided read method when preparing multipart uploads."
+    ),
+)
+PROSPECTIVE_TASK_SPECIFICATIONS_V2["requests-redirect-history-cycle"] = {
+    "task_id": "requests-redirect-history-cycle",
+    "repo": "requests",
+    "upstream": "https://github.com/psf/requests",
+    "commit": "ef439eb779c1eba7cbdeeeb302b11e1e061b4b7d",
+    "parent_commit": "cbce031327be4f1b4b5fd041ff4dcaa8efa2ce53",
+    "issue_or_pr": "PR #7328 / Issue #6295",
+    "license": "Apache-2.0",
+    "category": "state_mutation_lease_leak",
+    "split": "validation",
+    "task_type": "navigation_sensitive",
+    "target_file": "src/requests/sessions.py",
+    "defect_description": (
+        "In a multi-step request, an intermediate response's history can contain that same "
+        "response. Each response's history should contain only earlier responses."
+    ),
+    "reference_fix_description": (
+        "Take a snapshot of redirect history before appending the current response."
+    ),
+    "provenance": "PR #7328, merged upstream fix for response history self-reference",
+    "prior_evaluation_exposure": (),
+}
+
+for task_id, method in GRADERS.items():
+    PROSPECTIVE_TASK_SPECIFICATIONS_V2[task_id].update(
+        failing_test_name=method, test_command=(), grader_status="offline_audit_only"
+    )
+
+
 def validate_split_isolation(tasks: Sequence[Any], *, allow_legacy: bool = False) -> list[str]:
     """Verify that benchmark task splits are mutually exclusive and holdout tasks are uncontaminated."""
     violations: list[str] = []
@@ -1106,6 +1161,10 @@ def validate_split_isolation(tasks: Sequence[Any], *, allow_legacy: bool = False
 
         if split not in valid_splits:
             violations.append(f"Task '{task_id}' has unrecognized split '{split}'")
+
+        if not allow_legacy and task_id in RETIRED_PROSPECTIVE_TASKS:
+            reason = RETIRED_PROSPECTIVE_TASKS[task_id]
+            violations.append(f"Task '{task_id}' was retired from prospective evaluation: {reason}")
 
         if split == "holdout" and not allow_legacy:
             if exposures:

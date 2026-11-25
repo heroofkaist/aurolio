@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from enum import Enum
+from io import BytesIO
 from pathlib import Path
 
 GRADERS = {
@@ -13,6 +14,7 @@ GRADERS = {
     "urllib3-headerdict-bytes-keys": "test_header_dict_bytes_keys",
     "click-choice-normalization": "test_choice_completion_normalizes_values",
     "requests-encode-files-getattr": "test_encode_files_with_named_temporary_file",
+    "requests-redirect-history-cycle": "test_intermediate_response_history_has_only_earlier_responses",
     "urllib3-recentlyusedcontainer-key": "test_cache_lookup_preserves_key_identity",
     "click-show-envvar-sequence": "test_envvar_option_help_and_error",
     "marshmallow-url-fragment-empty-path": "test_url_fragment_without_path",
@@ -86,6 +88,36 @@ class ProspectiveChecks(unittest.TestCase):
                     raise
                 self.fail(f"Multipart encoding rejected the file wrapper: {exc}")
         self.assertIn(payload, prepared.body)
+
+    def test_intermediate_response_history_has_only_earlier_responses(self):
+        from requests import Response, Session
+        from requests.adapters import BaseAdapter
+
+        locations = iter(("/step-2", "/step-3", "/done", None))
+
+        class InMemoryAdapter(BaseAdapter):
+            def send(self, request, **kwargs):
+                location = next(locations)
+                response = Response()
+                response.request = request
+                response.url = request.url
+                response.raw = BytesIO(b"")
+                response.status_code = 302 if location else 200
+                if location:
+                    response.headers["Location"] = location
+                return response
+
+            def close(self):
+                pass
+
+        with Session() as session:
+            session.trust_env = False
+            session.mount("https://", InMemoryAdapter())
+            response = session.get("https://example.invalid/start")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.history), 3)
+        for index, earlier in enumerate(response.history):
+            self.assertEqual(earlier.history, response.history[:index])
 
     def test_cache_lookup_preserves_key_identity(self):
         from urllib3._collections import RecentlyUsedContainer

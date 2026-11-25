@@ -743,6 +743,8 @@ def export_evidence_bundle(
     # 2. Write summary.json
     conditions_dict: dict[str, Any] = {}
     opt_oh = report.optimization_overhead if hasattr(report, "optimization_overhead") and isinstance(report.optimization_overhead, dict) else {}
+    overhead_condition = opt_oh.get("treatment_condition")
+    materialization_costs = opt_oh.get("materialization_compute_usd_by_condition")
     for c_name, c_sum in report.conditions.items():
         n_p = c_sum.tasks_passed
         exec_cpp = (
@@ -750,11 +752,15 @@ def export_evidence_bundle(
             if n_p > 0
             else None
         )
-        oh_usd = (
-            Decimal(str(opt_oh.get("total_overhead_compute_usd", "0.000000")))
-            if c_name in ("static", "active_static", "passive_static", "tokenpilot")
-            else Decimal("0.000000")
-        )
+        oh_usd = Decimal(0)
+        if c_name == overhead_condition:
+            oh_usd = Decimal(str(opt_oh["incremental_overhead_compute_usd"]))
+        elif materialization_costs is not None:
+            oh_usd = Decimal(str(materialization_costs.get(c_name, 0)))
+        elif overhead_condition is None and c_name in (
+            "static", "active_static", "passive_static", "tokenpilot",
+        ):
+            oh_usd = Decimal(str(opt_oh.get("total_overhead_compute_usd", "0.000000")))
         loaded_cpp = (
             f"{((Decimal(c_sum.estimated_local_compute_usd) + oh_usd) / Decimal(n_p)):.6f}"
             if n_p > 0
@@ -1780,9 +1786,19 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
 
     # Recompute deltas vs baseline from raw run records
     overhead_info = summary.get("optimization_overhead", {})
-    ov_tokens = overhead_info.get("overhead_total_tokens", 0)
-    ov_sec = overhead_info.get("overhead_wall_clock_seconds", 0.0)
-    ov_cost = (Decimal(str(ov_sec)) / Decimal(3600)) * compute_rate
+    ov_tokens = overhead_info.get("overhead_total_tokens", overhead_info.get("total_overhead_tokens", 0))
+    try:
+        if "overhead_wall_clock_seconds" in overhead_info:
+            ov_sec = Decimal(str(overhead_info["overhead_wall_clock_seconds"]))
+        else:
+            ov_sec = Decimal(str(overhead_info.get("total_overhead_elapsed_ms", 0))) / Decimal(1000)
+        if not ov_sec.is_finite() or ov_sec < 0:
+            raise ValueError("expected a finite non-negative duration")
+    except (InvalidOperation, TypeError, ValueError) as err:
+        recalc_ok = False
+        errors.append(f"Invalid optimization overhead wall time: {err}")
+        ov_sec = Decimal(0)
+    ov_cost = ov_sec / Decimal(3600) * compute_rate
 
     raw_ov_cost = overhead_info.get("overhead_compute_cost_usd")
     if raw_ov_cost is not None:
@@ -1839,7 +1855,27 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
     treatment_cond: str | None = None
     tp_stats: dict[str, Any] | None = None
 
-    if decision in ("candidate", "adaptive_gate"):
+    explicit_treatment = "treatment_condition" in overhead_info
+    if explicit_treatment:
+        reported_treatment = overhead_info["treatment_condition"]
+        alternatives = {
+            "candidate": ("tokenpilot",),
+            "adaptive_gate": ("tokenpilot",),
+            "static": ("static", "static_catalog", "passive_static"),
+            "no_change": ("no_change", "tokenpilot", "static_navigation_map"),
+        }
+        allowed = alternatives.get(decision, (decision,)) if isinstance(decision, str) else ()
+        if (
+            isinstance(reported_treatment, str)
+            and reported_treatment in allowed
+            and reported_treatment in cond_recomputed_stats
+        ):
+            treatment_cond = reported_treatment
+            tp_stats = cond_recomputed_stats[treatment_cond]
+        else:
+            recalc_ok = False
+            errors.append(f"Invalid treatment arm {reported_treatment!r} for decision {decision!r}")
+    elif decision in ("candidate", "adaptive_gate"):
         treatment_cond = "tokenpilot"
         if "tokenpilot" in cond_recomputed_stats:
             tp_stats = cond_recomputed_stats["tokenpilot"]
@@ -1905,6 +1941,90 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             recalc_ok = False
             errors.append("Selected decision is 'no_change' but no treatment arm ('no_change', 'tokenpilot', or 'baseline') exists in holdout execution records")
 
+    incremental_ov_cost = ov_cost
+    gate_in_wall_time = overhead_info.get("gate_already_included_in_wall_clock", False)
+    if not isinstance(gate_in_wall_time, bool):
+        recalc_ok = False
+        errors.append("gate_already_included_in_wall_clock must be a boolean")
+    elif gate_in_wall_time and treatment_cond in condition_runs:
+        try:
+            gate_ms = Decimal(0)
+            for run in condition_runs[treatment_cond]:
+                duration_ms = Decimal(str(run["adaptive_gate_overhead_ms"]))
+                if not duration_ms.is_finite() or duration_ms < 0:
+                    raise ValueError(f"Invalid gate time in run {run.get('attempt_id')!r}")
+                if duration_ms > Decimal(str(run["wall_clock_ms"])):
+                    raise ValueError(f"Gate time exceeds run wall time in {run.get('attempt_id')!r}")
+                gate_ms += duration_ms
+            gate_seconds = gate_ms / Decimal(1000)
+            if gate_seconds - ov_sec > Decimal("0.0001"):
+                raise ValueError("Gate time exceeds recorded optimization overhead")
+            incremental_ov_cost = max(Decimal(0), ov_sec - gate_seconds) / Decimal(3600) * compute_rate
+        except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Gate overhead accounting error: {err}")
+
+    materialization_costs = {}
+    has_materialization_costs = "materialization_compute_usd_by_condition" in overhead_info
+    if has_materialization_costs:
+        try:
+            reported = overhead_info["materialization_compute_usd_by_condition"]
+            if not isinstance(reported, dict) or reported.keys() != summary_conditions.keys():
+                raise ValueError("materialization costs must cover the measured conditions")
+            artifacts = manifest.get("candidate_provenance", {}).get("materialized_artifacts", {})
+            for condition in reported:
+                elapsed_ms = Decimal(0)
+                for run in condition_runs.get(condition, []):
+                    key = f"{condition}:{run['task_id']}:{run.get('repetition', 1)}"
+                    duration = Decimal(str(artifacts.get(key, {}).get("materialization_elapsed_ms", 0)))
+                    if not duration.is_finite() or duration < 0:
+                        raise ValueError(f"invalid materialization time for {key!r}")
+                    elapsed_ms += duration
+                cost = elapsed_ms / Decimal(3600000) * compute_rate
+                materialization_costs[condition] = cost
+                reported_cost = Decimal(str(reported[condition]))
+                if not reported_cost.is_finite() or abs(reported_cost - cost) > Decimal("0.000020"):
+                    raise ValueError(f"reported materialization cost does not match {condition!r}")
+        except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Artifact materialization accounting error: {err}")
+
+    if explicit_treatment and treatment_cond is not None:
+        try:
+            reported_increment = Decimal(str(overhead_info["incremental_overhead_compute_usd"]))
+            if (
+                not reported_increment.is_finite()
+                or abs(reported_increment - incremental_ov_cost) > Decimal("0.000020")
+                or incremental_ov_cost + Decimal("0.000020") < materialization_costs.get(treatment_cond, 0)
+            ):
+                raise ValueError("reported incremental cost does not match the measured incremental cost")
+        except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+            recalc_ok = False
+            errors.append(f"Incremental overhead accounting error: {err}")
+
+    if (explicit_treatment and treatment_cond is not None) or has_materialization_costs:
+        for condition, condition_summary in summary_conditions.items():
+            passes = condition_summary.get("tasks_passed", 0)
+            if not passes:
+                continue
+            cost = cond_recomputed_stats[condition]["compute_cost"]
+            if condition == treatment_cond and explicit_treatment:
+                cost += incremental_ov_cost
+            else:
+                cost += materialization_costs.get(condition, 0)
+            try:
+                expected_cost = cost / Decimal(passes)
+                reported_cost = Decimal(str(condition_summary["fully_loaded_cost_per_successful_task_usd"]))
+                if not reported_cost.is_finite() or abs(reported_cost - expected_cost) > Decimal("0.000002"):
+                    recalc_ok = False
+                    errors.append(
+                        f"Fully loaded cost recalculation mismatch for {condition!r}: "
+                        f"expected {expected_cost:.6f}, reported {reported_cost}"
+                    )
+            except (InvalidOperation, KeyError, TypeError, ValueError) as err:
+                recalc_ok = False
+                errors.append(f"Failed parsing fully loaded cost for {condition!r}: {err}")
+
     recomputed_deltas: dict[str, Any] = {}
 
     # If summary contains delta_vs_baseline or delta_vs_static, require valid treatment stats
@@ -1918,7 +2038,10 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         gross_tok_sav_base = max(0, -tot_diff_base)
         gross_comp_sav_base = max(Decimal("0.000000"), base_stats["compute_cost"] - tp_stats["compute_cost"])
         net_tok_sav_base = -tot_diff_base - ov_tokens
-        net_comp_sav_base = (base_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+        net_comp_sav_base = (
+            base_stats["compute_cost"] - tp_stats["compute_cost"]
+            + materialization_costs.get(base_cond, 0) - incremental_ov_cost
+        )
 
         recomputed_deltas[treatment_cond or "tokenpilot"] = {
             "gross_compute_savings_usd": gross_comp_sav_base,
@@ -1985,7 +2108,10 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
             gross_tok_sav_static = max(0, -tot_diff_static)
             gross_comp_sav_static = max(Decimal("0.000000"), st_stats["compute_cost"] - tp_stats["compute_cost"])
             net_tok_sav_static = -tot_diff_static - ov_tokens
-            net_comp_sav_static = (st_stats["compute_cost"] - tp_stats["compute_cost"]) - ov_cost
+            net_comp_sav_static = (
+                st_stats["compute_cost"] - tp_stats["compute_cost"]
+                + materialization_costs.get("static", 0) - incremental_ov_cost
+            )
 
             if summary_delta_static.get("input_tokens_diff") != in_diff_static:
                 recalc_ok = False

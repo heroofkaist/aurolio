@@ -937,6 +937,8 @@ class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
 
         client = httpx2.Client(transport=httpx2.MockTransport(passing_responder))
         runner = BenchmarkRunner(config, http_client=client)
+        with self.assertRaisesRegex(ValueError, "single_task_run"):
+            runner.run_comparison(protocol=proto, require_sealed_holdout=True)
         report = runner.run_protocol(proto)
 
         # 1. Scientific mode classification
