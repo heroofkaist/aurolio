@@ -14,8 +14,8 @@ from statistics import median
 from .context_policy import FEATURES, ContextPolicy, fit_policy
 
 MODELS = ("qwen2.5-coder:7b", "qwen3:4b")
-SEEDS = {"train": 216, "validation": 802}
-SIZES = {"train": 10, "validation": 6}
+SEEDS = {"train": 216, "validation": 802, "diagnostic": 1947}
+SIZES = {"train": 10, "validation": 6, "diagnostic": 6}
 WORKLOADS = {"code": "build record", "research": "study record", "support": "policy record"}
 MODEL_OPTIONS = {"seed": 42, "temperature": 0, "num_ctx": 2048, "num_predict": 48}
 RELATIONSHIP_TERMS = {"redirects", "redirect", "linked", "related", "follow", "target", "pointer"}
@@ -23,6 +23,15 @@ RATE_USD_PER_HOUR = 2.0
 BUDGET_SECONDS = 600
 REQUEST_SECONDS = 30
 ARMS = ("full", "compact")
+_ANSWER_FORMAT = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string",
+                   "pattern": "^(?:[A-Z][0-9A-F]{8}(?:,[A-Z][0-9A-F]{8}){0,2}|UNKNOWN)$"},
+    },
+    "required": ["answer"],
+    "additionalProperties": False,
+}
 
 
 @dataclass(frozen=True)
@@ -41,7 +50,7 @@ def build_cases(split: str) -> list[Case]:
         for index in range(SIZES[split]):
             case_id = f"{split}-{workload}-{index:02}"
             labels = [f"REF{value}" for value in rng.sample(range(100, 999), 12)]
-            prefix = "D" if split == "train" else "V"
+            prefix = {"train": "D", "validation": "V", "diagnostic": "C"}[split]
             values = [prefix + hashlib.sha256(f"{case_id}/{i}".encode()).hexdigest()[:8].upper()
                       for i in range(len(labels))]
             links = [rng.choice([j for j in range(len(labels)) if j != i])
@@ -119,39 +128,51 @@ def _call(path: str, deadline: float, payload: dict | None = None) -> dict:
         connection.close()
 
 
-def _attempt(case: Case, arm: str, model: str, deadline: float) -> dict:
+def _attempt(case: Case, arm: str, model: str, deadline: float, *, structured: bool = False) -> dict:
     start = time.perf_counter()
     context = _context(case, arm)
     system = (
         "Use only the supplied records. Return the requested verification code or comma-separated "
         "codes, with no commentary. If necessary information is missing, return UNKNOWN."
     )
-    result = _call("/api/chat", deadline, {
+    payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": f"{context}\n\n{case.query}"},
         ],
         "think": False, "stream": False, "options": MODEL_OPTIONS,
-    })
+    }
+    if structured:
+        payload["format"] = _ANSWER_FORMAT
+    result = _call("/api/chat", deadline, payload)
     elapsed_ms = (time.perf_counter() - start) * 1000
     incoming = result.get("prompt_eval_count")
     outgoing = result.get("eval_count")
     if type(incoming) is not int or type(outgoing) is not int or incoming <= 0 or outgoing <= 0:
         raise ValueError("Ollama returned incomplete usage")
-    answer = ",".join(part.strip() for part in result["message"]["content"].strip().split(","))
+    reply = result["message"]["content"]
+    if structured:
+        try:
+            parsed = json.loads(reply)
+            reply = parsed.get("answer") if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            reply = None
+    answer = ",".join(part.strip() for part in reply.strip().split(",")) if isinstance(reply, str) else ""
     return {
         "success": answer == case.answer,
         "input_tokens": incoming,
         "output_tokens": outgoing,
         "elapsed_ms": elapsed_ms,
         "model_duration_ns": result.get("total_duration"),
+        "done_reason": result.get("done_reason"),
     }
 
 
 def _collect(
     cases: list[Case], model: str, split: str, output: Path, deadline: float,
     policy: ContextPolicy | None = None,
+    *, structured: bool = False,
 ) -> list[dict]:
     rows = []
     with output.open("x", encoding="utf-8") as stream:
@@ -170,7 +191,7 @@ def _collect(
                       "gate_ms": gate_ms, "arms": {}}
             for arm in order:
                 try:
-                    measured = _attempt(case, arm, model, deadline)
+                    measured = _attempt(case, arm, model, deadline, structured=structured)
                 except (OSError, RuntimeError, ValueError, KeyError) as error:
                     paired["arms"][arm] = {"error": type(error).__name__}
                     stream.write(json.dumps(paired) + "\n")
@@ -281,11 +302,59 @@ def run(output: Path) -> dict:
     return summary
 
 
+def run_diagnostic(output: Path, frozen_run: Path) -> dict:
+    """Check output constraints on a fresh cohort without retraining the controller."""
+    deadline = time.monotonic() + 300
+    original = json.loads((frozen_run / "summary.json").read_text())
+    checkpoint = (frozen_run / "policy.json").read_bytes()
+    digest = hashlib.sha256(checkpoint).hexdigest()
+    if digest != original["policy_sha256"]:
+        raise ValueError("Frozen policy digest mismatch")
+    saved = json.loads(checkpoint)
+    if tuple(saved["features"]) != FEATURES:
+        raise ValueError("Frozen policy feature order changed")
+    policy = ContextPolicy(saved["bias"], tuple(saved["weights"]), saved["threshold"])
+    model = MODELS[1]
+    tags = {item["name"]: item["digest"] for item in _call("/api/tags", deadline)["models"]}
+    if tags.get(model) != original["model_digests"].get(model):
+        raise ValueError("Diagnostic requires the same Qwen3 model digest")
+    cases = build_cases("diagnostic")
+    output.mkdir(parents=True, exist_ok=False)
+    manifest = {
+        "status": "started", "model": model, "model_digest": tags[model],
+        "policy_sha256": digest, "options": MODEL_OPTIONS, "structured_format": _ANSWER_FORMAT,
+        "fixture_hash": hashlib.sha256(json.dumps(
+            [asdict(case) for case in cases], sort_keys=True,
+        ).encode()).hexdigest(),
+    }
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    _warm_model(model, deadline)
+    results = {}
+    for structured in (False, True):
+        mode = "structured" if structured else "unconstrained"
+        rows = _collect(cases, model, "diagnostic", output / f"{mode}.jsonl", deadline, policy,
+                        structured=structured)
+        results[mode] = {
+            "length_stops": sum(arm["done_reason"] == "length"
+                                for row in rows for arm in row["arms"].values()),
+            "comparisons": _scores(rows, original["fit_ms"], original["acquisition_ms"]),
+        }
+    end_tags = {item["name"]: item["digest"] for item in _call("/api/tags", deadline)["models"]}
+    if end_tags.get(model) != tags[model]:
+        raise RuntimeError("Model digest changed during diagnostic")
+    summary = {**manifest, "status": "complete", "results": results}
+    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--diagnose-qwen3-from", type=Path, metavar="FROZEN_RUN")
     args = parser.parse_args()
-    print(json.dumps(run(args.output), indent=2))
+    result = (run_diagnostic(args.output, args.diagnose_qwen3_from)
+              if args.diagnose_qwen3_from else run(args.output))
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

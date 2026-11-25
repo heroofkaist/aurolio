@@ -22,3 +22,14 @@ Stage 10G could grade independent coding repairs, and its base arm solved 0/14. 
 ```bash
 python -m aurolio.context_policy_pilot --output .tokenpilot/stage11a-context-policy
 ```
+
+## Qwen3 output-format diagnostic
+
+The frozen first run found zero Qwen3 successes and the model returned 48 output tokens on all 36 attempts. An inspected full-context case ended with `done_reason=length` at both 48 and 192 tokens. A generic code-format JSON schema allowed that single case to return the exact answer with the original 48-token limit. This is a follow-up hypothesis about output constraints. [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+The diagnostic freezes the original Qwen3 digest, controller weights, and generation options. It uses 18 fresh seeded tasks with disjoint answer values and compares unconstrained and structured outputs in separate blocks. Both blocks run the same full and compact contexts. The schema restricts only the shape and count of codes or `UNKNOWN`. Exact grading still compares the value with the hidden oracle. Success and length stops are the primary diagnostic metrics. Timing comparisons across the two blocks are confounded by execution order. The diagnostic uses up to 72 scored calls and one warmup, within 300 seconds.
+
+```bash
+python -m aurolio.context_policy_pilot --diagnose-qwen3-from .tokenpilot/stage11a-context-policy \
+  --output .tokenpilot/stage11a-qwen3-diagnostic
+```

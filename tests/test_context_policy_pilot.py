@@ -26,3 +26,18 @@ class ContextPolicyPilotTests(unittest.TestCase):
         self.assertFalse(policy.use_compact(negative))
         self.assertNotEqual(policy.weights, (0.0,) * len(FEATURES))
         self.assertFalse(fit_policy([(positive, False)]).use_compact(positive))
+
+    def test_structured_answer_is_graded_without_sending_answer_to_model(self):
+        from unittest.mock import patch
+
+        from aurolio.context_policy_pilot import _attempt
+
+        case = build_cases("diagnostic")[0]
+        response = {"message": {"content": '{"answer": "' + case.answer + '"}'},
+                    "prompt_eval_count": 200, "eval_count": 12, "done_reason": "stop"}
+        with patch("aurolio.context_policy_pilot._call", return_value=response) as call:
+            result = _attempt(case, "full", "qwen3:4b", 1000, structured=True)
+        self.assertTrue(result["success"])
+        payload = call.call_args.args[2]
+        self.assertNotIn(case.answer, str(payload["format"]))
+        self.assertEqual(result["done_reason"], "stop")
