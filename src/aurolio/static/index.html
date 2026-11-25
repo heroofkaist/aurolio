@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aurolio | Optimization overview</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="workspace">
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Aurolio</div>
+      <span>Local workspace</span>
+    </header>
+    <main>
+      <div class="overview">
+        <div>
+          <h1>Optimization overview</h1>
+          <p>Measure quality and cost across agent strategies.</p>
+        </div>
+        <div class="dataset">
+          <div class="field">
+            <label for="dataset">Dataset</label>
+            <select id="dataset" disabled><option>Loading datasets…</option></select>
+          </div>
+          <div class="source">
+            <div class="status" id="source-status" role="status">Loading data</div>
+            <p id="source-detail"></p>
+          </div>
+        </div>
+      </div>
+
+      <p id="notice" class="notice" role="status" hidden></p>
+
+      <dl class="metrics" aria-label="Dataset totals">
+        <div class="metric">
+          <span class="metric-icon" aria-hidden="true">◇</span>
+          <div><dt id="attempt-label">Attempts</dt><dd id="attempts">—</dd></div>
+        </div>
+        <div class="metric">
+          <span class="metric-icon" aria-hidden="true">✓</span>
+          <div><dt>Successful runs</dt><dd><span id="successes">—</span><span class="rate" id="success-rate" hidden></span></dd></div>
+        </div>
+        <div class="metric">
+          <span class="metric-icon" aria-hidden="true">$</span>
+          <div><dt id="cost-label">Total estimated compute cost</dt><dd id="cost">—</dd></div>
+        </div>
+      </dl>
+
+      <div class="analysis-grid">
+        <section class="panel comparison" aria-labelledby="comparison-heading">
+          <div class="comparison-header">
+            <div>
+              <h2 id="comparison-heading">Benchmark comparison</h2>
+              <p id="comparison-description">Success rate by benchmark arm.</p>
+            </div>
+            <div class="switch" id="chart-controls" aria-label="Comparison metric" role="group">
+              <button type="button" data-metric="rate" aria-pressed="true" disabled>Success rate</button>
+              <button type="button" data-metric="cost" aria-pressed="false" disabled>Cost per success</button>
+            </div>
+          </div>
+          <div id="comparison-chart" class="chart" aria-live="polite">
+            <p class="empty">Loading comparison data…</p>
+          </div>
+        </section>
+
+        <section class="panel gate" aria-labelledby="gate-heading">
+          <h2 id="gate-heading">Adaptive gate</h2>
+          <p>Uses paired evidence for the workload to decide when to apply an intervention.</p>
+          <h3>Execution paths</h3>
+          <ul>
+            <li>Baseline when no intervention qualifies</li>
+            <li>Qualified intervention with the highest measured savings</li>
+            <li>Baseline retry after a failed intervention when replay is approved</li>
+          </ul>
+          <p class="gate-evidence"><strong id="evidence-label">Baseline savings</strong><span id="evidence-detail">Awaiting dataset.</span></p>
+        </section>
+      </div>
+
+      <section class="panel details" id="benchmark-details" aria-labelledby="benchmark-heading">
+        <h2 id="benchmark-heading">Benchmark arms</h2>
+        <p>Attempts, grader results, token use, and estimated compute cost by arm.</p>
+        <div id="benchmark-table"></div>
+      </section>
+
+      <section class="panel details" id="activity-details" aria-labelledby="activity-heading" hidden>
+        <div class="comparison-header">
+          <div>
+            <h2 id="activity-heading">Recent runs</h2>
+            <p>Latest 100 local SDK runs. Rollback costs include both attempts.</p>
+          </div>
+          <div class="field">
+            <label for="workload">Workload</label>
+            <select id="workload"><option value="">All workloads</option></select>
+          </div>
+        </div>
+        <p id="incomplete-cost" hidden>Some runs have unknown charges. Their totals are unavailable.</p>
+        <div id="activity-table"></div>
+      </section>
+
+      <section class="panel details" aria-labelledby="engines-heading">
+        <h2 id="engines-heading">Strategy engines</h2>
+        <p>Interventions available in the Aurolio SDK.</p>
+        <div id="engines-table"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
