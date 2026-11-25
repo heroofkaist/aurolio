@@ -2276,6 +2276,7 @@ class OllamaTargetAgent:
         split: str = "holdout",
         effective_treatment: str | None = None,
         max_tokens_budget: int | None = None,
+        max_context_tokens_per_turn: int | None = None,
         max_compute_cost_usd: Decimal | None = None,
         compute_rate: Decimal | None = None,
         max_turns_budget: int | None = None,
@@ -2286,6 +2287,13 @@ class OllamaTargetAgent:
         condition_prompts: Mapping[str, Mapping[str, Any]] | None = None,
         adaptive_gate_strategy: str | None = None,
     ) -> CodingAgentRun:
+        if max_context_tokens_per_turn is not None and (
+            type(max_context_tokens_per_turn) is not int
+            or max_context_tokens_per_turn <= 0
+            or max_tokens_budget is None
+        ):
+            raise ValueError("A context reservation requires a positive context size and a token budget")
+
         start_wall = time.perf_counter()
         tool_events: list[ToolEvent] = []
         turn_diagnostics: list[TurnDiagnostic] = []
@@ -2480,6 +2488,20 @@ class OllamaTargetAgent:
             else:
                 call_timeout = self.config.timeout_seconds
 
+            num_predict = self.config.max_tokens
+            options = {"temperature": self.config.temperature, "num_predict": num_predict}
+            if max_context_tokens_per_turn is not None and max_tokens_budget is not None:
+                # Reserve the full provider context window before requesting output.
+                output_budget = (
+                    max_tokens_budget - total_input_tokens - total_output_tokens
+                    - max_context_tokens_per_turn
+                )
+                if output_budget <= 0:
+                    failure_reason = "token_budget_exceeded"
+                    break
+                num_predict = min(num_predict, output_budget) if num_predict > 0 else output_budget
+                options.update(num_ctx=max_context_tokens_per_turn, num_predict=num_predict)
+
             turn += 1
             executor.set_turn(turn)
 
@@ -2488,10 +2510,7 @@ class OllamaTargetAgent:
                 "messages": messages,
                 "tools": active_tools,
                 "stream": False,
-                "options": {
-                    "temperature": self.config.temperature,
-                    "num_predict": self.config.max_tokens,
-                },
+                "options": options,
             }
             if self.config.think is not None:
                 payload["think"] = self.config.think
@@ -2500,6 +2519,8 @@ class OllamaTargetAgent:
             try:
                 resp = self.client.post("/api/chat", json=payload, timeout=call_timeout)
                 if resp.status_code != 200:
+                    if max_context_tokens_per_turn is not None:
+                        telemetry_complete = False
                     failure_reason = f"ollama_http_{resp.status_code}"
                     turn_diagnostics.append(
                         TurnDiagnostic(
@@ -2519,6 +2540,8 @@ class OllamaTargetAgent:
                     break
                 data = resp.json()
             except (httpx2.HTTPError, OSError, ValueError) as err:
+                if max_context_tokens_per_turn is not None:
+                    telemetry_complete = False
                 if deadline is not None and time.perf_counter() >= deadline:
                     failure_reason = "deadline_exceeded"
                     stop_reason = "deadline_exceeded"
@@ -2547,19 +2570,28 @@ class OllamaTargetAgent:
 
             call_dur_ms = (time.perf_counter() - call_start) * 1000.0
 
-            # Parse provider telemetry
+            # Parse provider telemetry before handling tool output.
+            reserve_context = max_context_tokens_per_turn is not None
+            if reserve_context and not isinstance(data, dict):
+                data = {}
             prompt_eval = data.get("prompt_eval_count")
             cached_eval = data.get("prompt_eval_cached_count")
             eval_count = data.get("eval_count")
             total_dur = data.get("total_duration")
             done_reason = data.get("done_reason")
 
-            if not isinstance(prompt_eval, int) or prompt_eval < 0:
+            if (
+                not isinstance(prompt_eval, int) or prompt_eval < 0
+                or (reserve_context and type(prompt_eval) is not int)
+            ):
                 telemetry_complete = False
             else:
                 total_input_tokens += prompt_eval
 
-            if not isinstance(eval_count, int) or eval_count < 0:
+            if (
+                not isinstance(eval_count, int) or eval_count < 0
+                or (reserve_context and type(eval_count) is not int)
+            ):
                 telemetry_complete = False
             else:
                 total_output_tokens += eval_count
@@ -2586,6 +2618,26 @@ class OllamaTargetAgent:
             )
 
             msg = data.get("message", {})
+            if max_context_tokens_per_turn is not None and (
+                not telemetry_complete
+                or prompt_eval > max_context_tokens_per_turn
+                or eval_count > num_predict
+                or not isinstance(msg, dict)
+                or not isinstance(msg.get("content", ""), str)
+            ):
+                telemetry_complete = False
+                failure_reason = "token_budget_unverified"
+                turn_diagnostics.append(
+                    TurnDiagnostic(
+                        turn_index=turn, done_reason=done_reason, has_tool_call=False,
+                        tool_names=(), prompt_tokens=prompt_eval, cached_tokens=cached_eval,
+                        uncached_tokens=uncached_eval, output_tokens=eval_count,
+                        response_duration_ms=round(call_dur_ms, 2), has_thinking=False,
+                        stop_reason=failure_reason,
+                    )
+                )
+                break
+
             tool_calls = _extract_tool_calls(msg, default_path=last_read_path, include_origin=True)
             if self.config.recovery_policy_version != "legacy" and len(tool_calls) > 1:
                 seen_calls: set[tuple[str, str]] = set()
@@ -2604,8 +2656,8 @@ class OllamaTargetAgent:
             turn_origins = tuple(str(tc.get("origin", "unknown")) for tc in tool_calls)
             has_thinking = bool(msg.get("thinking")) or ("<think>" in msg.get("content", ""))
 
-            # Enforce intra-attempt cumulative token budget
-            if max_tokens_budget is not None and (total_input_tokens + total_output_tokens) > max_tokens_budget:
+            # Keep the recorded total when a provider reports an overrun.
+            if max_tokens_budget is not None and total_input_tokens + total_output_tokens > max_tokens_budget:
                 failure_reason = "token_budget_exceeded"
                 turn_diagnostics.append(
                     TurnDiagnostic(
@@ -2619,7 +2671,7 @@ class OllamaTargetAgent:
                         output_tokens=eval_count,
                         response_duration_ms=round(call_dur_ms, 2),
                         has_thinking=has_thinking,
-                        stop_reason="token_budget_exceeded",
+                        stop_reason=failure_reason,
                         tool_call_origins=turn_origins,
                     )
                 )

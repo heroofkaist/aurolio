@@ -682,6 +682,68 @@ class CliAuthorizationAndOptInTests(unittest.TestCase):
 
 
 class IntraAttemptBudgetAndTaskIntegrityTests(unittest.TestCase):
+    def test_token_reservation_caps_request_and_stops_before_next_turn(self) -> None:
+        calls = []
+
+        def respond(req: httpx2.Request) -> httpx2.Response:
+            calls.append(json.loads(req.read()))
+            return httpx2.Response(200, request=req, json={
+                "message": {"content": "", "tool_calls": [{
+                    "function": {"name": "read_file", "arguments": {"path": "rsa/transform.py"}},
+                }]},
+                "prompt_eval_count": 4000,
+                "eval_count": 100,
+            })
+
+        config = OllamaAgentConfig(max_turns=5, allow_local_inference=True)
+        with httpx2.Client(transport=httpx2.MockTransport(respond)) as client:
+            agent = OllamaTargetAgent(config, http_client=client)
+            with tempfile.TemporaryDirectory() as td:
+                workspace = Path(td)
+                shutil.copytree(TASK_INT2BYTES.repo_source, workspace, dirs_exist_ok=True)
+                run = agent.run_task(
+                    task_id=TASK_INT2BYTES.task_id,
+                    issue_description=TASK_INT2BYTES.description,
+                    test_command=TASK_INT2BYTES.test_command,
+                    workspace=workspace,
+                    max_tokens_budget=4200,
+                    max_context_tokens_per_turn=4096,
+                )
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["options"]["num_ctx"], 4096)
+        self.assertEqual(calls[0]["options"]["num_predict"], 104)
+        self.assertEqual(run.input_tokens + run.output_tokens, 4100)
+        self.assertEqual(run.failure_reason, "token_budget_exceeded")
+
+    def test_context_reservation_refuses_malformed_provider_telemetry(self) -> None:
+        for payload, count in (
+            ([], 0),
+            ({"prompt_eval_count": True, "eval_count": 2}, 2),
+            ({"prompt_eval_count": 1000, "eval_count": 30, "message": []}, 1030),
+            ({"prompt_eval_count": 4000, "eval_count": 200}, 4200),
+        ):
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as td:
+                workspace = Path(td)
+                shutil.copytree(TASK_INT2BYTES.repo_source, workspace, dirs_exist_ok=True)
+                transport = httpx2.MockTransport(
+                    lambda req, payload=payload: httpx2.Response(200, request=req, json=payload)
+                )
+                config = OllamaAgentConfig(max_turns=5, allow_local_inference=True)
+                with httpx2.Client(transport=transport) as client:
+                    agent = OllamaTargetAgent(config, http_client=client)
+                    run = agent.run_task(
+                        task_id=TASK_INT2BYTES.task_id,
+                        issue_description=TASK_INT2BYTES.description,
+                        test_command=TASK_INT2BYTES.test_command,
+                        workspace=workspace,
+                        max_tokens_budget=4200,
+                        max_context_tokens_per_turn=4096,
+                    )
+                self.assertEqual(run.turns, 1)
+                self.assertFalse(run.telemetry_complete)
+                self.assertEqual(run.failure_reason, "token_budget_unverified")
+                self.assertEqual(run.input_tokens + run.output_tokens, count)
+
     def test_intra_attempt_token_budget_crossing_halts_immediately(self) -> None:
         """When token consumption inside an attempt breaches the token budget, the agent halts before next tool/turn."""
         call_count = 0

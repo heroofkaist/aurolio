@@ -516,6 +516,7 @@ class BenchmarkRunner:
         authorize_prefix_expansion: bool = False,
         task_treatments: Mapping[str, str] | None = None,
         max_tokens_budget: int | None = None,
+        max_context_tokens_per_turn: int | None = None,
         max_compute_cost_usd: Decimal | None = None,
         max_turns_budget: int | None = None,
         system_prompt: str | None = None,
@@ -588,6 +589,7 @@ class BenchmarkRunner:
                         split=split,
                         effective_treatment=effective_task_condition,
                         max_tokens_budget=max_tokens_budget,
+                        max_context_tokens_per_turn=max_context_tokens_per_turn,
                         max_compute_cost_usd=max_compute_cost_usd,
                         compute_rate=self.compute_rate,
                         max_turns_budget=max_turns_budget,
@@ -1034,6 +1036,7 @@ class BenchmarkRunner:
         max_total_turns = protocol.budgets.get("max_total_turns")
         max_total_wall_sec = protocol.budgets.get("max_total_wall_clock_seconds")
         max_total_tokens = protocol.budgets.get("max_total_tokens")
+        max_context_tokens = protocol.budgets.get("max_context_tokens_per_turn")
         max_compute_usd_val = protocol.budgets.get("max_estimated_compute_usd")
         max_compute_usd = Decimal(str(max_compute_usd_val)) if max_compute_usd_val else None
 
@@ -1047,6 +1050,7 @@ class BenchmarkRunner:
         condition_runs: dict[str, list[CodingAgentRun]] = {c: [] for c in protocol.conditions}
         cumulative_turns = 0
         cumulative_tokens = 0
+        token_budget_unverified = False
         cumulative_wall_ms = 0.0
         cumulative_compute_usd = Decimal("0.0")
 
@@ -1062,13 +1066,18 @@ class BenchmarkRunner:
 
             # Check if budgets are already exhausted before starting this attempt
             deadline_hit = effective_deadline is not None and time.perf_counter() >= effective_deadline
-            tokens_hit = max_total_tokens is not None and cumulative_tokens >= max_total_tokens
+            tokens_hit = (
+                max_total_tokens is not None
+                and max_total_tokens - cumulative_tokens <= (max_context_tokens or 0)
+            )
             turns_hit = max_total_turns is not None and cumulative_turns >= max_total_turns
             compute_hit = max_compute_usd is not None and cumulative_compute_usd >= max_compute_usd
 
-            if deadline_hit or tokens_hit or turns_hit or compute_hit:
+            if token_budget_unverified or deadline_hit or tokens_hit or turns_hit or compute_hit:
                 fail_reason = (
-                    "deadline_exceeded"
+                    "token_budget_unverified"
+                    if token_budget_unverified
+                    else "deadline_exceeded"
                     if deadline_hit
                     else (
                         "token_budget_exceeded"
@@ -1131,6 +1140,7 @@ class BenchmarkRunner:
                 split=t_spec.split,
                 deadline=effective_deadline,
                 max_tokens_budget=remaining_tokens,
+                max_context_tokens_per_turn=max_context_tokens,
                 max_compute_cost_usd=remaining_compute,
                 max_turns_budget=remaining_turns,
                 system_prompt=proto_sys_prompt,
@@ -1142,6 +1152,8 @@ class BenchmarkRunner:
             for r in arm_runs:
                 cumulative_turns += r.turns
                 cumulative_tokens += r.input_tokens + r.output_tokens
+                if max_context_tokens is not None and not r.telemetry_complete:
+                    token_budget_unverified = True
                 cumulative_wall_ms += r.wall_clock_ms
                 cumulative_compute_usd += (Decimal(str(r.wall_clock_ms / 1000.0)) / Decimal(3600)) * self.compute_rate
                 all_runs.append(r)
