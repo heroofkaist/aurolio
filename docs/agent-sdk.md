@@ -42,6 +42,30 @@ print(result.outcome.value, result.total_cost_usd)
 
 The rate in this example is illustrative. Supply your measured per-second local rate to include gate time in the estimate. With the default rate of zero the SDK records gate time and leaves its dollar charge at zero. The adapter should include provider spend, tool charges, retries inside the adapter, and attributable execution costs in `Measurement.cost_usd`. Report any intervention-specific portion of that total in `overhead_usd`. Use `Decimal` for both dollar amounts.
 
+## Compact context before a model call
+
+Use `compact_context` when your application already separates optional retrieved context from system instructions and conversation history. Each pinned block is kept. Among unpinned blocks, the first occurrence of each exact text is kept. The retained blocks stay in the original order, and differences in whitespace or case are preserved.
+
+```python
+from aurolio import ContextBlock, compact_context
+
+blocks = (
+    ContextBlock("Use the published policy.", pinned=True),
+    ContextBlock("Unopened items can be returned within 30 days."),
+    ContextBlock("Unopened items can be returned within 30 days."),
+)
+context_for_model = "\n\n".join(block.text for block in compact_context(blocks))
+# Use context_for_model in the context field of your existing model request.
+```
+
+For a shell workflow, write your input as a UTF-8 JSON array of nonblank strings or objects with `text` and an optional boolean `pinned` field.
+
+```bash
+aurolio compact-context context.json --stats > context.compact.json
+```
+
+Omit the path to read stdin. Feed the resulting array to the same request builder that consumed the original. The optional stats on stderr describe blocks and UTF-8 text bytes removed. For token counts and exact-answer checks from a real local model, use `aurolio evaluate-ollama` on representative cases. [Ollama evaluation guide](local-ollama-evaluation.md)
+
 ## Available interventions
 
 | Strategy | Adapter input |
