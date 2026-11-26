@@ -9,6 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from time import perf_counter
 
+from .context import compact_context
 from .storage import SCHEMA, connect, evaluation_lock, read_activity
 from .types import (
     AgentRequest,
@@ -27,18 +28,6 @@ _MINIMUM_PAIRS = 5
 _MINIMUM_SAVINGS = Decimal("0.05")
 _MAXIMUM_OVERHEAD = Decimal("0.03")
 _MAXIMUM_HINT_CHARS = 600
-
-
-def _deduplicate_context(blocks: tuple[ContextBlock, ...]) -> tuple[ContextBlock, ...]:
-    seen = set()
-    kept = []
-    for block in blocks:
-        if block.pinned or block.text not in seen:
-            kept.append(block)
-        # A pinned occurrence cannot make a later unpinned occurrence redundant.
-        if not block.pinned:
-            seen.add(block.text)
-    return tuple(kept)
 
 
 def _cache_key(request: AgentRequest) -> str | None:
@@ -60,7 +49,7 @@ def _candidate(
 ) -> AgentRequest:
     match strategy:
         case Strategy.CONTEXT:
-            return replace(request, context=_deduplicate_context(request.context))
+            return replace(request, context=compact_context(request.context))
         case Strategy.TOOLS:
             return replace(request, tools=tuple(dict.fromkeys(request.tools)))
         case Strategy.CACHE:
