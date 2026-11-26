@@ -30,6 +30,15 @@ aurolio demo
 
 It writes comparison reports under `.tokenpilot/runs/demo/`. The demo uses a small synthetic corpus and a deterministic topic index; it makes no network requests.
 
+### Remove repeated context before a model call
+
+```bash
+printf '%s\n' '["The return window is 30 days.","The return window is 30 days."]' \
+  | aurolio compact-context --stats
+```
+
+`compact-context` accepts a JSON array of context blocks and writes the compacted array to stdout. It keeps blocks marked `"pinned": true` and preserves the order and exact text of retained blocks. Pass a file path to use it in a pipeline, or call `aurolio.compact_context` from Python. [CLI and Python examples](docs/agent-sdk.md#compact-context-before-a-model-call)
+
 ### Evaluate your own tasks with Ollama
 
 Start Ollama with a local model installed, then run:

@@ -11,7 +11,7 @@ import httpx2
 
 from tokenpilot.ollama_agent import CodingAgentModelAdapter, ModelRuntimeError, OllamaAgentConfig
 
-from .runtime import _deduplicate_context
+from .context import compact_context, parse_context_block
 from .types import ContextBlock
 
 _LOCAL_ENDPOINT = "http://127.0.0.1:11434"
@@ -36,16 +36,6 @@ class Case:
     question: str
     context: tuple[ContextBlock, ...]
     expected: str
-
-
-def _block(value: str | dict, index: int) -> ContextBlock:
-    if isinstance(value, str) and value.strip():
-        return ContextBlock(value)
-    if isinstance(value, dict) and value.keys() <= {"text", "pinned"}:
-        text, pinned = value.get("text"), value.get("pinned", False)
-        if isinstance(text, str) and text.strip() and type(pinned) is bool:
-            return ContextBlock(text, pinned)
-    raise ValueError(f"Case {index} has an invalid context block")
 
 
 def _question_payload(question: str, context: tuple[ContextBlock, ...]) -> str:
@@ -78,7 +68,9 @@ def load_cases(path: Path) -> list[Case]:
             raise ValueError(f"Case {index} requires nonempty question and expected strings")
         if not isinstance(row["context"], list):
             raise TypeError(f"Case {index} context must be an array")
-        context = tuple(_block(value, index) for value in row["context"])
+        context = tuple(
+            parse_context_block(value, f"context block in case {index}") for value in row["context"]
+        )
         if len(_question_payload(row["question"], context).encode()) > 6000:
             raise ValueError(f"Case {index} exceeds the 6,000-byte prompt limit")
         cases.append(Case(case_id, row["question"], context, row["expected"].strip()))
@@ -210,7 +202,7 @@ def evaluate(
         rows = []
         for index, case in enumerate(cases):
             start = perf_counter()
-            compact = _deduplicate_context(case.context)
+            compact = compact_context(case.context)
             transform_ms = (perf_counter() - start) * 1000
             contexts = {"baseline": case.context, "deduplicate": compact}
             order = _ARMS if index % 2 == 0 else tuple(reversed(_ARMS))
