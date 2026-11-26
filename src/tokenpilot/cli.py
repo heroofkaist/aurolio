@@ -300,6 +300,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     prospective_audit.add_arguments(audit_parser)
     commands.add_parser("runtime-demo", help="Exercise the general agent SDK with offline fixtures")
+    compact_parser = commands.add_parser(
+        "compact-context", help="Remove duplicate unpinned blocks from a local JSON context array",
+    )
+    compact_parser.add_argument(
+        "input", nargs="?", default="-", help="Input JSON file or - for standard input",
+    )
+    compact_parser.add_argument(
+        "--stats", action="store_true", help="Write block counts and removed UTF-8 bytes to stderr",
+    )
     local_eval_parser = commands.add_parser(
         "evaluate-ollama", help="Measure context deduplication against an installed local model",
     )
@@ -323,6 +332,23 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     args = parser.parse_args(argv)
+    if args.command == "compact-context":
+        from aurolio.context import compact_json_context
+
+        try:
+            if args.input == "-":
+                raw = getattr(sys.stdin, "buffer", sys.stdin).read()
+            else:
+                raw = Path(args.input).read_bytes()
+            data = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+            compacted, stats = compact_json_context(data, stats=args.stats)
+        except (OSError, ValueError, TypeError, RecursionError) as error:
+            compact_parser.error(str(error))
+        print(json.dumps(compacted, separators=(",", ":")))
+        if args.stats:
+            print(json.dumps(stats), file=sys.stderr)
+        return
+
     if args.command == "evaluate-ollama":
         import httpx2
 
