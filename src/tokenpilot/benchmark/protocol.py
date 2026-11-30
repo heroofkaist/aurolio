@@ -2619,6 +2619,7 @@ def create_stage11c_mined_baseline_protocol(
     tasks: Sequence[CodingTask],
     model: str = "qwen2.5-coder:14b",
     split: str = "validation",
+    revision: int = 2,
 ) -> ExperimentProtocol:
     """Create the Stage 11C stronger-model protocol on mined tasks of one split.
 
@@ -2633,6 +2634,11 @@ def create_stage11c_mined_baseline_protocol(
          Early stopping passes if it loses at most 5 percentage points of repairs.
       3. Total tokens, wall time and modeled compute per verified repair for each arm.
     Holdout tasks are never used here.
+
+    Revision 1 (4,096 output tokens per turn) stopped after 39 of 94 attempts: one
+    Qwen2.5-Coder 14B generation outran the 180-second turn timeout, so its usage
+    could not be verified and the runner halted. Revision 2 caps output at 1,024
+    tokens per turn (a tool call needs far fewer) and is otherwise identical.
     """
     if not model_digest or len(model_digest) != 64 or any(c not in "0123456789abcdef" for c in model_digest):
         raise ValueError("model_digest must be the full 64-character sha256 of the installed model")
@@ -2665,16 +2671,17 @@ def create_stage11c_mined_baseline_protocol(
     ]
     safe_model = model.replace(":", "-").replace("/", "-")
     return build_experiment_protocol(
-        protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1",
+        protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1" + ("" if revision == 1 else f"-v{revision}"),
         tasks=target_tasks,
         conditions=conditions,
         repetitions=1,
         model=model,
         endpoint="http://127.0.0.1:11434",
         max_turns=8,
+        max_tokens=4096 if revision == 1 else 1024,
         timeout_seconds=180.0,
         allow_local_inference=True,
-        created_at="2026-12-01T09:00:00Z",
+        created_at="2026-12-01T09:00:00Z" if revision == 1 else "2026-12-01T12:00:00Z",
         system_prompt=STAGE9B_SYSTEM_PROMPT,
         user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         arm_prompts=arm_prompts,
