@@ -112,6 +112,26 @@ aurolio diagnose-runs benchmarks/evidence/stage10g_sealed_readiness
 
 Measure the guard on your own tasks before enabling it in production. Its effect in Aurolio's coding harness is reported in [Stage 11B](research/stage11b_tool_reliability.md).
 
+## Stop hopeless attempts early
+
+Every token an attempt spends after it has stopped making progress still counts toward cost per successful task. `AttemptMonitor` ends an attempt on three signals: no successful edit within `max_turns_without_edit` turns (default 5), a failed verification after an edit (default 1), or a generation aborted by the model runtime.
+
+```python
+from aurolio import AttemptMonitor, StopPolicy
+
+monitor = AttemptMonitor(StopPolicy(max_turns_without_edit=5, max_failed_verifications=1))
+for turn in agent_turns():
+    for call, result in turn.tool_results:
+        monitor.observe_tool(
+            edited=call.name == "write_file" and result["status"] == "ok",
+            verification_failed=call.name == "run_tests" and result["status"] == "failed",
+        )
+    if monitor.end_turn() is not None:
+        break  # monitor.stop_reason says why
+```
+
+Grade the final state as usual after stopping. The defaults come from Aurolio's archived coding attempts, where every success made its first edit by turn 4 and passed its first test run. Check them on your own workload: an agent that legitimately needs several patch attempts would lose repairs. Measured effect: [Stage 11B, Part 2](research/stage11b_tool_reliability.md#part-2-early-stopping).
+
 ## Available interventions
 
 | Strategy | Adapter input |

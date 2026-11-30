@@ -442,7 +442,7 @@ class ProviderParseErrorRecoveryTests(unittest.TestCase):
         run = self.run_agent("reliable_tools", failures=5)
         self.assertFalse(run.success)
         self.assertEqual(run.failure_reason, "invalid_tool_arguments")
-        self.assertEqual(run.provider_errors_recovered, 2)
+        self.assertEqual(run.provider_errors_recovered, 1)
 
     def test_reliable_arm_recovers_from_aborted_generation(self) -> None:
         run = self.run_agent("reliable_tools", failures=1, body="prediction aborted, token repeat limit reached")

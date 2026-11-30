@@ -14,6 +14,7 @@ All runs below used local models through Ollama, with paired conditions, exact o
 
 | Stage | Question | Result |
 | --- | --- | --- |
+| [11B part 2](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) | Does stopping hopeless attempts early lower cost per success? | On 5 development tasks (20 attempts, 2 tasks new to this stage) early stopping kept the same verified repairs and cut tokens by 55% and compute per repair by 64%. Stop limits were chosen from earlier traces, so independent tasks must confirm it. |
 | [11B](docs/research/stage11b_tool_reliability.md) | Does a tool-call reliability layer make the 7B coding agent a usable baseline? | Not yet. On 3 development tasks (12 attempts) it removed every invalid-argument abort and doubled localized targets and applied patches (2→4 of 6), but verified repairs stayed at 2/6 and cost per repair rose 3.3×. The layer stays off by default. |
 | [11A](docs/research/stage11a_learned_context_policy.md) | Can context be cut before a model call without losing answers? | On 18 held-out lookup tasks (Qwen2.5-Coder 7B), selective compaction cut input tokens by 26.0% and estimated cost per success by 20.3%, with zero paired regressions. Compacting every case cut more tokens but broke 7 of 18 answers. A learned gate chose the same inputs as a simple hand-written rule, so it is not adopted. |
 | [11A diagnostic](docs/research/stage11a_learned_context_policy.md#qwen3-output-format-diagnostic) | Why did Qwen3 4B fail every task? | All 36 unconstrained attempts hit the output-token limit. A JSON output schema raised full-context accuracy from 0/18 to 10/18 under the same limit. |
@@ -66,7 +67,7 @@ printf '%s\n' '["The return window is 30 days.","The return window is 30 days."]
 
 ### Make tool calls reliable and diagnose failures
 
-`aurolio.ToolCallGuard` repairs unambiguous tool calls, resolves paths against the workspace, returns typed errors with hints, and blocks repeated calls. [SDK guide](docs/agent-sdk.md#make-tool-calls-reliable)
+`aurolio.ToolCallGuard` repairs unambiguous tool calls, resolves paths against the workspace, returns typed errors with hints, and blocks repeated calls. `aurolio.AttemptMonitor` ends attempts that stop making progress. [SDK guide](docs/agent-sdk.md#make-tool-calls-reliable)
 
 ```bash
 aurolio diagnose-runs benchmarks/evidence/stage10g_sealed_readiness
@@ -222,4 +223,4 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 
 ## Roadmap
 
-Stage 11B added a tool-call reliability layer (`aurolio.ToolCallGuard`, `aurolio diagnose-runs`). It fixed the tool interface but did not raise verified repairs, so the next step is stopping hopeless attempts early and improving repair quality after localization. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).
+Stage 11B added a tool-call reliability layer (`aurolio.ToolCallGuard`, `aurolio diagnose-runs`) and early stopping (`aurolio.AttemptMonitor`). Early stopping lowered compute per verified repair by 64% on development tasks; neither raised the number of repairs. The next step is improving repair quality after a failed patch. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).

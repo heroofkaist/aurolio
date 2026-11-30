@@ -2182,3 +2182,85 @@ def create_stage11b_tool_reliability_protocol(
         max_context_tokens_per_turn=4096,
         max_compute_cost_usd=Decimal("1.00"),
     )
+
+
+def create_stage11b_early_stop_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+) -> ExperimentProtocol:
+    """Create the frozen Stage 11B four-arm early-stopping development protocol.
+
+    Arms share the Stage 10F baseline prompts, tool schema, recovery and parser
+    policies, model and graders:
+      - baseline
+      - early_stop: baseline plus ``aurolio.stopping.AttemptMonitor`` (primary comparison)
+      - reliable_tools: baseline plus ``aurolio.reliability.ToolCallGuard``
+      - reliable_early_stop: both
+
+    Tasks: the three Stage 11B v3 development tasks, on whose earlier traces the
+    stop limits were chosen, plus two training tasks not used in v3
+    (rsa-int2bytes-fill-size, tinydb-operations-increment-type). No holdout task.
+    One repetition: at temperature zero the v3 repetitions were identical.
+    Arm order rotates across tasks (Latin square), so every arm takes each
+    position once in the first four tasks.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_ASSERT_INT,
+            TASK_BYTE_SIZE,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+            TASK_INT2BYTES_PROSPECTIVE,
+            TASK_TINYDB_OPERATIONS_INCREMENT,
+        ]
+    )
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+    conditions = ("baseline", "early_stop", "reliable_tools", "reliable_early_stop")
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+    exec_order = [
+        (task.task_id, conditions[(index + offset) % len(conditions)], 1)
+        for index, task in enumerate(target_tasks)
+        for offset in range(len(conditions))
+    ]
+    return build_experiment_protocol(
+        protocol_id="protocol-stage11b-early-stop-development-rep1",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=1,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=8,
+        timeout_seconds=35.0,
+        allow_local_inference=True,
+        created_at="2026-12-01T03:00:00Z",
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=1,
+        max_no_tool_recoveries=2,
+        max_invalid_arg_recoveries=2,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1200.0,
+        max_total_tokens=300_000,
+        max_context_tokens_per_turn=4096,
+        max_compute_cost_usd=Decimal("1.00"),
+    )
