@@ -135,6 +135,38 @@ class MiningTests(unittest.TestCase):
 
 
 
+class BoundedReadTests(unittest.TestCase):
+    def test_reads_are_capped_with_a_continuation_hint(self) -> None:
+        from tokenpilot.ollama_agent import CodingToolExecutor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "big.py").write_text("".join(f"x{i} = {i}\n" for i in range(1, 401)))
+            executor = CodingToolExecutor(Path(tmp), ["python3", "-c", "pass"])
+            self.assertEqual(executor.execute("read_file", {"path": "big.py"})["end_line"], 400)
+            executor.max_read_lines = 150
+            first = executor.execute("read_file", {"path": "big.py"})
+            self.assertEqual((first["start_line"], first["end_line"], first["next_start_line"]), (1, 150, 151))
+            self.assertTrue(first["truncated"])
+            self.assertEqual(first["content"].count("\n"), 150)
+            tail = executor.execute("read_file", {"path": "big.py", "start_line": 390})
+            self.assertEqual((tail["end_line"], "truncated" in tail), (400, False))
+
+
+class MinedProtocolTests(unittest.TestCase):
+    def test_factory_rejects_holdout_and_filters_split(self) -> None:
+        from types import SimpleNamespace
+
+        from tokenpilot.benchmark.protocol import create_stage11c_mined_baseline_protocol
+
+        tasks = [SimpleNamespace(split="holdout")]
+        with self.assertRaises(ValueError):
+            create_stage11c_mined_baseline_protocol("0" * 64, tasks, split="holdout")
+        with self.assertRaises(ValueError):
+            create_stage11c_mined_baseline_protocol("0" * 64, tasks, split="validation")
+        with self.assertRaises(ValueError):
+            create_stage11c_mined_baseline_protocol("short", tasks)
+
+
 @unittest.skipUnless(__import__("tokenpilot.sandbox", fromlist=["x"]).sandbox_available(), "needs sandbox-exec")
 class SandboxTests(unittest.TestCase):
     def test_executor_sandbox_blocks_writes_outside_workspace(self) -> None:

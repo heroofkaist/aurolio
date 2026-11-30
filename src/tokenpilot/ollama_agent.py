@@ -888,6 +888,8 @@ class CodingToolExecutor:
         # Stage 11C: run third-party (mined) task tests inside the process sandbox.
         self.sandbox_tests = False
         self.sandbox_tmp: Path | None = None
+        # Stage 11C: cap lines returned per read_file call (large upstream files); None = unlimited.
+        self.max_read_lines: int | None = None
         self.edit_guard_stats: dict[str, int] = {"reindented": 0, "rejected": 0}
 
     def set_turn(self, turn_index: int) -> None:
@@ -1111,6 +1113,9 @@ class CodingToolExecutor:
 
         start = 1 if start_line is None else max(1, int(start_line))
         end = total_lines if end_line is None else min(total_lines, int(end_line))
+        bounded = self.max_read_lines is not None and end - start + 1 > self.max_read_lines
+        if bounded:
+            end = start + self.max_read_lines - 1
         if start > end:
             sliced_content = ""
             slice_lines: list[str] = []
@@ -1126,6 +1131,13 @@ class CodingToolExecutor:
             "end_line": end,
             "content": sliced_content,
         }
+        if bounded:
+            res["truncated"] = True
+            res["next_start_line"] = end + 1
+            res["note"] = (
+                f"Showing lines {start}-{end} of {total_lines}. Call read_file with start_line and end_line "
+                "to read another part, or use search_code to find the function you need."
+            )
         if is_structured:
             file_sha256 = hashlib.sha256(raw_bytes).hexdigest()
             numbered = [
@@ -2423,6 +2435,7 @@ class OllamaTargetAgent:
         trusted_test_source: Path | None = None,
         sealed_grader: Callable[[Path], str] | None = None,
         sandbox_tests: bool = False,
+        max_read_lines: int | None = None,
         repetition: int = 1,
         attempt_id: str | None = None,
         split: str = "holdout",
@@ -2530,6 +2543,7 @@ class OllamaTargetAgent:
         test_feedback_count = 0
         executor.keep_full_test_output = test_feedback_enabled
         executor.sandbox_tests = sandbox_tests
+        executor.max_read_lines = max_read_lines
         sandbox_scratch = tempfile.TemporaryDirectory(prefix="aurolio-sandbox-") if sandbox_tests else None
         executor.sandbox_tmp = Path(sandbox_scratch.name) if sandbox_scratch is not None else None
         executor.edit_guard = condition in EDIT_GUARD_CONDITIONS
