@@ -4,6 +4,7 @@ Research documentation for Aurolio: where its ideas come from, what it has measu
 
 ## Start here
 
+- [Technical report draft](technical_report.md): consolidated methodology, results and limits across all stages.
 - [Research foundation](research_foundation.md): the published work Aurolio builds on and the stage where each idea is used.
 - [Related work and hypothesis](related_work.md): the gap Aurolio studies, its hypothesis, and what would refute it.
 - [Method provenance](method_provenance.md): for each cited work, what Aurolio implemented itself and how its results compare.
