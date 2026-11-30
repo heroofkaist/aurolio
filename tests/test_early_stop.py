@@ -157,6 +157,52 @@ class AgentIntegrationTests(unittest.TestCase):
         self.assertEqual(run.early_stop_reason, "early_stop_generation_aborted")
 
 
+class ContextGuardTests(unittest.TestCase):
+    """The attempt ends before a prompt could overflow the context; grading still runs."""
+
+    def run_with_prompt_size(self, prompt_tokens: int, steps, guard: int | None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "main.py").write_text("x = 1\n", encoding="utf-8")
+        state = {"n": 0}
+
+        def responder(request: httpx2.Request) -> httpx2.Response:
+            step = steps[min(state["n"], len(steps) - 1)]
+            state["n"] += 1
+            return httpx2.Response(200, json={
+                "message": {"role": "assistant", "content": "",
+                            "tool_calls": [{"function": {"name": step[1], "arguments": step[2]}}]},
+                "prompt_eval_count": prompt_tokens, "eval_count": 20, "done_reason": "stop",
+            })
+
+        client = httpx2.Client(transport=httpx2.MockTransport(responder))
+        try:
+            return OllamaTargetAgent(OllamaAgentConfig(max_turns=8, allow_local_inference=True), http_client=client).run_task(
+                task_id="ctx", issue_description="Set x to 2", workspace=root,
+                test_command=["python3", "-c", "assert 'x = 2' in open('main.py').read()"],
+                max_tokens_budget=100_000, max_context_tokens_per_turn=16_384, context_guard_tokens=guard,
+            )
+        finally:
+            client.close()
+
+    def test_guard_ends_attempt_and_reports_reason(self) -> None:
+        run = self.run_with_prompt_size(13_000, [READ, READ, READ], guard=12_860)
+        self.assertEqual(run.turns, 1)
+        self.assertEqual(run.failure_reason, "context_budget_exhausted")
+        self.assertTrue(run.telemetry_complete)
+
+    def test_guard_never_changes_grading(self) -> None:
+        run = self.run_with_prompt_size(13_000, [GOOD_PATCH, TESTS], guard=12_860)
+        self.assertTrue(run.success, run.failure_reason)
+        self.assertIsNone(run.failure_reason)
+
+    def test_no_guard_keeps_old_behaviour(self) -> None:
+        run = self.run_with_prompt_size(13_000, [READ, READ, READ], guard=None)
+        self.assertGreater(run.turns, 1)
+        self.assertNotEqual(run.failure_reason, "context_budget_exhausted")
+
+
 class ProtocolTests(unittest.TestCase):
     def test_frozen_protocol(self) -> None:
         from tokenpilot.benchmark.protocol import (
