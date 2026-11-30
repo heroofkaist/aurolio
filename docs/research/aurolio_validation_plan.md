@@ -1,10 +1,10 @@
 # Aurolio research-to-product validation plan
 
-Private research notes. This plan inherits the original TokenPilot research hypothesis; it is not a declaration of novelty, a successful replication, or a production savings claim.
+Research plan. This plan inherits the original TokenPilot research hypothesis; it is not a declaration of novelty, a successful replication, or a production savings claim.
 
 ## Research lineage and claims
 
-The original internal research notes identify environment evolution (EnvOpt), harness/context optimization (Agency), experience adaptation (Evolver), evidence-linked memory (WikiTrace), and harness optimization baselines (Airbnb PRISM/BetterHarness). These are research leads, not automatically validated bibliographic claims or reproduced results. The exact source metadata, licenses, experimental protocols, baseline implementations, and effect sizes must be independently checked before external citation or replication. No third-party implementation is claimed to be incorporated by this plan. Keep research attribution in private research documentation, not promotional README copy.
+The original internal research notes identify environment evolution (EnvOpt), harness/context optimization (Agency), experience adaptation (Evolver), evidence-linked memory (WikiTrace), and harness optimization baselines (Airbnb PRISM/BetterHarness). These are research leads, not reproduced results. Bibliographic metadata was checked on 2026-12-01 and attribution is now public in [research_foundation.md](research_foundation.md) and [method_provenance.md](method_provenance.md). Licenses, experimental protocols, baseline implementations, and effect sizes must still be independently checked before replication. No third-party implementation is claimed to be incorporated by this plan. Keep paper results out of promotional copy and never present them as Aurolio results.
 
 ## Hypothesis and economics
 
