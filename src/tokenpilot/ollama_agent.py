@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 
 import httpx2
 
+from aurolio.edit_guard import EDIT_GUARD_VERSION, guard_python_edit
 from aurolio.reliability import (
     ARGUMENT_ALIASES,
     RELIABILITY_VERSION,
@@ -880,6 +881,9 @@ class CodingToolExecutor:
         self._ref_counter = 0
         # Stage 11B test feedback: also return the tail of the full test output, for parsing only.
         self.keep_full_test_output = False
+        # Stage 11B edit guard: check apply_patch results before writing them.
+        self.edit_guard = False
+        self.edit_guard_stats: dict[str, int] = {"reindented": 0, "rejected": 0}
 
     def set_turn(self, turn_index: int) -> None:
         self._turn_index = turn_index
@@ -1534,6 +1538,18 @@ class CodingToolExecutor:
                     "2) Pass start_line and end_line to use line-anchored replacement."
                 )
 
+        guard_action = None
+        if self.edit_guard:
+            decision = guard_python_edit(rel_posix, content, new_content)
+            if not decision.accepted:
+                self.edit_guard_stats["rejected"] += 1
+                raise ValueError(decision.message)
+            if decision.action == "reindented" and decision.content is not None:
+                self.edit_guard_stats["reindented"] += 1
+                new_content = decision.content
+                matched_mode = f"{matched_mode}+reindented"
+                guard_action = "reindented"
+
         file_path.write_text(new_content, encoding="utf-8")
         self._modified_files.add(rel_posix)
         new_hash = hashlib.sha256(new_content.encode("utf-8")).hexdigest()
@@ -1555,6 +1571,8 @@ class CodingToolExecutor:
             "new_bytes": edit_entry["new_bytes"],
             "new_file_hash": new_hash[:16],
             "message": "Patch applied successfully. Now call run_tests to verify the fix.",
+            **({"edit_guard": "Continuation lines were re-indented to the block's indentation."}
+               if guard_action == "reindented" else {}),
         }
 
     def _run_tests(self, diagnostic: bool = False) -> dict[str, Any]:
@@ -1733,6 +1751,9 @@ class CodingAgentRun:
     early_stop_reason: str | None = None
     test_feedback: str | None = None
     test_feedback_count: int = 0
+    edit_guard: str | None = None
+    edit_guard_reindented: int = 0
+    edit_guard_rejected: int = 0
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1861,10 +1882,14 @@ def _validate_tool_call_shape(
 
 
 RELIABLE_TOOL_CONDITIONS = frozenset({"reliable_tools", "reliable_early_stop"})
-EARLY_STOP_CONDITIONS = frozenset({"early_stop", "reliable_early_stop", "retry_early_stop", "feedback_early_stop"})
+EARLY_STOP_CONDITIONS = frozenset({
+    "early_stop", "reliable_early_stop", "retry_early_stop", "feedback_early_stop",
+    "guarded_early_stop", "guarded_feedback_early_stop",
+})
 # Arms that allow one corrected patch after a failed test run (Stage 11B test feedback).
-RETRY_CONDITIONS = frozenset({"retry_early_stop", "feedback_early_stop"})
-TEST_FEEDBACK_CONDITIONS = frozenset({"feedback_early_stop"})
+RETRY_CONDITIONS = frozenset({"retry_early_stop", "feedback_early_stop", "guarded_feedback_early_stop"})
+TEST_FEEDBACK_CONDITIONS = frozenset({"feedback_early_stop", "guarded_feedback_early_stop"})
+EDIT_GUARD_CONDITIONS = frozenset({"guarded_early_stop", "guarded_feedback_early_stop"})
 
 PROVIDER_ERROR_RECOVERY_PROMPT = (
     "Your previous response could not be used: the model runtime aborted it or could not parse its "
@@ -2492,6 +2517,7 @@ class OllamaTargetAgent:
         test_feedback_enabled = condition in TEST_FEEDBACK_CONDITIONS
         test_feedback_count = 0
         executor.keep_full_test_output = test_feedback_enabled
+        executor.edit_guard = condition in EDIT_GUARD_CONDITIONS
 
         reliability_guard: ToolCallGuard | None = None
         if self.config.tool_reliability or condition in RELIABLE_TOOL_CONDITIONS:
@@ -3445,5 +3471,8 @@ class OllamaTargetAgent:
             early_stop_policy=early_monitor.policy.describe() if early_monitor is not None else None,
             test_feedback=FEEDBACK_VERSION if test_feedback_enabled else None,
             test_feedback_count=test_feedback_count,
+            edit_guard=EDIT_GUARD_VERSION if executor.edit_guard else None,
+            edit_guard_reindented=executor.edit_guard_stats["reindented"],
+            edit_guard_rejected=executor.edit_guard_stats["rejected"],
             early_stop_reason=early_stop_reason,
         )
