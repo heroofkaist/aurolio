@@ -66,6 +66,52 @@ aurolio compact-context context.json --stats > context.compact.json
 
 Omit the path to read stdin. Feed the resulting array to the same request builder that consumed the original. The optional stats on stderr describe blocks and UTF-8 text bytes removed. For token counts and exact-answer checks from a real local model, use `aurolio evaluate-ollama` on representative cases. [Ollama evaluation guide](local-ollama-evaluation.md)
 
+## Make tool calls reliable
+
+Small models often fail at the tool interface rather than at the task: a misspelled tool name, `file_path` instead of `path`, a line number sent as a string, a path relative to the wrong directory, or the same search repeated until the turn limit. `ToolCallGuard` sits between the model's tool call and your executor. It repairs calls whose meaning is unambiguous, answers the rest with a typed error and a hint, and stops identical calls while nothing in the workspace has changed.
+
+```python
+from pathlib import Path
+
+from aurolio import ToolCallGuard, ToolSpec
+
+specs = {
+    "read_file": ToolSpec(
+        "read_file", required=("path",), allowed={"path": str, "start_line": int, "end_line": int},
+        path_arguments={"path": "file"},
+    ),
+    "write_file": ToolSpec(
+        "write_file", required=("path", "content"), allowed={"path": str, "content": str},
+        read_only=False, path_arguments={"path": "file"}, changes_workspace=True,
+    ),
+}
+guard = ToolCallGuard(specs, workspace_root=Path("repo"))
+
+prepared = guard.prepare(call.name, call.arguments, turn=turn)
+if prepared.error is not None:
+    result = prepared.error.to_result()      # typed error with a hint and candidate paths
+elif prepared.cached_result is not None:
+    result = prepared.cached_result          # identical call, workspace unchanged
+else:
+    result = guard.review(prepared, my_executor(prepared.name, prepared.arguments))
+```
+
+What the guard changes, and what it never does:
+
+- **Tool names.** `readFile`, `functions.cat`, and common aliases map to a declared tool. An unknown name returns `UNKNOWN_TOOL` with the list of tools.
+- **Argument names and types.** Common aliases (`file_path` → `path`, `pattern` → `query`, `start` → `start_line`) and unambiguous types (`"12"` → `12`, `"true"` → `True`) are repaired. A boolean is never accepted as an integer. Unknown arguments are dropped only for read-only tools; a tool that changes state gets `UNEXPECTED_ARGUMENT` instead.
+- **Paths.** A path is repaired when it has exactly one match among the workspace's regular, non-hidden files: after removing `./`, a leading `/`, the repository name, or a `a/`/`b/` diff prefix, or by a unique directory suffix. Read-only tools may also be resolved by a unique file name; tools that modify files never are. When several files match, the call fails with `PATH_AMBIGUOUS` and lists the candidates. A repaired path never leaves the workspace or follows a symlink.
+- **Repeated calls.** An identical call is answered with `status: "skipped"` and a note, without running the tool, until a successful call to a tool with `changes_workspace=True`. Failed calls can always be retried.
+- **Errors.** Executor errors are classified into stable categories (`PATH_NOT_FOUND`, `STALE_FILE`, `PATCH_TARGET_NOT_FOUND`, `PRECONDITION_FAILED`, …) and given a hint.
+
+`guard.stats.to_dict()` reports repairs by kind, errors by category, rejected calls, and blocked repeats. To see why recorded benchmark attempts failed, run:
+
+```bash
+aurolio diagnose-runs benchmarks/evidence/stage10g_sealed_readiness
+```
+
+Measure the guard on your own tasks before enabling it in production. Its effect in Aurolio's coding harness is reported in [Stage 11B](research/stage11b_tool_reliability.md).
+
 ## Available interventions
 
 | Strategy | Adapter input |

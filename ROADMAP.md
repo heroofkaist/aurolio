@@ -31,7 +31,7 @@ $C_{\text{total}}$ counts every cost: failed attempts and retries, optimizer and
 | Local dashboard | Implemented | `aurolio dashboard` |
 | Context optimization | First positive pilot | [Stage 11A](docs/research/stage11a_learned_context_policy.md): 26.0% fewer input tokens, 20.3% lower estimated cost per success, 18 generated tasks, one 7B model |
 | Adaptive optimization gate | Working prototype | Stage 11A: the learned gate did not beat a hand-written rule |
-| Tool-call reliability | Needs fixes | [Stage 10G](docs/research/stage10g_sealed_holdout.md): 12 of 14 baseline attempts hit the tool-error recovery limit |
+| Tool-call reliability | Layer implemented, off by default | [Stage 11B](docs/research/stage11b_tool_reliability.md): invalid-argument aborts 2→0 and applied patches 2→4 of 6, but verified repairs unchanged at 2/6 and cost per repair 3.3× higher |
 | Cache optimization | Interface only, not validated | SDK `Cache` strategy |
 | Experience learning | Interface only, not validated | SDK `Verified experience` strategy |
 | Model routing | Interface only, not validated | SDK `Model` strategy |
@@ -72,6 +72,8 @@ Remove the main cause of failed runs so later stages have a baseline worth optim
 
 **Exit:** a baseline whose success rate on development tasks is high enough for cost per success to be defined and compared.
 **Research basis:** Agency.
+
+**Status (2026-12-01):** the [first pilot](docs/research/stage11b_tool_reliability.md) did not meet the exit criterion. Remaining work: stop hopeless attempts early, and improve repair quality after localization.
 
 ### Stage 12 — Context optimization
 

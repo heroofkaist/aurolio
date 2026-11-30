@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -111,6 +111,7 @@ def prepare_benchmark_workspace(
         "cheap_symbol_lookup",
         "adaptive_contextual_retrieval",
         "contextual_retrieval",
+        "reliable_tools",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -268,6 +269,24 @@ def prepare_benchmark_workspace(
         }
 
     raise ValueError(f"Unknown condition: {condition}")
+
+
+RELIABILITY_RUN_KEYS = (
+    "tool_reliability",
+    "tool_call_repairs",
+    "blocked_repeat_calls",
+    "rejected_tool_calls",
+    "tool_error_categories",
+    "provider_errors_recovered",
+    "usage_upper_bound_tokens",
+)
+
+
+def _reliability_fields(run: Any) -> dict[str, Any]:
+    """Stage 11B telemetry, serialized only for runs recorded with the reliability layer."""
+    if not getattr(run, "tool_reliability", None):
+        return {}
+    return {key: getattr(run, key) for key in RELIABILITY_RUN_KEYS}
 
 
 @dataclass(frozen=True)
@@ -1297,6 +1316,9 @@ class BenchmarkRunner:
                 )
             )
         )
+        if "reliable_tools" in summaries:
+            # Stage 11B: same environment and prompts as baseline, tool-call reliability layer enabled.
+            treatment_cond = "reliable_tools"
         tp_summary = summaries.get(treatment_cond)
 
         delta_vs_base: dict[str, Any] = {}
@@ -1501,6 +1523,7 @@ class BenchmarkRunner:
 
         serialized_runs = [
             {
+                **_reliability_fields(r),
                 "accessed_navigation_artifact": r.accessed_navigation_artifact,
                 "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
@@ -1565,8 +1588,10 @@ class BenchmarkRunner:
         }
 
         runtime_config = dict(protocol.runtime_config)
+        if treatment_cond == "reliable_tools":
+            overhead_info["strategy"] = "tool_call_reliability"
 
-        return BenchmarkReport(
+        report = BenchmarkReport(
             model=protocol.target_model,
             tasks=tuple(t.task_id for t in protocol.tasks),
             splits=splits_meta,
@@ -1645,6 +1670,13 @@ class BenchmarkRunner:
             protocol=protocol.to_dict(),
             protocol_hash=protocol.protocol_hash,
         )
+        if "reliable_tools" in protocol.conditions:
+            report = replace(
+                report,
+                selected_decision="reliable_tools",
+                selection_rationale="Frozen experiment protocol tool-call reliability evaluation",
+            )
+        return report
 
     def run_comparison(
         self,
@@ -2339,6 +2371,7 @@ class BenchmarkRunner:
 
         serialized_runs = [
             {
+                **_reliability_fields(r),
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
                 "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),

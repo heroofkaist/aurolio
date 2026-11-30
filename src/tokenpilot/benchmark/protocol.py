@@ -2099,3 +2099,86 @@ def create_stage10d_prospective_benchmark_protocol(
         max_total_tokens=100_000,
         max_compute_cost_usd=Decimal("1.00"),
     )
+
+
+def create_stage11b_tool_reliability_protocol(
+    tasks: Sequence[CodingTask] | None = None,
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    revision: int = 3,
+) -> ExperimentProtocol:
+    """Create the frozen Stage 11B two-arm tool-reliability development protocol.
+
+    Revision 1 was aborted by the runner after an Ollama HTTP 500 (the provider
+    could not parse a model tool call). Revision 2 freezes the same tasks, arms,
+    order and budgets for a fresh run of the harness that recovers from that
+    error in the reliable_tools arm. Revision 2 stopped at the same attempt: the
+    actual provider error was an aborted generation (token repeat limit), not a
+    parse error. Revision 3 runs the harness that also recovers from aborted
+    generations. All revisions are separate experiments.
+
+    Arms differ only in the tool-call reliability layer:
+      - baseline: Stage 10F baseline prompts, tools, recovery and parser policies
+      - reliable_tools: identical, plus ``aurolio.reliability.ToolCallGuard``
+        (argument repair, path resolution, typed errors, repeated-call blocking)
+
+    Tasks are the three Stage 10F development tasks (already exposed in earlier
+    development runs). Sealed holdout tasks are deliberately excluded. Each task
+    runs once per arm in two repetitions; the second repetition reverses the
+    order, so both arms have the same mean position.
+    """
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [TASK_ASSERT_INT, TASK_BYTE_SIZE, TASK_TINYDB_QUERIES_MATCHES_FLAGS]
+    )
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+    conditions = ("baseline", "reliable_tools")
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+    first: list[tuple[str, str, int]] = []
+    for index, task in enumerate(target_tasks):
+        pair = conditions if index % 2 == 0 else tuple(reversed(conditions))
+        first.extend((task.task_id, cond, 1) for cond in pair)
+    exec_order = first + [(task_id, cond, 2) for task_id, cond, _ in reversed(first)]
+
+    return build_experiment_protocol(
+        protocol_id="protocol-stage11b-tool-reliability-development-rep2"
+        + ("" if revision == 1 else f"-v{revision}"),
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=2,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=8,
+        timeout_seconds=35.0,
+        allow_local_inference=True,
+        created_at={1: "2026-12-01T00:00:00Z", 2: "2026-12-01T01:00:00Z"}.get(revision, "2026-12-01T02:00:00Z"),
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=1,
+        max_no_tool_recoveries=2,
+        max_invalid_arg_recoveries=2,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=900.0,
+        max_total_tokens=200_000,
+        max_context_tokens_per_turn=4096,
+        max_compute_cost_usd=Decimal("1.00"),
+    )
