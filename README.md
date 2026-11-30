@@ -24,7 +24,7 @@ All runs below used local models through Ollama, with paired conditions, exact o
 | [10G](docs/research/stage10g_sealed_holdout.md) | Do retrieval aids help a 7B model repair real code? | Sealed 7-task pilot, 42 attempts. Baseline 0/14 verified repairs, both retrieval arms 2/14. 12 of 14 baseline attempts ended at the tool-error recovery limit, which makes tool-call reliability the next target. |
 | [9B](docs/research/stage9b_navigation_cost_pilot.md) | Does a static navigation index reduce cost? | No. On 2 tasks it roughly tripled tokens with no gain in success. |
 
-Larger, independently graded cohorts are needed before any of these numbers can support a savings claim. See the [validation plan](docs/research/aurolio_validation_plan.md).
+A consolidated [technical report draft](docs/research/technical_report.md) collects the methodology, all verified results and their limits. Larger, independently graded cohorts are needed before any of these numbers can support a savings claim. See the [validation plan](docs/research/aurolio_validation_plan.md).
 
 ## Research foundation
 
