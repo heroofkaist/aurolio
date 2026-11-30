@@ -271,6 +271,24 @@ def prepare_benchmark_workspace(
     raise ValueError(f"Unknown condition: {condition}")
 
 
+RELIABILITY_RUN_KEYS = (
+    "tool_reliability",
+    "tool_call_repairs",
+    "blocked_repeat_calls",
+    "rejected_tool_calls",
+    "tool_error_categories",
+    "provider_tool_parse_errors",
+    "usage_upper_bound_tokens",
+)
+
+
+def _reliability_fields(run: Any) -> dict[str, Any]:
+    """Stage 11B telemetry, serialized only for runs recorded with the reliability layer."""
+    if not getattr(run, "tool_reliability", None):
+        return {}
+    return {key: getattr(run, key) for key in RELIABILITY_RUN_KEYS}
+
+
 @dataclass(frozen=True)
 class ConditionSummary:
     condition: str
@@ -1505,6 +1523,7 @@ class BenchmarkRunner:
 
         serialized_runs = [
             {
+                **_reliability_fields(r),
                 "accessed_navigation_artifact": r.accessed_navigation_artifact,
                 "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),
@@ -2352,6 +2371,7 @@ class BenchmarkRunner:
 
         serialized_runs = [
             {
+                **_reliability_fields(r),
                 "attempt_id": r.attempt_id or f"run-{r.condition}-{r.task_id}-{r.repetition}",
                 "adaptive_gate_interventions": getattr(r, "adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": getattr(r, "adaptive_gate_overhead_ms", 0.0),

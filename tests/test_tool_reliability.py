@@ -385,6 +385,70 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(report["conditions"]["baseline"]["failure_reasons"]["invalid_tool_arguments"], 12)
 
 
+class ProviderParseErrorRecoveryTests(unittest.TestCase):
+    """Offline plumbing test: Ollama returns HTTP 500 when it cannot parse the model's tool call."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.tmp.name)
+        (self.workspace / "main.py").write_text("x = 1\n", encoding="utf-8")
+        self.test_command = ["python3", "-c", "assert 'x = 2' in open('main.py').read()"]
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_agent(self, condition: str, failures: int):
+        good = _scripted_model((
+            ("read_file", {"path": "main.py"}),
+            ("apply_patch", {"path": "main.py", "target": "x = 1\n", "replacement": "x = 2\n"}),
+            ("run_tests", {}),
+        ))
+        state = {"n": 0}
+
+        def responder(request: httpx2.Request) -> httpx2.Response:
+            state["n"] += 1
+            if state["n"] <= failures:
+                return httpx2.Response(500, json={"error": "error parsing tool call: raw='{\"name\": ...', err=unexpected end of JSON input"})
+            return good(request)
+
+        client = httpx2.Client(transport=httpx2.MockTransport(responder))
+        config = OllamaAgentConfig(max_turns=6, allow_local_inference=True, max_invalid_arg_recoveries=2)
+        try:
+            return OllamaTargetAgent(config, http_client=client).run_task(
+                task_id="provider-parse",
+                issue_description="Set x to 2",
+                test_command=self.test_command,
+                workspace=self.workspace,
+                condition=condition,
+                max_tokens_budget=50_000,
+                max_context_tokens_per_turn=4096,
+            )
+        finally:
+            client.close()
+
+    def test_reliable_arm_recovers_and_charges_upper_bound(self) -> None:
+        run = self.run_agent("reliable_tools", failures=1)
+        self.assertTrue(run.success, run.failure_reason)
+        self.assertTrue(run.telemetry_complete)
+        self.assertEqual(run.provider_tool_parse_errors, 1)
+        self.assertEqual(run.usage_upper_bound_tokens, 4096)
+        self.assertEqual(run.tool_error_categories.get("PROVIDER_TOOL_PARSE_ERROR"), 1)
+        self.assertEqual(run.input_tokens, 4096 + 3 * 50)
+        self.assertEqual(sum(t.prompt_tokens or 0 for t in run.turn_diagnostics), run.input_tokens)
+
+    def test_consecutive_parse_errors_stop_at_the_invalid_call_limit(self) -> None:
+        run = self.run_agent("reliable_tools", failures=5)
+        self.assertFalse(run.success)
+        self.assertEqual(run.failure_reason, "invalid_tool_arguments")
+        self.assertEqual(run.provider_tool_parse_errors, 2)
+
+    def test_baseline_keeps_historical_fail_closed_behaviour(self) -> None:
+        run = self.run_agent("baseline", failures=1)
+        self.assertFalse(run.success)
+        self.assertEqual(run.failure_reason, "ollama_http_500")
+        self.assertEqual(run.provider_tool_parse_errors, 0)
+
+
 class Stage11BProtocolTests(unittest.TestCase):
     def test_frozen_protocol_matches_factory(self) -> None:
         from collections import Counter
@@ -394,10 +458,13 @@ class Stage11BProtocolTests(unittest.TestCase):
             create_stage11b_tool_reliability_protocol,
         )
 
+        root = Path(__file__).resolve().parents[1] / "benchmarks/protocols"
+        for revision, name in ((1, "stage11b_tool_reliability_development.json"),
+                               (2, "stage11b_tool_reliability_development_v2.json")):
+            frozen = ExperimentProtocol.from_dict(json.loads((root / name).read_text(encoding="utf-8")))
+            self.assertEqual(frozen.protocol_hash, create_stage11b_tool_reliability_protocol(revision=revision).protocol_hash)
         built = create_stage11b_tool_reliability_protocol()
-        path = Path(__file__).resolve().parents[1] / "benchmarks/protocols/stage11b_tool_reliability_development.json"
-        frozen = ExperimentProtocol.from_dict(json.loads(path.read_text(encoding="utf-8")))
-        self.assertEqual(frozen.protocol_hash, built.protocol_hash)
+        self.assertTrue(built.protocol_id.endswith("-v2"))
         self.assertEqual(built.conditions, ("baseline", "reliable_tools"))
         arms = built.to_dict()["canonical_prompts"]["arm_prompts"]
         self.assertEqual(arms["baseline"], arms["reliable_tools"])

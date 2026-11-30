@@ -1717,6 +1717,8 @@ class CodingAgentRun:
     blocked_repeat_calls: int = 0
     rejected_tool_calls: int = 0
     tool_error_categories: dict[str, int] = field(default_factory=dict)
+    provider_tool_parse_errors: int = 0
+    usage_upper_bound_tokens: int = 0
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1842,6 +1844,24 @@ def _validate_tool_call_shape(
                 return None
 
     return {"name": name, "arguments": clean_args}
+
+
+PROVIDER_TOOL_PARSE_RECOVERY_PROMPT = (
+    "Your previous tool call could not be parsed: its arguments were not valid JSON. "
+    "Reply with exactly one tool call whose arguments are a single valid JSON object."
+)
+_PROVIDER_TOOL_PARSE_PATTERN = re.compile(r"tool[ _]?call|pars(e|ing)", re.IGNORECASE)
+
+
+def _is_provider_tool_parse_error(resp: Any) -> bool:
+    """True when a non-200 Ollama response reports a failure to parse the model's tool call."""
+    if getattr(resp, "status_code", None) != 500:
+        return False
+    try:
+        body = resp.text[:2000]
+    except (AttributeError, UnicodeDecodeError):
+        return False
+    return bool(_PROVIDER_TOOL_PARSE_PATTERN.search(body))
 
 
 def _lenient_tool_call(name: Any, args: Any, default_path: str | None) -> dict[str, Any] | None:
@@ -2526,6 +2546,8 @@ class OllamaTargetAgent:
         concluded = False
         tests_passed = False
         total_recovery_attempts = 0
+        provider_tool_parse_errors = 0
+        usage_upper_bound_tokens = 0
         truncation_recovery_count = 0
         no_tool_recovery_count = 0
         consecutive_invalid_tool_calls = 0
@@ -2590,6 +2612,44 @@ class OllamaTargetAgent:
             call_start = time.perf_counter()
             try:
                 resp = self.client.post("/api/chat", json=payload, timeout=call_timeout)
+                if (
+                    resp.status_code != 200
+                    and reliability_guard is not None
+                    and max_context_tokens_per_turn is not None
+                    and _is_provider_tool_parse_error(resp)
+                ):
+                    # Stage 11B: the provider could not parse the model's tool call. Treat it as an
+                    # invalid tool call, charge the full reserved context window as an upper bound on
+                    # the unreported usage, and ask the model for one well-formed call.
+                    provider_tool_parse_errors += 1
+                    usage_upper_bound_tokens += max_context_tokens_per_turn
+                    total_input_tokens += max_context_tokens_per_turn
+                    failed_tool_calls += 1
+                    consecutive_invalid_tool_calls += 1
+                    total_recovery_attempts += 1
+                    reliability_guard.stats.errors["PROVIDER_TOOL_PARSE_ERROR"] += 1
+                    turn_diagnostics.append(
+                        TurnDiagnostic(
+                            turn_index=turn,
+                            done_reason=None,
+                            has_tool_call=False,
+                            tool_names=(),
+                            prompt_tokens=max_context_tokens_per_turn,
+                            cached_tokens=None,
+                            uncached_tokens=None,
+                            output_tokens=0,
+                            response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
+                            has_thinking=False,
+                            stop_reason="provider_tool_parse_error",
+                            is_recovery=True,
+                            recovery_for="provider_tool_parse_error",
+                        )
+                    )
+                    if consecutive_invalid_tool_calls >= self.config.max_invalid_arg_recoveries:
+                        failure_reason = "invalid_tool_arguments"
+                        break
+                    messages.append({"role": "user", "content": PROVIDER_TOOL_PARSE_RECOVERY_PROMPT})
+                    continue
                 if resp.status_code != 200:
                     if max_context_tokens_per_turn is not None:
                         telemetry_complete = False
@@ -3300,4 +3360,6 @@ class OllamaTargetAgent:
             blocked_repeat_calls=reliability_guard.stats.blocked_repeats if reliability_guard else 0,
             rejected_tool_calls=reliability_guard.stats.rejected_calls if reliability_guard else 0,
             tool_error_categories=dict(sorted(reliability_guard.stats.errors.items())) if reliability_guard else {},
+            provider_tool_parse_errors=provider_tool_parse_errors,
+            usage_upper_bound_tokens=usage_upper_bound_tokens,
         )
