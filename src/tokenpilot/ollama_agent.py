@@ -878,6 +878,8 @@ class CodingToolExecutor:
         self.session_id = str(uuid.uuid4())
         self._active_file_refs: dict[str, FileReadReference] = {}
         self._ref_counter = 0
+        # Stage 11B test feedback: also return the tail of the full test output, for parsing only.
+        self.keep_full_test_output = False
 
     def set_turn(self, turn_index: int) -> None:
         self._turn_index = turn_index
@@ -1592,7 +1594,7 @@ class CodingToolExecutor:
                 phase = "DIAGNOSTIC_TESTS_EXECUTED"
             else:
                 phase = "TESTS_PASSED" if passed else "TESTS_EXECUTED"
-            return {
+            result = {
                 "status": "passed" if passed else "failed",
                 "phase": phase,
                 "exit_code": proc.returncode,
@@ -1601,6 +1603,9 @@ class CodingToolExecutor:
                 "stderr": stderr,
                 "output": (stdout + "\n" + stderr).strip()[:2048],
             }
+            if self.keep_full_test_output:
+                result["full_output_tail"] = (proc.stdout + "\n" + proc.stderr)[-16000:]
+            return result
         except subprocess.TimeoutExpired:
             return {
                 "status": "failed",
@@ -2486,6 +2491,7 @@ class OllamaTargetAgent:
         early_stop_reason: str | None = None
         test_feedback_enabled = condition in TEST_FEEDBACK_CONDITIONS
         test_feedback_count = 0
+        executor.keep_full_test_output = test_feedback_enabled
 
         reliability_guard: ToolCallGuard | None = None
         if self.config.tool_reliability or condition in RELIABLE_TOOL_CONDITIONS:
@@ -3152,7 +3158,9 @@ class OllamaTargetAgent:
                     if prepared is not None and reliability_guard is not None:
                         tool_result = reliability_guard.review(prepared, tool_result)
                 if test_feedback_enabled and name == "run_tests" and tool_result.get("status") == "failed":
-                    raw_output = f"{tool_result.get('stdout', '')}\n{tool_result.get('stderr', '')}"
+                    raw_output = tool_result.get("full_output_tail") or (
+                        f"{tool_result.get('stdout', '')}\n{tool_result.get('stderr', '')}"
+                    )
                     feedback = build_test_feedback(raw_output, workspace, edited_files=executor.modified_files)
                     if feedback is not None:
                         test_feedback_count += 1
@@ -3162,6 +3170,7 @@ class OllamaTargetAgent:
                             if key in tool_result
                         }
                         tool_result["test_feedback"] = feedback
+                tool_result.pop("full_output_tail", None)  # parsing input only, never sent to the model
                 if early_monitor is not None:
                     status = tool_result.get("status")
                     early_monitor.observe_tool(

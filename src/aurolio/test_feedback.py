@@ -28,7 +28,7 @@ FEEDBACK_VERSION = "stage11b-test-feedback-v1"
 
 _UNITTEST_HEADER = re.compile(r"^(FAIL|ERROR): (\S+) \(([\w.]+)\)", re.MULTILINE)
 _PYTEST_FAILED = re.compile(r"^(FAILED|ERROR) (\S+?)::(\S+)(?: - (.*))?$", re.MULTILINE)
-_FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+), in (\S+)\n(?:\s*(.+))?', re.MULTILINE)
+_FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+)(?:, in (\S+))?\n(?:\s*(.+))?', re.MULTILINE)
 _EXCEPTION_LINE = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning)?): ?(.*)$")
 
 
@@ -170,7 +170,7 @@ def _parse_unittest(output: str, root: Path | None) -> list[TestFailure]:
         block = output[header.end():block_end]
         block = re.split(r"^-{20,}\s*$\n^Ran \d+ tests?", block, flags=re.MULTILINE)[0]
         frames = [
-            Frame(_relative(m.group(1), root), int(m.group(2)), m.group(3), (m.group(4) or "").strip())
+            Frame(_relative(m.group(1), root), int(m.group(2)), m.group(3) or "<module>", (m.group(4) or "").strip())
             for m in _FRAME.finditer(block)
         ]
         error = ""
@@ -214,10 +214,36 @@ def _finish(failure: TestFailure, frames: list[Frame], root: Path | None, max_li
     return failure
 
 
+def _parse_crash(output: str, root: Path | None) -> list[TestFailure]:
+    """A traceback that stopped the test run before any test executed (import or syntax error)."""
+    start = output.rfind("Traceback (most recent call last):")
+    if start < 0:
+        return []
+    block = output[start:]
+    frames = [
+        Frame(_relative(m.group(1), root), int(m.group(2)), m.group(3) or "<module>", (m.group(4) or "").strip())
+        for m in _FRAME.finditer(block)
+    ]
+    error = ""
+    for line in reversed([ln.strip() for ln in block.splitlines() if ln.strip()]):
+        if not set(line) <= set("-=~^ ") and _EXCEPTION_LINE.match(line):
+            error = line
+            break
+    if not error:
+        return []
+    failure = TestFailure("test collection", "ERROR", error)
+    workspace_frames = [f for f in frames if _inside(root, f.path) is not None]
+    source = [f for f in workspace_frames if not _is_test_path(f.path)]
+    failure.source_frame = source[-1] if source else None
+    tests = [f for f in workspace_frames if _is_test_path(f.path)]
+    failure.test_frame = tests[-1] if tests else None
+    return [failure]
+
+
 def parse_test_failures(output: str, workspace_root: Path | None = None) -> list[TestFailure]:
     """Parse unittest or pytest failure output. Returns an empty list if nothing is recognised."""
     failures = _parse_unittest(output, workspace_root)
-    return failures or _parse_pytest(output, workspace_root)
+    return failures or _parse_pytest(output, workspace_root) or _parse_crash(output, workspace_root)
 
 
 def build_test_feedback(
@@ -232,8 +258,11 @@ def build_test_feedback(
     if not failures:
         return None
     shown = failures[:max_failures]
-    step = ["Your change did not make the failing test pass."]
     first = shown[0]
+    if first.test == "test collection":
+        step = ["The tests could not run: importing the code failed with " + (first.error or "an error") + "."]
+    else:
+        step = ["Your change did not make the failing test pass."]
     if first.source_frame is not None:
         step.append(f"The error is raised at {first.source_frame.describe()}.")
     elif first.called_symbols:

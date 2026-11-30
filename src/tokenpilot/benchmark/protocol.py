@@ -2270,6 +2270,7 @@ def create_stage11b_test_feedback_protocol(
     tasks: Sequence[CodingTask] | None = None,
     model: str = "qwen2.5-coder:7b",
     model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+    revision: int = 2,
 ) -> ExperimentProtocol:
     """Create the frozen Stage 11B four-arm test-feedback development protocol.
 
@@ -2282,6 +2283,11 @@ def create_stage11b_test_feedback_protocol(
 
     The retry arm separates the value of a second attempt from the value of the feedback.
     Tasks and order follow the Stage 11B early-stop protocol. No holdout task.
+
+    In revision 1 the feedback never reached the model: the only failed test run
+    was an import crash with no unittest header, and the raw output was cut to its
+    first 4,096 characters. Revision 2 runs the harness that parses import and
+    syntax crashes from the tail of the full output (feedback arm only).
     """
     target_tasks = (
         list(tasks)
@@ -2317,7 +2323,7 @@ def create_stage11b_test_feedback_protocol(
         for offset in range(len(conditions))
     ]
     return build_experiment_protocol(
-        protocol_id="protocol-stage11b-test-feedback-development-rep1",
+        protocol_id="protocol-stage11b-test-feedback-development-rep1" + ("" if revision == 1 else f"-v{revision}"),
         tasks=target_tasks,
         conditions=conditions,
         repetitions=1,
@@ -2326,7 +2332,7 @@ def create_stage11b_test_feedback_protocol(
         max_turns=8,
         timeout_seconds=35.0,
         allow_local_inference=True,
-        created_at="2026-12-01T04:00:00Z",
+        created_at="2026-12-01T04:00:00Z" if revision == 1 else "2026-12-01T05:00:00Z",
         system_prompt=STAGE9B_SYSTEM_PROMPT,
         user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         arm_prompts=arm_prompts,

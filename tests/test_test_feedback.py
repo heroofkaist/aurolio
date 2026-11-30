@@ -82,6 +82,17 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(failure["test_location"], "tests/test_core.py:9")
         self.assertIn("size(-1)", failure["test_source"])
 
+    def test_import_crash_before_any_test_runs(self) -> None:
+        (self.root / "pkg/core.py").write_text("def size(n):\n      if n < 0:\n    raise ValueError(n)\n")
+        output = _run_unittest(self.root, "tests.test_core.TestSize.test_rejects_negative")
+        feedback = build_test_feedback(output, self.root, edited_files=["pkg/core.py"])
+        assert feedback is not None
+        failure = feedback["failures"][0]
+        self.assertEqual(failure["test"], "test collection")
+        self.assertIn("IndentationError", failure["error"])
+        self.assertTrue(failure["source_frame"].startswith("pkg/core.py:3"), failure)
+        self.assertTrue(feedback["next_step"].startswith("The tests could not run"))
+
     def test_unrecognised_output(self) -> None:
         self.assertIsNone(build_test_feedback("Segmentation fault", self.root))
 
@@ -163,6 +174,13 @@ class AgentIntegrationTests(unittest.TestCase):
         tool_messages = [m["content"] for m in seen[3]["messages"] if m["role"] == "tool"]
         self.assertIn("stderr", json.loads(tool_messages[-1]))
 
+    def test_full_output_is_never_sent_to_the_model(self) -> None:
+        for condition in ("retry_early_stop", "feedback_early_stop"):
+            _run, seen = self.run_agent(condition)
+            for request in seen:
+                for message in request["messages"]:
+                    self.assertNotIn("full_output_tail", message["content"])
+
     def test_feedback_arm_replaces_raw_output(self) -> None:
         run, seen = self.run_agent("feedback_early_stop")
         self.assertTrue(run.success, run.failure_reason)
@@ -181,10 +199,12 @@ class ProtocolTests(unittest.TestCase):
             create_stage11b_test_feedback_protocol,
         )
 
-        path = Path(__file__).resolve().parents[1] / "benchmarks/protocols/stage11b_test_feedback_development.json"
-        frozen = ExperimentProtocol.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        root = Path(__file__).resolve().parents[1] / "benchmarks/protocols"
+        for revision, name in ((1, "stage11b_test_feedback_development.json"),
+                               (2, "stage11b_test_feedback_development_v2.json")):
+            frozen = ExperimentProtocol.from_dict(json.loads((root / name).read_text(encoding="utf-8")))
+            self.assertEqual(frozen.protocol_hash, create_stage11b_test_feedback_protocol(revision=revision).protocol_hash)
         built = create_stage11b_test_feedback_protocol()
-        self.assertEqual(frozen.protocol_hash, built.protocol_hash)
         data = built.to_dict()
         self.assertEqual(len({json.dumps(v, sort_keys=True) for v in data["canonical_prompts"]["arm_prompts"].values()}), 1)
         self.assertNotIn("holdout", {a["split"] for a in data["attempt_matrix"]})
