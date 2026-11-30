@@ -146,6 +146,8 @@ RUN_ALLOWED_KEYS = frozenset({
     "usage_upper_bound_tokens",
     "early_stop_policy",
     "early_stop_reason",
+    "test_feedback",
+    "test_feedback_count",
     "accessed_navigation_artifact",
     "adaptive_gate_interventions",
     "adaptive_gate_overhead_ms",
@@ -708,6 +710,7 @@ def export_evidence_bundle(
                     if r.get("tool_reliability") and k in r
                 },
                 **{k: r[k] for k in ("early_stop_policy", "early_stop_reason") if r.get("early_stop_policy") and k in r},
+                **{k: r[k] for k in ("test_feedback", "test_feedback_count") if r.get("test_feedback") and k in r},
                 "accessed_navigation_artifact": r.get("accessed_navigation_artifact", False),
                 "adaptive_gate_interventions": r.get("adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": r.get("adaptive_gate_overhead_ms", 0.0),
@@ -1874,12 +1877,14 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "reliable_tools",
         "early_stop",
         "reliable_early_stop",
+        "retry_early_stop",
+        "feedback_early_stop",
     ):
         recalc_ok = False
         errors.append(
             f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
             "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
-            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', or 'reliable_early_stop'"
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', 'reliable_early_stop', 'retry_early_stop', or 'feedback_early_stop'"
         )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
@@ -1955,6 +1960,8 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "reliable_tools",
         "early_stop",
         "reliable_early_stop",
+        "retry_early_stop",
+        "feedback_early_stop",
     ):
         if decision in cond_recomputed_stats:
             treatment_cond = decision

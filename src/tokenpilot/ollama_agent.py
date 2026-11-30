@@ -28,7 +28,8 @@ from aurolio.reliability import (
     canonical_tool_name,
     coding_tool_specs,
 )
-from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor
+from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor, StopPolicy
+from aurolio.test_feedback import FEEDBACK_VERSION, build_test_feedback
 
 from .optimization.adaptive_navigation import AdaptiveNavigationGate
 from .tools import ToolEvent, _arguments_sha256
@@ -877,6 +878,8 @@ class CodingToolExecutor:
         self.session_id = str(uuid.uuid4())
         self._active_file_refs: dict[str, FileReadReference] = {}
         self._ref_counter = 0
+        # Stage 11B test feedback: also return the tail of the full test output, for parsing only.
+        self.keep_full_test_output = False
 
     def set_turn(self, turn_index: int) -> None:
         self._turn_index = turn_index
@@ -1591,7 +1594,7 @@ class CodingToolExecutor:
                 phase = "DIAGNOSTIC_TESTS_EXECUTED"
             else:
                 phase = "TESTS_PASSED" if passed else "TESTS_EXECUTED"
-            return {
+            result = {
                 "status": "passed" if passed else "failed",
                 "phase": phase,
                 "exit_code": proc.returncode,
@@ -1600,6 +1603,9 @@ class CodingToolExecutor:
                 "stderr": stderr,
                 "output": (stdout + "\n" + stderr).strip()[:2048],
             }
+            if self.keep_full_test_output:
+                result["full_output_tail"] = (proc.stdout + "\n" + proc.stderr)[-16000:]
+            return result
         except subprocess.TimeoutExpired:
             return {
                 "status": "failed",
@@ -1725,6 +1731,8 @@ class CodingAgentRun:
     usage_upper_bound_tokens: int = 0
     early_stop_policy: str | None = None
     early_stop_reason: str | None = None
+    test_feedback: str | None = None
+    test_feedback_count: int = 0
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1853,7 +1861,10 @@ def _validate_tool_call_shape(
 
 
 RELIABLE_TOOL_CONDITIONS = frozenset({"reliable_tools", "reliable_early_stop"})
-EARLY_STOP_CONDITIONS = frozenset({"early_stop", "reliable_early_stop"})
+EARLY_STOP_CONDITIONS = frozenset({"early_stop", "reliable_early_stop", "retry_early_stop", "feedback_early_stop"})
+# Arms that allow one corrected patch after a failed test run (Stage 11B test feedback).
+RETRY_CONDITIONS = frozenset({"retry_early_stop", "feedback_early_stop"})
+TEST_FEEDBACK_CONDITIONS = frozenset({"feedback_early_stop"})
 
 PROVIDER_ERROR_RECOVERY_PROMPT = (
     "Your previous response could not be used: the model runtime aborted it or could not parse its "
@@ -2474,8 +2485,13 @@ class OllamaTargetAgent:
 
         early_monitor: AttemptMonitor | None = None
         if self.config.early_stop or condition in EARLY_STOP_CONDITIONS:
-            early_monitor = AttemptMonitor()
+            early_monitor = AttemptMonitor(
+                StopPolicy(max_failed_verifications=2) if condition in RETRY_CONDITIONS else StopPolicy()
+            )
         early_stop_reason: str | None = None
+        test_feedback_enabled = condition in TEST_FEEDBACK_CONDITIONS
+        test_feedback_count = 0
+        executor.keep_full_test_output = test_feedback_enabled
 
         reliability_guard: ToolCallGuard | None = None
         if self.config.tool_reliability or condition in RELIABLE_TOOL_CONDITIONS:
@@ -3141,6 +3157,20 @@ class OllamaTargetAgent:
                     tool_result = executor.execute(name, args)
                     if prepared is not None and reliability_guard is not None:
                         tool_result = reliability_guard.review(prepared, tool_result)
+                if test_feedback_enabled and name == "run_tests" and tool_result.get("status") == "failed":
+                    raw_output = tool_result.get("full_output_tail") or (
+                        f"{tool_result.get('stdout', '')}\n{tool_result.get('stderr', '')}"
+                    )
+                    feedback = build_test_feedback(raw_output, workspace, edited_files=executor.modified_files)
+                    if feedback is not None:
+                        test_feedback_count += 1
+                        tool_result = {
+                            key: tool_result[key]
+                            for key in ("status", "phase", "exit_code", "passed")
+                            if key in tool_result
+                        }
+                        tool_result["test_feedback"] = feedback
+                tool_result.pop("full_output_tail", None)  # parsing input only, never sent to the model
                 if early_monitor is not None:
                     status = tool_result.get("status")
                     early_monitor.observe_tool(
@@ -3412,6 +3442,8 @@ class OllamaTargetAgent:
             tool_error_categories=dict(sorted(reliability_guard.stats.errors.items())) if reliability_guard else {},
             provider_errors_recovered=provider_errors_recovered,
             usage_upper_bound_tokens=usage_upper_bound_tokens,
-            early_stop_policy=STOP_POLICY_VERSION if early_monitor is not None else None,
+            early_stop_policy=early_monitor.policy.describe() if early_monitor is not None else None,
+            test_feedback=FEEDBACK_VERSION if test_feedback_enabled else None,
+            test_feedback_count=test_feedback_count,
             early_stop_reason=early_stop_reason,
         )

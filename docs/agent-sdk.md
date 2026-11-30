@@ -132,6 +132,22 @@ for turn in agent_turns():
 
 Grade the final state as usual after stopping. The defaults come from Aurolio's archived coding attempts, where every success made its first edit by turn 4 and passed its first test run. Check them on your own workload: an agent that legitimately needs several patch attempts would lose repairs. Measured effect: [Stage 11B, Part 2](research/stage11b_tool_reliability.md#part-2-early-stopping).
 
+## Turn failing test output into feedback
+
+`build_test_feedback` parses unittest or pytest output into the failing test, its error, the test's source, the project symbols it calls (with defining files), the deepest source frame, and a next step. It reads only files inside the workspace and returns `None` when it does not recognise the output.
+
+```python
+from pathlib import Path
+
+from aurolio.test_feedback import build_test_feedback
+
+feedback = build_test_feedback(test_stdout + "\n" + test_stderr, Path("repo"), edited_files=["pkg/core.py"])
+if feedback is not None:
+    tool_result = {"status": "failed", "test_feedback": feedback}
+```
+
+Parse the full output, not a truncated copy: import and syntax errors appear at the end. In Aurolio's coding pilot, feedback changed the agent's behaviour but did not add repairs. See [Stage 11B, Part 3](research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback).
+
 ## Available interventions
 
 | Strategy | Adapter input |

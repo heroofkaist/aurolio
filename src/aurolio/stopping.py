@@ -32,6 +32,13 @@ class StopPolicy:
     stop_on_generation_abort: bool = True
     version: str = STOP_POLICY_VERSION
 
+    def describe(self) -> str:
+        return (
+            f"{self.version}(max_turns_without_edit={self.max_turns_without_edit},"
+            f"max_failed_verifications={self.max_failed_verifications},"
+            f"stop_on_generation_abort={self.stop_on_generation_abort})"
+        )
+
     def __post_init__(self) -> None:
         for name in ("max_turns_without_edit", "max_failed_verifications"):
             value = getattr(self, name)

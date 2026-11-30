@@ -6,6 +6,8 @@ Stage 10G found that 12 of 14 baseline coding attempts ended at the tool-error r
 
 **Part 2 result:** stopping hopeless attempts early (no edit within 5 turns, a failed test run after an edit, or an aborted generation) kept the same verified repairs. It cut tokens by 55% and compute per verified repair by 64% against the baseline (5 development tasks, 20 attempts). See [Part 2](#part-2-early-stopping).
 
+**Part 3 result:** structured test-failure feedback reached the model and changed its behaviour: it re-read the edited file before patching again. It did not add a repair. The one failing second attempt broke on indentation inside a multi-line edit, which points to an edit guard as the next step. See [Part 3](#part-3-structured-test-failure-feedback).
+
 ## What the layer does
 
 [`aurolio.reliability`](../../src/aurolio/reliability.py) sits between the model's tool call and the executor. Every change is deterministic and recorded on the run.
@@ -131,3 +133,59 @@ The [evidence bundle](../../benchmarks/evidence/stage11b_early_stop/summary.json
 Early stopping meets its development gate: no verified repair was lost, and compute per verified repair fell by 64%. It is available as `aurolio.AttemptMonitor` and as the `early_stop` arm. It is the recommended setting for this harness. It stays opt-in until an independent task set confirms that it does not cost late repairs.
 
 The Stage 11B exit criterion is still not met. Early stopping lowers the cost of failure; it does not raise the success rate. Raising repairs per attempt is the remaining Stage 11B work. Next: structured test-failure feedback after a failed patch, measured with early stopping enabled in both arms.
+
+## Part 3. Structured test-failure feedback
+
+Early stopping ends an attempt at its first failed test run. Part 3 tests whether a second, better-informed patch turns some of those failures into repairs.
+
+### Treatment
+
+[`aurolio.test_feedback`](../../src/aurolio/test_feedback.py) replaces the raw `run_tests` output after a failure with a short structure:
+
+- the failing test, its error, and its location relative to the workspace;
+- the source of the failing test function;
+- the project symbols the test calls, with the file that defines each (following package re-exports);
+- the deepest traceback frame in a source file;
+- a next step that asks the agent to re-read the files it edited before patching again.
+
+Import and syntax crashes that stop the run before any test executes are parsed from the tail of the full output. The raw executor output keeps only the first 4,096 characters, which cut off the final error in such crashes. Everything comes from files the agent can already read. Nothing comes from a hidden grader.
+
+### Protocol
+
+[Protocol v2](../../benchmarks/protocols/stage11b_test_feedback_development_v2.json) has four arms on the five Part 2 tasks, with Latin-square order and 20 attempts:
+
+- `baseline`;
+- `early_stop` (Part 2: stop at the first failed test run);
+- `retry_early_stop` (one corrected patch allowed, raw output);
+- `feedback_early_stop` (the same retry with structured feedback; the primary treatment).
+
+The retry arm separates the value of a second attempt from the value of the feedback.
+
+[Revision 1](../../benchmarks/evidence/stage11b_test_feedback_v1/summary.json) passed verification but never delivered feedback. The only failed test run was an import crash with no unittest header, and the truncated raw output had lost the error. Revision 2 runs the fixed parser.
+
+### Results (v2)
+
+The [evidence bundle](../../benchmarks/evidence/stage11b_test_feedback_v2/summary.json) passed all ten verifier checks.
+
+| Arm | Verified repairs | Total tokens | Turns | Compute per verified repair |
+| --- | --- | --- | --- | --- |
+| Baseline | 1/5 | 40,653 | 23 | $0.01452 |
+| Early stop | 1/5 | 18,486 | 15 | $0.00638 |
+| Retry, raw output | 1/5 | 24,370 | 17 | $0.00837 |
+| Retry with structured feedback | 1/5 | 25,048 | 18 | $0.00798 |
+
+Only one task reached a second patch: `tinydb-operations-increment-type`. The agent's first patch wrapped `doc[field] += 1` in a type check, but the extra lines of its replacement lost the block's indentation. The patch was captured in the feedback arm; the identical token counts up to that point suggest the same patch in the other arms. Importing the module then failed with `IndentationError`. The feedback reported exactly that: the error, `tinydb/operations.py:58`, and the instruction to re-read the file. The agent followed the instruction and re-read the file. Its second patch then used the broken text as both target and replacement, so it changed nothing.
+
+- **Feedback vs retry with raw output:** the same repairs; 2.8% more tokens and 4.6% lower compute. The agent's behaviour changed (it re-read the file), but the outcome did not.
+- **Either retry vs early stop:** no extra repair, and 32–35% more tokens.
+- **Run-to-run variation:** the baseline on `tinydb-operations-increment-type` used 21,083, 19,737 and 21,051 tokens in the three four-arm runs. Its later turns are not fully deterministic even at temperature zero. Totals within a few percent should not be read as differences.
+
+### Decision
+
+Structured feedback is kept as an SDK utility (`aurolio.test_feedback.build_test_feedback`), but the retry arms are **not** adopted. Early stopping remains the recommended harness setting.
+
+The trace points to a narrower cause than missing information: the model cannot apply a multi-line edit inside an indented block, and it repeats the broken edit. The next Stage 11B step is an edit guard in the harness:
+
+1. Re-indent the continuation lines of a multi-line replacement to match the indentation of the matched target.
+2. Before writing a Python file, check that it still compiles. Reject an edit that breaks it, with the line and error.
+3. Reject no-op patches (target equal to replacement) with a typed error.
