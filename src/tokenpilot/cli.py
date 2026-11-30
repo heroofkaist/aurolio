@@ -318,6 +318,22 @@ def main(argv: list[str] | None = None) -> None:
                                    help="Require a JSON answer in both comparison arms")
     local_eval_parser.add_argument("--hourly-rate", type=float,
                                    help="Optional local compute estimate in USD per hour")
+    mine_parser = commands.add_parser(
+        "mine-tasks",
+        help="Mine test-verified repair tasks from upstream Git history (clones repositories, runs their tests)",
+    )
+    mine_parser.add_argument("--repos", nargs="*", help="Repository names from the default list (default: all)")
+    mine_parser.add_argument("--cache", type=Path, default=Path(".tokenpilot/mining-cache"))
+    mine_parser.add_argument("--max-commits", type=int, default=1500)
+    mine_parser.add_argument("--max-source-lines", type=int, default=40)
+    mine_parser.add_argument("--holdout-repos", nargs="*", default=[])
+    mine_parser.add_argument("--output", type=Path, default=Path("benchmarks/tasks/mined_catalog.json"))
+    materialize_parser = commands.add_parser(
+        "materialize-tasks", help="Write and hash-verify agent workspace snapshots for a mined task catalog",
+    )
+    materialize_parser.add_argument("--catalog", type=Path, default=Path("benchmarks/tasks/mined_catalog.json"))
+    materialize_parser.add_argument("--cache", type=Path, default=Path(".tokenpilot/mining-cache"))
+    materialize_parser.add_argument("--snapshots", type=Path, default=Path(".tokenpilot/task-snapshots"))
     diagnose_parser = commands.add_parser(
         "diagnose-runs", help="Summarise why recorded coding-agent attempts failed",
     )
@@ -367,6 +383,45 @@ def main(argv: list[str] | None = None) -> None:
             local_eval_parser.error(f"Evaluation preflight failed: {error}")
         print(json.dumps(result, indent=2, allow_nan=False))
         if not result["complete"]:
+            raise SystemExit(1)
+        return
+
+    if args.command == "mine-tasks":
+        import platform
+
+        from .benchmark.mining import DEFAULT_REPOS, assign_splits, mine_repo, write_catalog
+
+        specs = [r for r in DEFAULT_REPOS if not args.repos or r.name in args.repos]
+        unknown = set(args.repos or ()) - {r.name for r in specs}
+        if unknown:
+            mine_parser.error(f"unknown repositories: {sorted(unknown)}")
+        found = []
+        for spec in specs:
+            mined = mine_repo(spec, args.cache, max_commits=args.max_commits,
+                              max_source_lines=args.max_source_lines,
+                              log=lambda line: print(line, file=sys.stderr, flush=True))
+            print(f"{spec.name}: {len(mined)} verified candidates", file=sys.stderr, flush=True)
+            found.extend(mined)
+        assign_splits(found, args.holdout_repos)
+        write_catalog(args.output, found, specs, holdout_repos=args.holdout_repos,
+                      python_version=platform.python_version())
+        print(json.dumps({"catalog": str(args.output), "tasks": len(found)}, indent=2))
+        return
+
+    if args.command == "materialize-tasks":
+        from .benchmark.mining import RepoSpec, ensure_clone, load_catalog, materialize
+
+        data = load_catalog(args.catalog)
+        repos = {r["name"]: RepoSpec(**{**r, "package_dirs": tuple(r["package_dirs"]),
+                                        "test_dirs": tuple(r["test_dirs"])}) for r in data["repositories"]}
+        mismatched = []
+        for entry in data["tasks"]:
+            repo = ensure_clone(repos[entry["repo"]], args.cache)
+            digest = materialize(repo, entry, args.snapshots / entry["task_id"])
+            if digest != entry["snapshot_sha256"]:
+                mismatched.append(entry["task_id"])
+        print(json.dumps({"materialized": len(data["tasks"]), "hash_mismatches": mismatched}, indent=2))
+        if mismatched:
             raise SystemExit(1)
         return
 

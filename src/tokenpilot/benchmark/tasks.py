@@ -521,12 +521,22 @@ TASK_AUDIT_CLASSIFICATIONS: dict[str, dict[str, Any]] = {
 }
 
 
+MINED_CATALOG_PATH = PROJECT_ROOT / "benchmarks" / "tasks" / "mined_catalog.json"
+MINED_SNAPSHOT_ROOT = PROJECT_ROOT / ".tokenpilot" / "task-snapshots"
+
+
 def get_task_by_id(task_id: str, *, prospective: bool = False) -> CodingTask:
     if prospective and task_id == "rsa-int2bytes-fill-size":
         return TASK_INT2BYTES_PROSPECTIVE
     for task in BENCHMARK_TASKS:
         if task.task_id == task_id:
             return task
+    if MINED_CATALOG_PATH.is_file():
+        from .mining import mined_coding_tasks
+
+        for task in mined_coding_tasks(MINED_CATALOG_PATH, MINED_SNAPSHOT_ROOT):
+            if task.task_id == task_id:
+                return task
     raise KeyError(f"Unknown benchmark task ID: {task_id}")
 
 
