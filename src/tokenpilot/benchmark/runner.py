@@ -277,6 +277,9 @@ def prepare_benchmark_workspace(
     raise ValueError(f"Unknown condition: {condition}")
 
 
+# Mined upstream files are large (median ~80 KB); bound each read so a turn fits the context window.
+MINED_TASK_MAX_READ_LINES = 150
+
 STAGE11B_STRATEGIES = {
     "guarded_early_stop": "edit_guard_with_early_stop",
     "guarded_feedback_early_stop": "edit_guard_with_test_feedback_and_early_stop",
@@ -645,6 +648,8 @@ class BenchmarkRunner:
                         trusted_test_source=task_test_source,
                         sealed_grader=private.grade if private else None,
                         sandbox_tests=getattr(task, "task_type", "") == "test_driven_repair",
+                        max_read_lines=MINED_TASK_MAX_READ_LINES
+                        if getattr(task, "task_type", "") == "test_driven_repair" else None,
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,

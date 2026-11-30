@@ -17,6 +17,7 @@ Reports are listed newest first. Early reports use the former name TokenPilot. H
 
 | Stage | Report | Question |
 | --- | --- | --- |
+| 11D | [Qwen2.5-Coder 14B baseline](stage11d_stronger_model.md) | Does a stronger model meet the Stage 11B exit criterion, and can it solve mined tasks? |
 | 11C | [Task set scaling](stage11c_task_scaling.md) | Can test-verified repair tasks be mined automatically from upstream history? |
 | 11B | [Tool-call reliability, early stopping, test feedback, edit guard](stage11b_tool_reliability.md) | Can harness changes make the 7B coding agent a usable baseline, and which of them lower cost per success? |
 | 11A | [Supervised context selection](stage11a_learned_context_policy.md) | Can a learned gate decide when to compact context? |

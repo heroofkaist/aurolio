@@ -33,6 +33,7 @@ $C_{\text{total}}$ counts every cost: failed attempts and retries, optimizer and
 | Early stopping | Passed development gate, opt-in | [Stage 11B part 2](docs/research/stage11b_tool_reliability.md#part-2-early-stopping): same verified repairs, 55% fewer tokens, 64% lower compute per repair on 5 development tasks |
 | Edit guard | Implemented, recommended with early stopping | [Stage 11B part 4](docs/research/stage11b_tool_reliability.md#part-4-edit-guard): no cost, keeps files parseable, no added repairs |
 | Task set | 153 mined tasks + 12 hand-built | [Stage 11C](docs/research/stage11c_task_scaling.md): red/green-verified upstream fixes from 5 repositories, 45 repository-disjoint holdout, sandboxed test execution |
+| Stronger-model baseline | 14B: 3/5 hand-built, 0/47 mined | [Stage 11D](docs/research/stage11d_stronger_model.md): Stage 11B exit criterion met; mined tasks still unsolved |
 | Adaptive optimization gate | Working prototype | Stage 11A: the learned gate did not beat a hand-written rule |
 | Tool-call reliability | Layer implemented, off by default | [Stage 11B](docs/research/stage11b_tool_reliability.md): invalid-argument aborts 2→0 and applied patches 2→4 of 6, but verified repairs unchanged at 2/6 and cost per repair 3.3× higher |
 | Cache optimization | Interface only, not validated | SDK `Cache` strategy |
@@ -75,6 +76,8 @@ Remove the main cause of failed runs so later stages have a baseline worth optim
 
 **Exit:** a baseline whose success rate on development tasks is high enough for cost per success to be defined and compared.
 **Research basis:** Agency.
+
+**Exit criterion met (2026-12-01):** [Stage 11D](docs/research/stage11d_stronger_model.md). With Qwen2.5-Coder 14B the baseline verified 3 of 5 hand-built tasks, and early stopping kept all three repairs at 32% lower compute per repair. On 47 mined test-only tasks the same model verified none.
 
 **Status (2026-12-01):** the [tool-reliability pilot](docs/research/stage11b_tool_reliability.md) did not raise verified repairs. [Early stopping](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) cut compute per verified repair by 64% with no repairs lost on 5 development tasks. [Structured test feedback](docs/research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback) changed agent behaviour but added no repairs; the failing patch broke on indentation. The [edit guard](docs/research/stage11b_tool_reliability.md#part-4-edit-guard) keeps edits parseable at no cost but added no repairs. **[Conclusion](docs/research/stage11b_tool_reliability.md#stage-11b-conclusion):** the harness now fails cheaply and cleanly, and the 7B model's repair ability is the limit. The exit criterion is not met with this model. Remaining work: a stronger-model baseline on the same protocols with early stopping and the edit guard, and confirming early stopping on independent tasks.
 
