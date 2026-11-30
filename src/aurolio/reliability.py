@@ -44,6 +44,8 @@ class ToolErrorCategory(str, Enum):
     PATCH_TARGET_NOT_FOUND = "PATCH_TARGET_NOT_FOUND"
     PATCH_TARGET_AMBIGUOUS = "PATCH_TARGET_AMBIGUOUS"
     PRECONDITION_FAILED = "PRECONDITION_FAILED"
+    EDIT_SYNTAX_ERROR = "EDIT_SYNTAX_ERROR"
+    NO_OP_EDIT = "NO_OP_EDIT"
     OTHER = "OTHER"
 
 
@@ -410,6 +412,8 @@ class PathResolver:
 # ---------------------------------------------------------------------------
 
 _CATEGORY_PATTERNS: tuple[tuple[re.Pattern[str], ToolErrorCategory], ...] = (
+    (re.compile(r"would break the syntax", re.IGNORECASE), ToolErrorCategory.EDIT_SYNTAX_ERROR),
+    (re.compile(r"changes nothing", re.IGNORECASE), ToolErrorCategory.NO_OP_EDIT),
     (re.compile(r"unknown tool", re.IGNORECASE), ToolErrorCategory.UNKNOWN_TOOL),
     (re.compile(r"stale|hash mismatch|re-read|fresh read", re.IGNORECASE), ToolErrorCategory.STALE_FILE),
     (re.compile(r"target (block|lines?) (does not match|not found)", re.IGNORECASE), ToolErrorCategory.PATCH_TARGET_NOT_FOUND),
@@ -443,6 +447,8 @@ _CATEGORY_HINTS: dict[ToolErrorCategory, str] = {
     ToolErrorCategory.PATCH_TARGET_NOT_FOUND: "Call read_file on the exact lines and copy the target text with its indentation, or pass start_line and end_line.",
     ToolErrorCategory.PATCH_TARGET_AMBIGUOUS: "Include more surrounding lines in the target, or pass start_line and end_line.",
     ToolErrorCategory.PRECONDITION_FAILED: "Apply a successful edit before running the tests.",
+    ToolErrorCategory.EDIT_SYNTAX_ERROR: "Rewrite the replacement so every line keeps its full indentation, then retry.",
+    ToolErrorCategory.NO_OP_EDIT: "Re-read the file and put the corrected code in the replacement.",
     ToolErrorCategory.INVALID_ARGUMENT: "Check the argument names and types and retry.",
     ToolErrorCategory.UNKNOWN_TOOL: "Use one of the tools listed in the instructions.",
     ToolErrorCategory.OTHER: "Try a different action.",

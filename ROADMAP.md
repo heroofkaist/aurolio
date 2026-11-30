@@ -31,6 +31,7 @@ $C_{\text{total}}$ counts every cost: failed attempts and retries, optimizer and
 | Local dashboard | Implemented | `aurolio dashboard` |
 | Context optimization | First positive pilot | [Stage 11A](docs/research/stage11a_learned_context_policy.md): 26.0% fewer input tokens, 20.3% lower estimated cost per success, 18 generated tasks, one 7B model |
 | Early stopping | Passed development gate, opt-in | [Stage 11B part 2](docs/research/stage11b_tool_reliability.md#part-2-early-stopping): same verified repairs, 55% fewer tokens, 64% lower compute per repair on 5 development tasks |
+| Edit guard | Implemented, recommended with early stopping | [Stage 11B part 4](docs/research/stage11b_tool_reliability.md#part-4-edit-guard): no cost, keeps files parseable, no added repairs |
 | Adaptive optimization gate | Working prototype | Stage 11A: the learned gate did not beat a hand-written rule |
 | Tool-call reliability | Layer implemented, off by default | [Stage 11B](docs/research/stage11b_tool_reliability.md): invalid-argument aborts 2→0 and applied patches 2→4 of 6, but verified repairs unchanged at 2/6 and cost per repair 3.3× higher |
 | Cache optimization | Interface only, not validated | SDK `Cache` strategy |
@@ -74,7 +75,7 @@ Remove the main cause of failed runs so later stages have a baseline worth optim
 **Exit:** a baseline whose success rate on development tasks is high enough for cost per success to be defined and compared.
 **Research basis:** Agency.
 
-**Status (2026-12-01):** the [tool-reliability pilot](docs/research/stage11b_tool_reliability.md) did not raise verified repairs. [Early stopping](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) cut compute per verified repair by 64% with no repairs lost on 5 development tasks. [Structured test feedback](docs/research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback) changed agent behaviour but added no repairs; the failing patch broke on indentation. The exit criterion is not met yet. Remaining work: an edit guard (re-indent multi-line replacements, compile check before write, reject no-op edits), and confirming early stopping on independent tasks.
+**Status (2026-12-01):** the [tool-reliability pilot](docs/research/stage11b_tool_reliability.md) did not raise verified repairs. [Early stopping](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) cut compute per verified repair by 64% with no repairs lost on 5 development tasks. [Structured test feedback](docs/research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback) changed agent behaviour but added no repairs; the failing patch broke on indentation. The [edit guard](docs/research/stage11b_tool_reliability.md#part-4-edit-guard) keeps edits parseable at no cost but added no repairs. **[Conclusion](docs/research/stage11b_tool_reliability.md#stage-11b-conclusion):** the harness now fails cheaply and cleanly, and the 7B model's repair ability is the limit. The exit criterion is not met with this model. Remaining work: a stronger-model baseline on the same protocols with early stopping and the edit guard, and confirming early stopping on independent tasks.
 
 ### Stage 12 — Context optimization
 

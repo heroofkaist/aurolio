@@ -116,6 +116,8 @@ def prepare_benchmark_workspace(
         "reliable_early_stop",
         "retry_early_stop",
         "feedback_early_stop",
+        "guarded_early_stop",
+        "guarded_feedback_early_stop",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -276,6 +278,8 @@ def prepare_benchmark_workspace(
 
 
 STAGE11B_STRATEGIES = {
+    "guarded_early_stop": "edit_guard_with_early_stop",
+    "guarded_feedback_early_stop": "edit_guard_with_test_feedback_and_early_stop",
     "feedback_early_stop": "structured_test_feedback_with_early_stop",
     "retry_early_stop": "second_patch_with_early_stop",
     "early_stop": "early_stop",
@@ -285,9 +289,10 @@ STAGE11B_STRATEGIES = {
 
 
 def _stage11b_primary_treatment(conditions: Any) -> str | None:
-    """Pre-registered primary Stage 11B treatment: feedback_early_stop, else early_stop, else reliable_tools."""
-    if "feedback_early_stop" in conditions:
-        return "feedback_early_stop"
+    """Pre-registered primary Stage 11B treatment, in order of the experiments that introduced each arm."""
+    for condition in ("guarded_early_stop", "feedback_early_stop"):
+        if condition in conditions:
+            return condition
     for condition in ("early_stop", "reliable_tools", "reliable_early_stop"):
         if condition in conditions:
             return condition
@@ -296,6 +301,7 @@ def _stage11b_primary_treatment(conditions: Any) -> str | None:
 
 EARLY_STOP_RUN_KEYS = ("early_stop_policy", "early_stop_reason")
 TEST_FEEDBACK_RUN_KEYS = ("test_feedback", "test_feedback_count")
+EDIT_GUARD_RUN_KEYS = ("edit_guard", "edit_guard_reindented", "edit_guard_rejected")
 
 RELIABILITY_RUN_KEYS = (
     "tool_reliability",
@@ -317,6 +323,8 @@ def _reliability_fields(run: Any) -> dict[str, Any]:
         fields.update({key: getattr(run, key) for key in EARLY_STOP_RUN_KEYS})
     if getattr(run, "test_feedback", None):
         fields.update({key: getattr(run, key) for key in TEST_FEEDBACK_RUN_KEYS})
+    if getattr(run, "edit_guard", None):
+        fields.update({key: getattr(run, key) for key in EDIT_GUARD_RUN_KEYS})
     return fields
 
 

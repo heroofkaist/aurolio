@@ -8,6 +8,8 @@ Stage 10G found that 12 of 14 baseline coding attempts ended at the tool-error r
 
 **Part 3 result:** structured test-failure feedback reached the model and changed its behaviour: it re-read the edited file before patching again. It did not add a repair. The one failing second attempt broke on indentation inside a multi-line edit, which points to an edit guard as the next step. See [Part 3](#part-3-structured-test-failure-feedback).
 
+**Part 4 result:** an edit guard that re-indents or rejects edits that would break a Python file worked as designed but added no repair. The remaining failures were wrong fixes, not broken edits. See [Part 4](#part-4-edit-guard) and the [Stage 11B conclusion](#stage-11b-conclusion): the 7B model's repair ability, not the harness, now limits the baseline.
+
 ## What the layer does
 
 [`aurolio.reliability`](../../src/aurolio/reliability.py) sits between the model's tool call and the executor. Every change is deterministic and recorded on the run.
@@ -189,3 +191,57 @@ The trace points to a narrower cause than missing information: the model cannot 
 1. Re-indent the continuation lines of a multi-line replacement to match the indentation of the matched target.
 2. Before writing a Python file, check that it still compiles. Reject an edit that breaks it, with the line and error.
 3. Reject no-op patches (target equal to replacement) with a typed error.
+
+## Part 4. Edit guard
+
+Part 3 traced the failing second patch to a multi-line edit that lost its indentation. Part 4 tests whether a harness-side edit guard turns such edits into repairs.
+
+### Treatment
+
+[`aurolio.edit_guard.guard_python_edit`](../../src/aurolio/edit_guard.py) checks every `apply_patch` result before it is written:
+
+- An edit that changes nothing is rejected.
+- In a Python file that compiled before the edit, an edit that would stop the file from compiling is retried with the continuation lines of the changed region re-indented to the block's indentation. If that version compiles, it is written. Otherwise the edit is rejected with the error line and the code it would have produced.
+- An edit that already compiles is never changed.
+
+### Protocol
+
+[The four-arm protocol](../../benchmarks/protocols/stage11b_edit_guard_development.json) uses the Part 2 tasks with Latin-square order, 20 attempts in total. The arms are:
+
+- `baseline`;
+- `early_stop`;
+- `guarded_early_stop` (the primary treatment, compared with `early_stop`);
+- `guarded_feedback_early_stop` (the guard plus Part 3's feedback and one corrected patch).
+
+### Results
+
+The [evidence bundle](../../benchmarks/evidence/stage11b_edit_guard/summary.json) passed all ten verifier checks.
+
+| Arm | Verified repairs | Re-indented edits | Rejected edits | Total tokens | Compute per verified repair |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 1/5 | – | – | 40,685 | $0.01527 |
+| Early stop | 1/5 | – | – | 18,486 | $0.00623 |
+| Guard + early stop | 1/5 | 1 | 0 | 18,509 | $0.00620 |
+| Guard + feedback + retry | 1/5 | 1 | 2 | 32,501 | $0.00955 |
+
+On `tinydb-operations-increment-type` the guard did what it was built for. It re-indented the agent's first patch, so the module imported and the test ran. The test then failed on substance: the patch allowed `bool`, which Python treats as a subclass of `int`. The feedback arm showed the agent the failing test, including the line `# Boolean should be rejected with TypeError`. The agent then twice sent a patch that would have duplicated the `if/else` block. The guard rejected both, and the attempt reached the turn limit.
+
+- **Guard vs early stop:** the same repairs and the same cost (23 more tokens). On the other four tasks the guard never fired, and those attempts matched `early_stop` token for token. The guard cost nothing and prevented a broken file, but it added no repair.
+- **Guard with feedback and a retry:** no extra repair, and 76% more tokens than early stop. A rejected edit does not count as a failed verification, so early stopping did not end the loop.
+
+### Decision
+
+The edit guard is kept as an SDK utility. It is the recommended companion to early stopping, because it never changes a compiling edit and keeps files parseable. The retry arms are not adopted.
+
+## Stage 11B conclusion
+
+| Intervention | Effect on verified repairs | Effect on cost | Status |
+| --- | --- | --- | --- |
+| Tool-call reliability layer | none | higher | SDK utility, off by default |
+| Early stopping | none lost | −64% per repair | recommended, opt-in |
+| Structured test feedback + retry | none | higher | SDK utility; retry not adopted |
+| Edit guard | none | neutral | recommended with early stopping |
+
+The harness now fails cheaply and cleanly: no invalid-argument crashes in the reliability arms, no hopeless 8-turn attempts, no unparseable files, and failure reasons that can be diagnosed. In every pilot, Qwen 2.5 Coder 7B repaired only the direct-file control task. Once interface failures were removed, the remaining failures were wrong fixes: a `bool` check that was missing, a patch that duplicated code, and searches that never located the code to change. More harness work is unlikely to change that for this model.
+
+The Stage 11B exit criterion (a baseline whose success rate makes cost per success comparable) is therefore not met with this model. The next step is a baseline with a stronger model, using the same frozen protocols, with early stopping and the edit guard enabled. This also starts the multi-model work that Stage 18 needs.
