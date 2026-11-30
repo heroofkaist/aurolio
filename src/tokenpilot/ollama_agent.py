@@ -28,6 +28,7 @@ from aurolio.reliability import (
     canonical_tool_name,
     coding_tool_specs,
 )
+from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor
 
 from .optimization.adaptive_navigation import AdaptiveNavigationGate
 from .tools import ToolEvent, _arguments_sha256
@@ -768,6 +769,7 @@ class OllamaAgentConfig:
     pinned_digest: str | None = None
     runtime_version: str | None = None
     tool_reliability: str | None = None
+    early_stop: str | None = None
 
     @classmethod
     def from_model_spec(cls, spec: ModelSpec, **overrides: Any) -> OllamaAgentConfig:
@@ -813,6 +815,8 @@ class OllamaAgentConfig:
             raise ValueError("recovery_policy_version must be a non-empty string")
         if not self.parser_policy_version or not self.parser_policy_version.strip():
             raise ValueError("parser_policy_version must be a non-empty string")
+        if self.early_stop not in (None, STOP_POLICY_VERSION):
+            raise ValueError(f"early_stop must be None or {STOP_POLICY_VERSION!r}, got {self.early_stop!r}")
         if self.tool_reliability not in (None, RELIABILITY_VERSION):
             raise ValueError(
                 f"tool_reliability must be None or {RELIABILITY_VERSION!r}, got {self.tool_reliability!r}"
@@ -1719,6 +1723,8 @@ class CodingAgentRun:
     tool_error_categories: dict[str, int] = field(default_factory=dict)
     provider_errors_recovered: int = 0
     usage_upper_bound_tokens: int = 0
+    early_stop_policy: str | None = None
+    early_stop_reason: str | None = None
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1845,6 +1851,9 @@ def _validate_tool_call_shape(
 
     return {"name": name, "arguments": clean_args}
 
+
+RELIABLE_TOOL_CONDITIONS = frozenset({"reliable_tools", "reliable_early_stop"})
+EARLY_STOP_CONDITIONS = frozenset({"early_stop", "reliable_early_stop"})
 
 PROVIDER_ERROR_RECOVERY_PROMPT = (
     "Your previous response could not be used: the model runtime aborted it or could not parse its "
@@ -2463,8 +2472,13 @@ class OllamaTargetAgent:
                 if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
             ]
 
+        early_monitor: AttemptMonitor | None = None
+        if self.config.early_stop or condition in EARLY_STOP_CONDITIONS:
+            early_monitor = AttemptMonitor()
+        early_stop_reason: str | None = None
+
         reliability_guard: ToolCallGuard | None = None
-        if self.config.tool_reliability or condition == "reliable_tools":
+        if self.config.tool_reliability or condition in RELIABLE_TOOL_CONDITIONS:
             reliability_guard = ToolCallGuard(
                 coding_tool_specs(s["function"]["name"] for s in active_tools),
                 workspace_root=workspace,
@@ -2583,6 +2597,10 @@ class OllamaTargetAgent:
             effective_max_turns = max(1, max_turns_budget)
 
         while turn < effective_max_turns and not concluded:
+            if early_monitor is not None and turn > 0:
+                early_stop_reason = early_monitor.end_turn()
+                if early_stop_reason is not None:
+                    break
             if deadline is not None:
                 remaining_sec = deadline - time.perf_counter()
                 if remaining_sec <= 0:
@@ -2625,21 +2643,23 @@ class OllamaTargetAgent:
                 provider_error = (
                     _recoverable_provider_error(resp)
                     if resp.status_code != 200
-                    and reliability_guard is not None
+                    and (reliability_guard is not None or early_monitor is not None)
                     and max_context_tokens_per_turn is not None
                     else None
                 )
+                if reliability_guard is None and provider_error != "PROVIDER_GENERATION_ABORTED":
+                    provider_error = None
                 if provider_error is not None:
                     # Stage 11B: the runtime aborted the generation or could not parse the model's
                     # tool call. Treat it as an invalid tool call, charge the full reserved context
                     # window as an upper bound on the unreported usage, and ask for one short call.
-                    provider_errors_recovered += 1
                     usage_upper_bound_tokens += max_context_tokens_per_turn
                     total_input_tokens += max_context_tokens_per_turn
                     failed_tool_calls += 1
                     consecutive_invalid_tool_calls += 1
                     total_recovery_attempts += 1
-                    reliability_guard.stats.errors[provider_error] += 1
+                    if reliability_guard is not None:
+                        reliability_guard.stats.errors[provider_error] += 1
                     turn_diagnostics.append(
                         TurnDiagnostic(
                             turn_index=turn,
@@ -2657,9 +2677,17 @@ class OllamaTargetAgent:
                             recovery_for=provider_error.lower(),
                         )
                     )
+                    if (
+                        early_monitor is not None
+                        and provider_error == "PROVIDER_GENERATION_ABORTED"
+                        and early_monitor.observe_generation_abort() is not None
+                    ):
+                        early_stop_reason = early_monitor.stop_reason
+                        break
                     if consecutive_invalid_tool_calls >= self.config.max_invalid_arg_recoveries:
                         failure_reason = "invalid_tool_arguments"
                         break
+                    provider_errors_recovered += 1
                     messages.append({"role": "user", "content": PROVIDER_ERROR_RECOVERY_PROMPT})
                     continue
                 if resp.status_code != 200:
@@ -3113,6 +3141,13 @@ class OllamaTargetAgent:
                     tool_result = executor.execute(name, args)
                     if prepared is not None and reliability_guard is not None:
                         tool_result = reliability_guard.review(prepared, tool_result)
+                if early_monitor is not None:
+                    status = tool_result.get("status")
+                    early_monitor.observe_tool(
+                        edited=name in ("apply_patch", "replace_lines", "replace_lines_v2")
+                        and status not in ("error", "failed", "skipped"),
+                        verification_failed=name == "run_tests" and status == "failed",
+                    )
                 gate_rec = adaptive_gate.observe_tool_result(name, args, tool_result, turn=turn)
                 if gate_rec is not None:
                     tool_result["hint"] = gate_rec["hint"]
@@ -3302,6 +3337,9 @@ class OllamaTargetAgent:
                     failure_reason = "no_repair_submitted"
             else:
                 failure_reason = "tests_failed"
+        if early_stop_reason is not None and integrity_verified and not success:
+            # Stopping never changes grading; it only names why a failed attempt ended.
+            failure_reason = early_stop_reason
 
         wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
         tool_time_ms = sum(event.duration_ms for event in tool_events)
@@ -3374,4 +3412,6 @@ class OllamaTargetAgent:
             tool_error_categories=dict(sorted(reliability_guard.stats.errors.items())) if reliability_guard else {},
             provider_errors_recovered=provider_errors_recovered,
             usage_upper_bound_tokens=usage_upper_bound_tokens,
+            early_stop_policy=STOP_POLICY_VERSION if early_monitor is not None else None,
+            early_stop_reason=early_stop_reason,
         )

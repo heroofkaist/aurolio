@@ -112,6 +112,8 @@ def prepare_benchmark_workspace(
         "adaptive_contextual_retrieval",
         "contextual_retrieval",
         "reliable_tools",
+        "early_stop",
+        "reliable_early_stop",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -271,6 +273,23 @@ def prepare_benchmark_workspace(
     raise ValueError(f"Unknown condition: {condition}")
 
 
+STAGE11B_STRATEGIES = {
+    "early_stop": "early_stop",
+    "reliable_tools": "tool_call_reliability",
+    "reliable_early_stop": "tool_call_reliability_with_early_stop",
+}
+
+
+def _stage11b_primary_treatment(conditions: Any) -> str | None:
+    """Pre-registered primary Stage 11B comparison: early_stop if present, else reliable_tools."""
+    for condition in ("early_stop", "reliable_tools", "reliable_early_stop"):
+        if condition in conditions:
+            return condition
+    return None
+
+
+EARLY_STOP_RUN_KEYS = ("early_stop_policy", "early_stop_reason")
+
 RELIABILITY_RUN_KEYS = (
     "tool_reliability",
     "tool_call_repairs",
@@ -284,9 +303,12 @@ RELIABILITY_RUN_KEYS = (
 
 def _reliability_fields(run: Any) -> dict[str, Any]:
     """Stage 11B telemetry, serialized only for runs recorded with the reliability layer."""
-    if not getattr(run, "tool_reliability", None):
-        return {}
-    return {key: getattr(run, key) for key in RELIABILITY_RUN_KEYS}
+    fields: dict[str, Any] = {}
+    if getattr(run, "tool_reliability", None):
+        fields.update({key: getattr(run, key) for key in RELIABILITY_RUN_KEYS})
+    if getattr(run, "early_stop_policy", None):
+        fields.update({key: getattr(run, key) for key in EARLY_STOP_RUN_KEYS})
+    return fields
 
 
 @dataclass(frozen=True)
@@ -1316,9 +1338,10 @@ class BenchmarkRunner:
                 )
             )
         )
-        if "reliable_tools" in summaries:
-            # Stage 11B: same environment and prompts as baseline, tool-call reliability layer enabled.
-            treatment_cond = "reliable_tools"
+        stage11b_primary = _stage11b_primary_treatment(summaries)
+        if stage11b_primary is not None:
+            # Stage 11B arms share the baseline environment and prompts; see _stage11b_primary_treatment.
+            treatment_cond = stage11b_primary
         tp_summary = summaries.get(treatment_cond)
 
         delta_vs_base: dict[str, Any] = {}
@@ -1588,8 +1611,8 @@ class BenchmarkRunner:
         }
 
         runtime_config = dict(protocol.runtime_config)
-        if treatment_cond == "reliable_tools":
-            overhead_info["strategy"] = "tool_call_reliability"
+        if treatment_cond in STAGE11B_STRATEGIES:
+            overhead_info["strategy"] = STAGE11B_STRATEGIES[treatment_cond]
 
         report = BenchmarkReport(
             model=protocol.target_model,
@@ -1670,11 +1693,12 @@ class BenchmarkRunner:
             protocol=protocol.to_dict(),
             protocol_hash=protocol.protocol_hash,
         )
-        if "reliable_tools" in protocol.conditions:
+        stage11b_decision = _stage11b_primary_treatment(protocol.conditions)
+        if stage11b_decision is not None:
             report = replace(
                 report,
-                selected_decision="reliable_tools",
-                selection_rationale="Frozen experiment protocol tool-call reliability evaluation",
+                selected_decision=stage11b_decision,
+                selection_rationale=f"Frozen experiment protocol Stage 11B {STAGE11B_STRATEGIES[stage11b_decision]} evaluation",
             )
         return report
 
