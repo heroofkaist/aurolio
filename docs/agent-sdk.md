@@ -148,6 +148,22 @@ if feedback is not None:
 
 Parse the full output, not a truncated copy: import and syntax errors appear at the end. In Aurolio's coding pilot, feedback changed the agent's behaviour but did not add repairs. See [Stage 11B, Part 3](research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback).
 
+## Keep agent edits parseable
+
+`guard_python_edit` checks a proposed file edit before you write it. It rejects edits that change nothing. For Python files that compiled before the edit, it re-indents a multi-line insert whose continuation lines lost the block's indentation, or rejects the edit with the error line when re-indenting does not help. It never changes an edit that already compiles.
+
+```python
+from aurolio.edit_guard import guard_python_edit
+
+decision = guard_python_edit("pkg/core.py", before, after)
+if decision.accepted:
+    Path("repo/pkg/core.py").write_text(decision.content)
+else:
+    tool_result = {"status": "error", "error": decision.message}
+```
+
+Measured effect in Aurolio's coding pilot: [Stage 11B, Part 4](research/stage11b_tool_reliability.md#part-4-edit-guard).
+
 ## Available interventions
 
 | Strategy | Adapter input |
