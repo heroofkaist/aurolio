@@ -397,7 +397,9 @@ class ProviderParseErrorRecoveryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def run_agent(self, condition: str, failures: int):
+    PARSE_ERROR = "error parsing tool call: raw={name: ...}, err=unexpected end of JSON input"
+
+    def run_agent(self, condition: str, failures: int, body: str = PARSE_ERROR):
         good = _scripted_model((
             ("read_file", {"path": "main.py"}),
             ("apply_patch", {"path": "main.py", "target": "x = 1\n", "replacement": "x = 2\n"}),
@@ -408,7 +410,7 @@ class ProviderParseErrorRecoveryTests(unittest.TestCase):
         def responder(request: httpx2.Request) -> httpx2.Response:
             state["n"] += 1
             if state["n"] <= failures:
-                return httpx2.Response(500, json={"error": "error parsing tool call: raw='{\"name\": ...', err=unexpected end of JSON input"})
+                return httpx2.Response(500, json={"error": body})
             return good(request)
 
         client = httpx2.Client(transport=httpx2.MockTransport(responder))
@@ -430,7 +432,7 @@ class ProviderParseErrorRecoveryTests(unittest.TestCase):
         run = self.run_agent("reliable_tools", failures=1)
         self.assertTrue(run.success, run.failure_reason)
         self.assertTrue(run.telemetry_complete)
-        self.assertEqual(run.provider_tool_parse_errors, 1)
+        self.assertEqual(run.provider_errors_recovered, 1)
         self.assertEqual(run.usage_upper_bound_tokens, 4096)
         self.assertEqual(run.tool_error_categories.get("PROVIDER_TOOL_PARSE_ERROR"), 1)
         self.assertEqual(run.input_tokens, 4096 + 3 * 50)
@@ -440,13 +442,24 @@ class ProviderParseErrorRecoveryTests(unittest.TestCase):
         run = self.run_agent("reliable_tools", failures=5)
         self.assertFalse(run.success)
         self.assertEqual(run.failure_reason, "invalid_tool_arguments")
-        self.assertEqual(run.provider_tool_parse_errors, 2)
+        self.assertEqual(run.provider_errors_recovered, 2)
+
+    def test_reliable_arm_recovers_from_aborted_generation(self) -> None:
+        run = self.run_agent("reliable_tools", failures=1, body="prediction aborted, token repeat limit reached")
+        self.assertTrue(run.success, run.failure_reason)
+        self.assertEqual(run.tool_error_categories.get("PROVIDER_GENERATION_ABORTED"), 1)
+
+    def test_other_provider_errors_stay_fail_closed(self) -> None:
+        run = self.run_agent("reliable_tools", failures=1, body="model runner has unexpectedly stopped")
+        self.assertFalse(run.success)
+        self.assertEqual(run.failure_reason, "ollama_http_500")
+        self.assertEqual(run.provider_errors_recovered, 0)
 
     def test_baseline_keeps_historical_fail_closed_behaviour(self) -> None:
         run = self.run_agent("baseline", failures=1)
         self.assertFalse(run.success)
         self.assertEqual(run.failure_reason, "ollama_http_500")
-        self.assertEqual(run.provider_tool_parse_errors, 0)
+        self.assertEqual(run.provider_errors_recovered, 0)
 
 
 class Stage11BProtocolTests(unittest.TestCase):
@@ -460,11 +473,12 @@ class Stage11BProtocolTests(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[1] / "benchmarks/protocols"
         for revision, name in ((1, "stage11b_tool_reliability_development.json"),
-                               (2, "stage11b_tool_reliability_development_v2.json")):
+                               (2, "stage11b_tool_reliability_development_v2.json"),
+                               (3, "stage11b_tool_reliability_development_v3.json")):
             frozen = ExperimentProtocol.from_dict(json.loads((root / name).read_text(encoding="utf-8")))
             self.assertEqual(frozen.protocol_hash, create_stage11b_tool_reliability_protocol(revision=revision).protocol_hash)
         built = create_stage11b_tool_reliability_protocol()
-        self.assertTrue(built.protocol_id.endswith("-v2"))
+        self.assertTrue(built.protocol_id.endswith("-v3"))
         self.assertEqual(built.conditions, ("baseline", "reliable_tools"))
         arms = built.to_dict()["canonical_prompts"]["arm_prompts"]
         self.assertEqual(arms["baseline"], arms["reliable_tools"])

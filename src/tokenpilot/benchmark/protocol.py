@@ -2105,14 +2105,17 @@ def create_stage11b_tool_reliability_protocol(
     tasks: Sequence[CodingTask] | None = None,
     model: str = "qwen2.5-coder:7b",
     model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
-    revision: int = 2,
+    revision: int = 3,
 ) -> ExperimentProtocol:
     """Create the frozen Stage 11B two-arm tool-reliability development protocol.
 
     Revision 1 was aborted by the runner after an Ollama HTTP 500 (the provider
     could not parse a model tool call). Revision 2 freezes the same tasks, arms,
     order and budgets for a fresh run of the harness that recovers from that
-    error in the reliable_tools arm. The two revisions are separate experiments.
+    error in the reliable_tools arm. Revision 2 stopped at the same attempt: the
+    actual provider error was an aborted generation (token repeat limit), not a
+    parse error. Revision 3 runs the harness that also recovers from aborted
+    generations. All revisions are separate experiments.
 
     Arms differ only in the tool-call reliability layer:
       - baseline: Stage 10F baseline prompts, tools, recovery and parser policies
@@ -2163,7 +2166,7 @@ def create_stage11b_tool_reliability_protocol(
         max_turns=8,
         timeout_seconds=35.0,
         allow_local_inference=True,
-        created_at="2026-12-01T00:00:00Z" if revision == 1 else "2026-12-01T01:00:00Z",
+        created_at={1: "2026-12-01T00:00:00Z", 2: "2026-12-01T01:00:00Z"}.get(revision, "2026-12-01T02:00:00Z"),
         system_prompt=STAGE9B_SYSTEM_PROMPT,
         user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         arm_prompts=arm_prompts,

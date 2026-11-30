@@ -277,7 +277,7 @@ RELIABILITY_RUN_KEYS = (
     "blocked_repeat_calls",
     "rejected_tool_calls",
     "tool_error_categories",
-    "provider_tool_parse_errors",
+    "provider_errors_recovered",
     "usage_upper_bound_tokens",
 )
 

@@ -141,7 +141,8 @@ RUN_ALLOWED_KEYS = frozenset({
     "blocked_repeat_calls",
     "rejected_tool_calls",
     "tool_error_categories",
-    "provider_tool_parse_errors",
+    "provider_errors_recovered",
+    "provider_tool_parse_errors",  # name used by the archived Stage 11B v2 bundle
     "usage_upper_bound_tokens",
     "accessed_navigation_artifact",
     "adaptive_gate_interventions",
@@ -700,7 +701,7 @@ def export_evidence_bundle(
                     k: r[k]
                     for k in (
                         "tool_reliability", "tool_call_repairs", "blocked_repeat_calls", "rejected_tool_calls",
-                        "tool_error_categories", "provider_tool_parse_errors", "usage_upper_bound_tokens",
+                        "tool_error_categories", "provider_errors_recovered", "usage_upper_bound_tokens",
                     )
                     if r.get("tool_reliability") and k in r
                 },

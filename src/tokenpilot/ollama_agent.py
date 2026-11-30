@@ -1717,7 +1717,7 @@ class CodingAgentRun:
     blocked_repeat_calls: int = 0
     rejected_tool_calls: int = 0
     tool_error_categories: dict[str, int] = field(default_factory=dict)
-    provider_tool_parse_errors: int = 0
+    provider_errors_recovered: int = 0
     usage_upper_bound_tokens: int = 0
 
 
@@ -1846,22 +1846,32 @@ def _validate_tool_call_shape(
     return {"name": name, "arguments": clean_args}
 
 
-PROVIDER_TOOL_PARSE_RECOVERY_PROMPT = (
-    "Your previous tool call could not be parsed: its arguments were not valid JSON. "
-    "Reply with exactly one tool call whose arguments are a single valid JSON object."
+PROVIDER_ERROR_RECOVERY_PROMPT = (
+    "Your previous response could not be used: the model runtime aborted it or could not parse its "
+    "tool call. Reply with exactly one short tool call whose arguments are a single valid JSON object."
 )
-_PROVIDER_TOOL_PARSE_PATTERN = re.compile(r"tool[ _]?call|pars(e|ing)", re.IGNORECASE)
+_RECOVERABLE_PROVIDER_ERRORS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"tool[ _]?call|pars(e|ing)", re.IGNORECASE), "PROVIDER_TOOL_PARSE_ERROR"),
+    (re.compile(r"repeat limit|prediction aborted", re.IGNORECASE), "PROVIDER_GENERATION_ABORTED"),
+)
 
 
-def _is_provider_tool_parse_error(resp: Any) -> bool:
-    """True when a non-200 Ollama response reports a failure to parse the model's tool call."""
+def _recoverable_provider_error(resp: Any) -> str | None:
+    """Category of a non-200 Ollama response that the model can recover from by retrying, else None.
+
+    Covers a tool call the runtime could not parse and a generation the runtime aborted
+    (for example after a token-repetition loop). Other HTTP errors stay fail-closed.
+    """
     if getattr(resp, "status_code", None) != 500:
-        return False
+        return None
     try:
         body = resp.text[:2000]
     except (AttributeError, UnicodeDecodeError):
-        return False
-    return bool(_PROVIDER_TOOL_PARSE_PATTERN.search(body))
+        return None
+    for pattern, category in _RECOVERABLE_PROVIDER_ERRORS:
+        if pattern.search(body):
+            return category
+    return None
 
 
 def _lenient_tool_call(name: Any, args: Any, default_path: str | None) -> dict[str, Any] | None:
@@ -2546,7 +2556,7 @@ class OllamaTargetAgent:
         concluded = False
         tests_passed = False
         total_recovery_attempts = 0
-        provider_tool_parse_errors = 0
+        provider_errors_recovered = 0
         usage_upper_bound_tokens = 0
         truncation_recovery_count = 0
         no_tool_recovery_count = 0
@@ -2612,22 +2622,24 @@ class OllamaTargetAgent:
             call_start = time.perf_counter()
             try:
                 resp = self.client.post("/api/chat", json=payload, timeout=call_timeout)
-                if (
-                    resp.status_code != 200
+                provider_error = (
+                    _recoverable_provider_error(resp)
+                    if resp.status_code != 200
                     and reliability_guard is not None
                     and max_context_tokens_per_turn is not None
-                    and _is_provider_tool_parse_error(resp)
-                ):
-                    # Stage 11B: the provider could not parse the model's tool call. Treat it as an
-                    # invalid tool call, charge the full reserved context window as an upper bound on
-                    # the unreported usage, and ask the model for one well-formed call.
-                    provider_tool_parse_errors += 1
+                    else None
+                )
+                if provider_error is not None:
+                    # Stage 11B: the runtime aborted the generation or could not parse the model's
+                    # tool call. Treat it as an invalid tool call, charge the full reserved context
+                    # window as an upper bound on the unreported usage, and ask for one short call.
+                    provider_errors_recovered += 1
                     usage_upper_bound_tokens += max_context_tokens_per_turn
                     total_input_tokens += max_context_tokens_per_turn
                     failed_tool_calls += 1
                     consecutive_invalid_tool_calls += 1
                     total_recovery_attempts += 1
-                    reliability_guard.stats.errors["PROVIDER_TOOL_PARSE_ERROR"] += 1
+                    reliability_guard.stats.errors[provider_error] += 1
                     turn_diagnostics.append(
                         TurnDiagnostic(
                             turn_index=turn,
@@ -2640,15 +2652,15 @@ class OllamaTargetAgent:
                             output_tokens=0,
                             response_duration_ms=round((time.perf_counter() - call_start) * 1000.0, 2),
                             has_thinking=False,
-                            stop_reason="provider_tool_parse_error",
+                            stop_reason=provider_error.lower(),
                             is_recovery=True,
-                            recovery_for="provider_tool_parse_error",
+                            recovery_for=provider_error.lower(),
                         )
                     )
                     if consecutive_invalid_tool_calls >= self.config.max_invalid_arg_recoveries:
                         failure_reason = "invalid_tool_arguments"
                         break
-                    messages.append({"role": "user", "content": PROVIDER_TOOL_PARSE_RECOVERY_PROMPT})
+                    messages.append({"role": "user", "content": PROVIDER_ERROR_RECOVERY_PROMPT})
                     continue
                 if resp.status_code != 200:
                     if max_context_tokens_per_turn is not None:
@@ -3360,6 +3372,6 @@ class OllamaTargetAgent:
             blocked_repeat_calls=reliability_guard.stats.blocked_repeats if reliability_guard else 0,
             rejected_tool_calls=reliability_guard.stats.rejected_calls if reliability_guard else 0,
             tool_error_categories=dict(sorted(reliability_guard.stats.errors.items())) if reliability_guard else {},
-            provider_tool_parse_errors=provider_tool_parse_errors,
+            provider_errors_recovered=provider_errors_recovered,
             usage_upper_bound_tokens=usage_upper_bound_tokens,
         )
