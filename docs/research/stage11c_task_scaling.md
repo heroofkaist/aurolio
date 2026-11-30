@@ -70,6 +70,8 @@ The pipeline works end to end. Mined tasks pass protocol freezing and the hash c
 
 ## Next steps
 
+**Update:** [Stage 11D](stage11d_stronger_model.md) ran Qwen2.5-Coder 14B on the 47 validation tasks. Both arms verified 0 of 47, and early stopping cut tokens by 57%. Next are single-factor follow-ups on the turn budget, the task description and the model.
+
 - Run the Stage 11B stronger-model protocol on mined training and validation tasks, to get a baseline that actually repairs something. That is the exit criterion Stage 11B could not meet with the 7B model.
 - Use validation tasks to confirm early stopping and the edit guard out of sample.
 - Freeze an evaluation protocol on the 45 holdout tasks only after those choices are fixed.
