@@ -19,7 +19,7 @@ _Last updated 2026-12-01. This file was previously `METHOD_PROVENANCE.md` in the
 
 - **Idea used.** Optimize the harness around an existing agent without changing the model. The abstract does not name individual techniques. The topics below come from Sections 2 and 4 of v1, reviewed on 2026-11-13 (see [`research/decision_log.md`](../../research/decision_log.md)): metadata-assisted search, repository navigation, and tool-output compaction.
 - **Implemented by Aurolio.** A metadata catalog and inverted term-postings navigation (distinct local retrieval strategies); conservative JSON tool-output whitespace compaction with semantic-equivalence checks; exact deduplication of context blocks and tool definitions in the SDK.
-- **Aurolio experiments.** Stage 9B (navigation index, negative), Stage 11A (selective context deduplication: 26.0% fewer input tokens and 20.3% lower estimated cost per success on 18 generated lookup tasks, one 7B model, zero paired regressions).
+- **Aurolio experiments.** Stage 11B (tool-call reliability layer: no invalid-argument aborts and twice the applied patches, but no added verified repairs on 3 development tasks), Stage 9B (navigation index, negative), Stage 11A (selective context deduplication: 26.0% fewer input tokens and 20.3% lower estimated cost per success on 18 generated lookup tasks, one 7B model, zero paired regressions).
 - **Relation to original results.** Not a code reproduction. Byte reduction from compaction is not assumed to equal token reduction. The paper's reported "up to 35%" reduction is not an Aurolio result.
 
 ### Beyond Prompts — Zhao et al. (EMNLP 2026 Findings); airbnb/agent-harness-optimizer

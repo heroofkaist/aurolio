@@ -14,6 +14,7 @@ All runs below used local models through Ollama, with paired conditions, exact o
 
 | Stage | Question | Result |
 | --- | --- | --- |
+| [11B](docs/research/stage11b_tool_reliability.md) | Does a tool-call reliability layer make the 7B coding agent a usable baseline? | Not yet. On 3 development tasks (12 attempts) it removed every invalid-argument abort and doubled localized targets and applied patches (2→4 of 6), but verified repairs stayed at 2/6 and cost per repair rose 3.3×. The layer stays off by default. |
 | [11A](docs/research/stage11a_learned_context_policy.md) | Can context be cut before a model call without losing answers? | On 18 held-out lookup tasks (Qwen2.5-Coder 7B), selective compaction cut input tokens by 26.0% and estimated cost per success by 20.3%, with zero paired regressions. Compacting every case cut more tokens but broke 7 of 18 answers. A learned gate chose the same inputs as a simple hand-written rule, so it is not adopted. |
 | [11A diagnostic](docs/research/stage11a_learned_context_policy.md#qwen3-output-format-diagnostic) | Why did Qwen3 4B fail every task? | All 36 unconstrained attempts hit the output-token limit. A JSON output schema raised full-context accuracy from 0/18 to 10/18 under the same limit. |
 | [10G](docs/research/stage10g_sealed_holdout.md) | Do retrieval aids help a 7B model repair real code? | Sealed 7-task pilot, 42 attempts. Baseline 0/14 verified repairs, both retrieval arms 2/14. 12 of 14 baseline attempts ended at the tool-error recovery limit, which makes tool-call reliability the next target. |
@@ -62,6 +63,16 @@ printf '%s\n' '["The return window is 30 days.","The return window is 30 days."]
 ```
 
 `compact-context` accepts a JSON array of context blocks and writes the compacted array to stdout. It keeps blocks marked `"pinned": true` and preserves the order and exact text of retained blocks. Pass a file path to use it in a pipeline, or call `aurolio.compact_context` from Python. [CLI and Python examples](docs/agent-sdk.md#compact-context-before-a-model-call)
+
+### Make tool calls reliable and diagnose failures
+
+`aurolio.ToolCallGuard` repairs unambiguous tool calls, resolves paths against the workspace, returns typed errors with hints, and blocks repeated calls. [SDK guide](docs/agent-sdk.md#make-tool-calls-reliable)
+
+```bash
+aurolio diagnose-runs benchmarks/evidence/stage10g_sealed_readiness
+```
+
+`diagnose-runs` summarises why recorded attempts failed: failure reasons, failed tool-call rate, recovery turns, repeated actions, and typed tool errors.
 
 ### Evaluate your own tasks with Ollama
 
@@ -211,4 +222,4 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 
 ## Roadmap
 
-The next stage is agent reliability (11B): Stage 10G showed that 12 of 14 baseline coding attempts ended at the tool-error recovery limit, so cost per success cannot be measured until the baseline works. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).
+Stage 11B added a tool-call reliability layer (`aurolio.ToolCallGuard`, `aurolio diagnose-runs`). It fixed the tool interface but did not raise verified repairs, so the next step is stopping hopeless attempts early and improving repair quality after localization. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).
