@@ -21,6 +21,17 @@ All runs below used local models through Ollama, with paired conditions, exact o
 
 Larger, independently graded cohorts are needed before any of these numbers can support a savings claim. See the [validation plan](docs/research/aurolio_validation_plan.md).
 
+## Research foundation
+
+Aurolio builds on published work on agent environments ([EnvOpt](https://arxiv.org/abs/2611.07372)), harness optimization ([Agency](https://arxiv.org/abs/2611.12122), [Beyond Prompts](https://github.com/airbnb/agent-harness-optimizer)), experience reuse ([Evolver](https://arxiv.org/abs/2611.07595)), and evidence-linked memory ([WikiTrace](https://arxiv.org/abs/2611.14320)). These works are sources of ideas and planned baselines. Aurolio has not reproduced them, and their reported results are not Aurolio results.
+
+The hypothesis Aurolio tests is that a cost-aware controller deciding **whether, which, and how much** optimization to apply per task beats both doing nothing and applying any single optimization everywhere, once its own overhead is counted. Prior work on similar controllers has not yet been systematically surveyed, so this is not a novelty claim.
+
+- [Research foundation](docs/research/research_foundation.md): what each work contributes and where it is used
+- [Related work and hypothesis](docs/research/related_work.md)
+- [Method provenance](docs/research/method_provenance.md): what Aurolio implemented itself and how results compare
+- [All stage reports](docs/research/README.md) and [BibTeX](docs/research/references.bib)
+
 ## Installation
 
 Requires Python 3.11 or newer.
@@ -200,9 +211,4 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 
 ## Roadmap
 
-Stage 10G completed a sealed seven-task coding pilot with 42 attempts. Both recovery arms solved 2 of 14 attempts and the baseline solved 0 of 14, leaving cost per successful baseline task undefined. Larger holdouts, comparable baseline performance, and cross-model runs are needed to establish savings. See the [sealed pilot report](docs/research/stage10g_sealed_holdout.md) and [validation plan](docs/research/aurolio_validation_plan.md).
-
-- Enable researcher-provider experiments only after separate authorization, audited budgets and pricing, and controlled offline validation.
-- Compare standard and optimized environments using identical tasks, settings, and evaluation criteria.
-- Measure optimization overhead and report amortized savings only when task quality and cost data are complete.
-- Expand evaluation beyond synthetic fixtures before making performance claims.
+The next stage is agent reliability (11B): Stage 10G showed that 12 of 14 baseline coding attempts ended at the tool-error recovery limit, so cost per success cannot be measured until the baseline works. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).
