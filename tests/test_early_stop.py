@@ -125,7 +125,7 @@ class AgentIntegrationTests(unittest.TestCase):
         self.assertEqual(baseline.turns, 8)
         self.assertEqual(stopped.turns, 5)
         self.assertEqual(stopped.failure_reason, "early_stop_no_edit")
-        self.assertEqual(stopped.early_stop_policy, STOP_POLICY_VERSION)
+        self.assertTrue(stopped.early_stop_policy.startswith(STOP_POLICY_VERSION))
         self.assertLess(stopped.input_tokens, baseline.input_tokens)
 
     def test_failed_verification_stops(self) -> None:

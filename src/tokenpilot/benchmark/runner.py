@@ -114,6 +114,8 @@ def prepare_benchmark_workspace(
         "reliable_tools",
         "early_stop",
         "reliable_early_stop",
+        "retry_early_stop",
+        "feedback_early_stop",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -274,6 +276,8 @@ def prepare_benchmark_workspace(
 
 
 STAGE11B_STRATEGIES = {
+    "feedback_early_stop": "structured_test_feedback_with_early_stop",
+    "retry_early_stop": "second_patch_with_early_stop",
     "early_stop": "early_stop",
     "reliable_tools": "tool_call_reliability",
     "reliable_early_stop": "tool_call_reliability_with_early_stop",
@@ -281,7 +285,9 @@ STAGE11B_STRATEGIES = {
 
 
 def _stage11b_primary_treatment(conditions: Any) -> str | None:
-    """Pre-registered primary Stage 11B comparison: early_stop if present, else reliable_tools."""
+    """Pre-registered primary Stage 11B treatment: feedback_early_stop, else early_stop, else reliable_tools."""
+    if "feedback_early_stop" in conditions:
+        return "feedback_early_stop"
     for condition in ("early_stop", "reliable_tools", "reliable_early_stop"):
         if condition in conditions:
             return condition
@@ -289,6 +295,7 @@ def _stage11b_primary_treatment(conditions: Any) -> str | None:
 
 
 EARLY_STOP_RUN_KEYS = ("early_stop_policy", "early_stop_reason")
+TEST_FEEDBACK_RUN_KEYS = ("test_feedback", "test_feedback_count")
 
 RELIABILITY_RUN_KEYS = (
     "tool_reliability",
@@ -308,6 +315,8 @@ def _reliability_fields(run: Any) -> dict[str, Any]:
         fields.update({key: getattr(run, key) for key in RELIABILITY_RUN_KEYS})
     if getattr(run, "early_stop_policy", None):
         fields.update({key: getattr(run, key) for key in EARLY_STOP_RUN_KEYS})
+    if getattr(run, "test_feedback", None):
+        fields.update({key: getattr(run, key) for key in TEST_FEEDBACK_RUN_KEYS})
     return fields
 
 
