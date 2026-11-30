@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -33,6 +34,7 @@ from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor, StopPolicy
 from aurolio.test_feedback import FEEDBACK_VERSION, build_test_feedback
 
 from .optimization.adaptive_navigation import AdaptiveNavigationGate
+from .sandbox import sandbox_prefix, untrusted_python_command
 from .tools import ToolEvent, _arguments_sha256
 
 logger = logging.getLogger(__name__)
@@ -883,6 +885,9 @@ class CodingToolExecutor:
         self.keep_full_test_output = False
         # Stage 11B edit guard: check apply_patch results before writing them.
         self.edit_guard = False
+        # Stage 11C: run third-party (mined) task tests inside the process sandbox.
+        self.sandbox_tests = False
+        self.sandbox_tmp: Path | None = None
         self.edit_guard_stats: dict[str, int] = {"reindented": 0, "rejected": 0}
 
     def set_turn(self, turn_index: int) -> None:
@@ -1595,9 +1600,15 @@ class CodingToolExecutor:
             "ALL_PROXY": "",
             "NO_PROXY": "*",
         }
+        argv = list(self.allowlisted_test_command)
+        if self.sandbox_tests:
+            if self.sandbox_tmp is None:
+                raise RuntimeError("sandboxed test runs need a scratch directory")
+            env.update(TMPDIR=str(self.sandbox_tmp), HOME=str(self.sandbox_tmp))
+            argv = sandbox_prefix([self.workspace_root, self.sandbox_tmp]) + untrusted_python_command(argv)
         try:
             proc = subprocess.run(
-                list(self.allowlisted_test_command),
+                argv,
                 check=False,
                 cwd=str(self.workspace_root),
                 env=env,
@@ -2411,6 +2422,7 @@ class OllamaTargetAgent:
         allowed_source_prefixes: Sequence[str] | None = None,
         trusted_test_source: Path | None = None,
         sealed_grader: Callable[[Path], str] | None = None,
+        sandbox_tests: bool = False,
         repetition: int = 1,
         attempt_id: str | None = None,
         split: str = "holdout",
@@ -2517,6 +2529,9 @@ class OllamaTargetAgent:
         test_feedback_enabled = condition in TEST_FEEDBACK_CONDITIONS
         test_feedback_count = 0
         executor.keep_full_test_output = test_feedback_enabled
+        executor.sandbox_tests = sandbox_tests
+        sandbox_scratch = tempfile.TemporaryDirectory(prefix="aurolio-sandbox-") if sandbox_tests else None
+        executor.sandbox_tmp = Path(sandbox_scratch.name) if sandbox_scratch is not None else None
         executor.edit_guard = condition in EDIT_GUARD_CONDITIONS
 
         reliability_guard: ToolCallGuard | None = None
@@ -3355,8 +3370,13 @@ class OllamaTargetAgent:
                 failure_reason = "sealed_grader_error"
         else:
             try:
+                grade_argv = list(test_command)
+                if sandbox_scratch is not None:
+                    scratch = Path(sandbox_scratch.name)
+                    env.update(TMPDIR=str(scratch), HOME=str(scratch))
+                    grade_argv = sandbox_prefix([workspace, scratch]) + untrusted_python_command(grade_argv)
                 grade_proc = subprocess.run(
-                    list(test_command),
+                    grade_argv,
                     check=False,
                     cwd=str(workspace),
                     env=env,
@@ -3397,6 +3417,8 @@ class OllamaTargetAgent:
             # Stopping never changes grading; it only names why a failed attempt ended.
             failure_reason = early_stop_reason
 
+        if sandbox_scratch is not None:
+            sandbox_scratch.cleanup()
         wall_clock_ms = (time.perf_counter() - start_wall) * 1000.0
         tool_time_ms = sum(event.duration_ms for event in tool_events)
 

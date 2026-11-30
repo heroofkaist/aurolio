@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -173,6 +174,17 @@ class FrozenAttemptSpec:
         )
 
 
+def _mined_task_source(task_id: str) -> Path | None:
+    """Snapshot directory of a mined (Stage 11C) task, or None for hand-built tasks."""
+    from .tasks import get_task_by_id
+
+    try:
+        task = get_task_by_id(task_id)
+    except KeyError:
+        return None
+    return task.repo_source if task.task_type == "test_driven_repair" else None
+
+
 def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
     """Resolve relative test path and compute its SHA-256 hash from repository source."""
     if task.sealed_grader is not None:
@@ -182,6 +194,18 @@ def compute_task_test_sha256(task: CodingTask) -> tuple[str, str]:
     test_mod = task.test_command[3] if len(task.test_command) > 3 else ""
     test_rel = test_mod.replace(".", "/") + ".py"
     test_path = task.repo_source / test_rel
+    if not test_path.is_file():
+        # Mined tasks pass full unittest ids (module.Class.method); use the first that resolves to a file.
+        for arg in task.test_command[1:]:
+            parts = arg.split(".") if re.fullmatch(r"[A-Za-z_][\w.]*", arg) else []
+            while len(parts) > 1:
+                candidate = "/".join(parts) + ".py"
+                if (task.repo_source / candidate).is_file():
+                    test_rel, test_path = candidate, task.repo_source / candidate
+                    break
+                parts.pop()
+            if test_path.is_file():
+                break
     if not test_path.is_file():
         raise FileNotFoundError(f"Trusted test source not found for task '{task.task_id}' at: {test_path}")
     test_hash = hashlib.sha256(test_path.read_bytes()).hexdigest()
@@ -561,7 +585,11 @@ class ExperimentProtocol:
                     violations.extend(self.validate_task_spec(task))
                 continue
             repo_dir = None
-            if repo_sources and t_spec.repo_name in repo_sources:
+            mined_source = _mined_task_source(t_spec.task_id)
+            if mined_source is not None:
+                # Mined tasks share a repository name but each has its own pinned snapshot.
+                repo_dir = mined_source
+            elif repo_sources and t_spec.repo_name in repo_sources:
                 repo_dir = repo_sources[t_spec.repo_name]
             elif t_spec.repo_name == "tinydb":
                 repo_dir = TINYDB_REPO_SOURCE
@@ -2509,4 +2537,78 @@ def create_stage11b_stronger_model_protocol(
         max_total_tokens=300_000,
         max_context_tokens_per_turn=4096,
         max_compute_cost_usd=Decimal("2.00"),
+    )
+
+
+def stage11c_smoke_task_ids(catalog: dict[str, Any], per_repo: int = 2, total: int = 4) -> list[str]:
+    """Deterministic smoke selection: training-split behavior tasks, round-robin across repositories."""
+    by_repo: dict[str, list[str]] = {}
+    for entry in sorted(catalog["tasks"], key=lambda e: e["task_id"]):
+        if entry["split"] == "training" and entry.get("defect_kind") == "behavior":
+            by_repo.setdefault(entry["repo"], []).append(entry["task_id"])
+    chosen: list[str] = []
+    for round_index in range(per_repo):
+        for repo in sorted(by_repo):
+            if round_index < len(by_repo[repo]) and len(chosen) < total:
+                chosen.append(by_repo[repo][round_index])
+    return chosen
+
+
+def create_stage11c_mined_smoke_protocol(
+    tasks: Sequence[CodingTask],
+    model: str = "qwen2.5-coder:7b",
+    model_digest: str | None = "dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364",
+) -> ExperimentProtocol:
+    """Stage 11C end-to-end smoke protocol on mined tasks: baseline vs guarded_early_stop.
+
+    Checks that mined tasks run through the frozen-protocol runner, sandboxed test
+    execution, independent grading and evidence export. Descriptive only.
+    """
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+    conditions = ("baseline", "guarded_early_stop")
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+    exec_order = [
+        (task.task_id, conditions[(index + offset) % len(conditions)], 1)
+        for index, task in enumerate(tasks)
+        for offset in range(len(conditions))
+    ]
+    return build_experiment_protocol(
+        protocol_id="protocol-stage11c-mined-smoke-rep1",
+        tasks=list(tasks),
+        conditions=conditions,
+        repetitions=1,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=8,
+        timeout_seconds=35.0,
+        allow_local_inference=True,
+        created_at="2026-12-01T08:00:00Z",
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=1,
+        max_no_tool_recoveries=2,
+        max_invalid_arg_recoveries=2,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=1200.0,
+        max_total_tokens=200_000,
+        max_context_tokens_per_turn=4096,
+        max_compute_cost_usd=Decimal("1.00"),
     )

@@ -644,6 +644,7 @@ class BenchmarkRunner:
                         allowed_source_prefixes=task_allowed_prefixes,
                         trusted_test_source=task_test_source,
                         sealed_grader=private.grade if private else None,
+                        sandbox_tests=getattr(task, "task_type", "") == "test_driven_repair",
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,

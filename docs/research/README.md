@@ -16,6 +16,7 @@ Reports are listed newest first. Early reports use the former name TokenPilot. H
 
 | Stage | Report | Question |
 | --- | --- | --- |
+| 11C | [Task set scaling](stage11c_task_scaling.md) | Can test-verified repair tasks be mined automatically from upstream history? |
 | 11B | [Tool-call reliability, early stopping, test feedback, edit guard](stage11b_tool_reliability.md) | Can harness changes make the 7B coding agent a usable baseline, and which of them lower cost per success? |
 | 11A | [Supervised context selection](stage11a_learned_context_policy.md) | Can a learned gate decide when to compact context? |
 | 10G | [Sealed holdout](stage10g_sealed_holdout.md) | Do retrieval aids help a 7B model repair real code? |
