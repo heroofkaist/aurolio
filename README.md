@@ -212,7 +212,3 @@ PYTHONPATH=src python -m tokenpilot.cli demo
 ## Roadmap
 
 The next stage is agent reliability (11B): Stage 10G showed that 12 of 14 baseline coding attempts ended at the tool-error recovery limit, so cost per success cannot be measured until the baseline works. Later stages cover context, tool, and cache optimization, environment evolution, experience learning, an adaptive controller, and a validation study with 100+ tasks across several model families. Targets and exit criteria for every stage are in [ROADMAP.md](ROADMAP.md).
-
-## Citing
-
-If you use Aurolio, please cite it with the metadata in [CITATION.cff](CITATION.cff), and cite the works it builds on from [references.bib](docs/research/references.bib).
