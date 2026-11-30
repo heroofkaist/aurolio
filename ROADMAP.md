@@ -74,7 +74,7 @@ Remove the main cause of failed runs so later stages have a baseline worth optim
 **Exit:** a baseline whose success rate on development tasks is high enough for cost per success to be defined and compared.
 **Research basis:** Agency.
 
-**Status (2026-12-01):** the [tool-reliability pilot](docs/research/stage11b_tool_reliability.md) did not raise verified repairs. [Early stopping](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) cut compute per verified repair by 64% with no repairs lost on 5 development tasks. The exit criterion is not met yet. Remaining work: improve repair quality after a failed patch, and confirm early stopping on independent tasks.
+**Status (2026-12-01):** the [tool-reliability pilot](docs/research/stage11b_tool_reliability.md) did not raise verified repairs. [Early stopping](docs/research/stage11b_tool_reliability.md#part-2-early-stopping) cut compute per verified repair by 64% with no repairs lost on 5 development tasks. [Structured test feedback](docs/research/stage11b_tool_reliability.md#part-3-structured-test-failure-feedback) changed agent behaviour but added no repairs; the failing patch broke on indentation. The exit criterion is not met yet. Remaining work: an edit guard (re-indent multi-line replacements, compile check before write, reject no-op edits), and confirming early stopping on independent tasks.
 
 ### Stage 12 — Context optimization
 
