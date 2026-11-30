@@ -30,7 +30,7 @@ $C_{\text{total}}$ counts every cost: failed attempts and retries, optimizer and
 | Offline evidence verifier | Implemented | 10 automated audits; see [README](README.md#verify-benchmark-evidence) |
 | Local dashboard | Implemented | `aurolio dashboard` |
 | Context optimization | First positive pilot | [Stage 11A](docs/research/stage11a_learned_context_policy.md): 26.0% fewer input tokens, 20.3% lower estimated cost per success, 18 generated tasks, one 7B model |
-| Early stopping | Passed development gate, opt-in | [Stage 11B part 2](docs/research/stage11b_tool_reliability.md#part-2-early-stopping): same verified repairs, 55% fewer tokens, 64% lower compute per repair on 5 development tasks |
+| Early stopping | Passed on hand-built tasks; loses late repairs on mined tasks ([11D](docs/research/stage11d_stronger_model.md#turn-budget-follow-up-8-vs-20-turns)) | [Stage 11B part 2](docs/research/stage11b_tool_reliability.md#part-2-early-stopping): same verified repairs, 55% fewer tokens, 64% lower compute per repair on 5 development tasks |
 | Edit guard | Implemented, recommended with early stopping | [Stage 11B part 4](docs/research/stage11b_tool_reliability.md#part-4-edit-guard): no cost, keeps files parseable, no added repairs |
 | Task set | 153 mined tasks + 12 hand-built | [Stage 11C](docs/research/stage11c_task_scaling.md): red/green-verified upstream fixes from 5 repositories, 45 repository-disjoint holdout, sandboxed test execution |
 | Stronger-model baseline | 14B: 3/5 hand-built, 0/47 mined | [Stage 11D](docs/research/stage11d_stronger_model.md): Stage 11B exit criterion met; mined tasks still unsolved |
