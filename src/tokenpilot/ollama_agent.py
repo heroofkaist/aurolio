@@ -12,7 +12,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +20,14 @@ from typing import Any, Self
 from urllib.parse import urlparse
 
 import httpx2
+
+from aurolio.reliability import (
+    ARGUMENT_ALIASES,
+    RELIABILITY_VERSION,
+    ToolCallGuard,
+    canonical_tool_name,
+    coding_tool_specs,
+)
 
 from .optimization.adaptive_navigation import AdaptiveNavigationGate
 from .tools import ToolEvent, _arguments_sha256
@@ -759,6 +767,7 @@ class OllamaAgentConfig:
     model_spec: ModelSpec | None = None
     pinned_digest: str | None = None
     runtime_version: str | None = None
+    tool_reliability: str | None = None
 
     @classmethod
     def from_model_spec(cls, spec: ModelSpec, **overrides: Any) -> OllamaAgentConfig:
@@ -804,6 +813,10 @@ class OllamaAgentConfig:
             raise ValueError("recovery_policy_version must be a non-empty string")
         if not self.parser_policy_version or not self.parser_policy_version.strip():
             raise ValueError("parser_policy_version must be a non-empty string")
+        if self.tool_reliability not in (None, RELIABILITY_VERSION):
+            raise ValueError(
+                f"tool_reliability must be None or {RELIABILITY_VERSION!r}, got {self.tool_reliability!r}"
+            )
 
 
 def compute_workspace_manifest(root: Path) -> dict[str, str]:
@@ -1699,6 +1712,11 @@ class CodingAgentRun:
     adaptive_gate_overhead_ms: float = 0.0
     adaptive_gate_strategy: str = "none"
     adaptive_gate_triggered: bool = False
+    tool_reliability: str | None = None
+    tool_call_repairs: int = 0
+    blocked_repeat_calls: int = 0
+    rejected_tool_calls: int = 0
+    tool_error_categories: dict[str, int] = field(default_factory=dict)
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
@@ -1770,12 +1788,19 @@ def _validate_tool_call_shape(
     name: str,
     args: Any,
     default_path: str | None = None,
+    repair: bool = False,
 ) -> dict[str, Any] | None:
     """Validate tool name allowlist and parameter argument shapes prior to execution.
 
     Fails closed (returns None) on unknown names, missing required parameters,
     unrecognized extra parameters, or type mismatches (rejecting bool for int).
+
+    With ``repair`` (Stage 11B tool reliability), a call that names a tool is kept
+    even when its shape is wrong. ``ToolCallGuard`` then repairs it or returns a
+    typed error to the model instead of silently discarding the call.
     """
+    if repair:
+        return _lenient_tool_call(name, args, default_path)
     if name not in TOOL_PARAM_SCHEMAS:
         return None
     if not isinstance(args, dict):
@@ -1819,7 +1844,28 @@ def _validate_tool_call_shape(
     return {"name": name, "arguments": clean_args}
 
 
-def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[dict[str, Any]]:
+def _lenient_tool_call(name: Any, args: Any, default_path: str | None) -> dict[str, Any] | None:
+    if not isinstance(name, str) or not name.strip():
+        return None
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except json.JSONDecodeError:
+            args = {}
+    clean_args = dict(args) if isinstance(args, Mapping) else {}
+    canonical = canonical_tool_name(name, TOOL_PARAM_SCHEMAS)
+    if (
+        canonical in ("apply_patch", "replace_lines", "replace_lines_v2")
+        and default_path
+        and not any(k in clean_args for k in ("path", *ARGUMENT_ALIASES["path"]))
+    ):
+        clean_args["path"] = default_path
+    return {"name": name, "arguments": clean_args}
+
+
+def _extract_pythonic_calls(
+    text: str, default_path: str | None = None, repair: bool = False
+) -> list[dict[str, Any]]:
     """Extract and validate Python function call syntax for allowlisted tools on a single standalone command.
 
     Fails closed if the text contains illustrative prose, example indicators,
@@ -1860,7 +1906,7 @@ def _extract_pythonic_calls(text: str, default_path: str | None = None) -> list[
                 for kw in parsed.body.keywords:
                     if kw.arg:
                         args[kw.arg] = ast.literal_eval(kw.value)
-                validated = _validate_tool_call_shape(name, args, default_path=default_path)
+                validated = _validate_tool_call_shape(name, args, default_path=default_path, repair=repair)
                 if validated is not None:
                     return [{"function": validated}]
     except (SyntaxError, ValueError, TypeError, AttributeError) as err:
@@ -1874,6 +1920,7 @@ def _extract_tool_calls(
     default_path: str | None = None,
     *,
     include_origin: bool = False,
+    repair: bool = False,
 ) -> list[dict[str, Any]]:
     """Extract tool calls from native Ollama message or delimited explicit fallbacks only.
 
@@ -1901,7 +1948,7 @@ def _extract_tool_calls(
                     args = json.loads(args)
                 except (json.JSONDecodeError, TypeError, ValueError):
                     return []
-            validated = _validate_tool_call_shape(name, args, default_path=default_path)
+            validated = _validate_tool_call_shape(name, args, default_path=default_path, repair=repair)
             if validated is None:
                 return []
             call_entry: dict[str, Any] = {
@@ -1954,7 +2001,7 @@ def _extract_tool_calls(
                         args = json.loads(args)
                     except (json.JSONDecodeError, TypeError, ValueError):
                         args = {}
-                validated = _validate_tool_call_shape(name, args, default_path=default_path)
+                validated = _validate_tool_call_shape(name, args, default_path=default_path, repair=repair)
                 if validated is not None:
                     res = {"id": "call", "function": validated}
                     if include_origin:
@@ -2020,14 +2067,14 @@ def _extract_tool_calls(
         if data.get("name") in TOOL_PARAM_SCHEMAS:
             name = data["name"]
             args = data.get("arguments", {})
-            validated = _validate_tool_call_shape(name, args, default_path=default_path)
+            validated = _validate_tool_call_shape(name, args, default_path=default_path, repair=repair)
             if validated is not None:
                 res = {"id": "call", "function": validated}
                 if include_origin:
                     res["origin"] = "text_envelope"
                 return [res]
         elif "path" in data and "target" in data and "replacement" in data:
-            validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path)
+            validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path, repair=repair)
             if validated is not None:
                 res = {"id": "call", "function": validated}
                 if include_origin:
@@ -2035,7 +2082,7 @@ def _extract_tool_calls(
                 return [res]
         elif "target" in data and "replacement" in data and default_path:
             data["path"] = default_path
-            validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path)
+            validated = _validate_tool_call_shape("apply_patch", data, default_path=default_path, repair=repair)
             if validated is not None:
                 res = {"id": "call", "function": validated}
                 if include_origin:
@@ -2044,7 +2091,7 @@ def _extract_tool_calls(
         elif "start_line" in data and "end_line" in data and "replacement" in data and "expected_file_sha256" in data:
             if "path" not in data and default_path:
                 data["path"] = default_path
-            validated = _validate_tool_call_shape("replace_lines", data, default_path=default_path)
+            validated = _validate_tool_call_shape("replace_lines", data, default_path=default_path, repair=repair)
             if validated is not None:
                 res = {"id": "call", "function": validated}
                 if include_origin:
@@ -2053,7 +2100,7 @@ def _extract_tool_calls(
         elif "start_line" in data and "end_line" in data and "replacement" in data and "file_ref" in data:
             if "path" not in data and default_path:
                 data["path"] = default_path
-            validated = _validate_tool_call_shape("replace_lines_v2", data, default_path=default_path)
+            validated = _validate_tool_call_shape("replace_lines_v2", data, default_path=default_path, repair=repair)
             if validated is not None:
                 res = {"id": "call", "function": validated}
                 if include_origin:
@@ -2062,7 +2109,7 @@ def _extract_tool_calls(
         return []
 
     # Try parsing block content as Pythonic call
-    py_calls = _extract_pythonic_calls(block_inner, default_path=default_path)
+    py_calls = _extract_pythonic_calls(block_inner, default_path=default_path, repair=repair)
     if py_calls:
         res = {"id": "call", "function": py_calls[0]["function"]}
         if include_origin:
@@ -2209,7 +2256,12 @@ class CodingAgentModelAdapter:
 
         msg = data.get("message", {})
         content = msg.get("content", "") or ""
-        tool_calls = _extract_tool_calls(msg, default_path=default_path, include_origin=True)
+        tool_calls = _extract_tool_calls(
+            msg,
+            default_path=default_path,
+            include_origin=True,
+            repair=bool(self.config.tool_reliability),
+        )
         has_thinking = bool(msg.get("thinking")) or ("<think>" in content)
 
         return ModelResponse(
@@ -2380,6 +2432,13 @@ class OllamaTargetAgent:
                 s for s in CODING_TOOL_SCHEMAS
                 if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
             ]
+
+        reliability_guard: ToolCallGuard | None = None
+        if self.config.tool_reliability or condition == "reliable_tools":
+            reliability_guard = ToolCallGuard(
+                coding_tool_specs(s["function"]["name"] for s in active_tools),
+                workspace_root=workspace,
+            )
 
         if condition_prompts and condition in condition_prompts:
             arm_spec = condition_prompts[condition]
@@ -2651,7 +2710,12 @@ class OllamaTargetAgent:
                 )
                 break
 
-            tool_calls = _extract_tool_calls(msg, default_path=last_read_path, include_origin=True)
+            tool_calls = _extract_tool_calls(
+                msg,
+                default_path=last_read_path,
+                include_origin=True,
+                repair=reliability_guard is not None,
+            )
             if self.config.recovery_policy_version != "legacy" and len(tool_calls) > 1:
                 seen_calls: set[tuple[str, str]] = set()
                 deduped_tool_calls: list[dict[str, Any]] = []
@@ -2960,10 +3024,23 @@ class OllamaTargetAgent:
                     messages.append({"role": "tool", "content": json.dumps(tool_result)})
                     continue
 
+                prepared = None
+                if reliability_guard is not None:
+                    prepared = reliability_guard.prepare(name, args, turn=turn)
+                    if prepared.executable:
+                        name, args = prepared.name, prepared.arguments
+
                 if name == "read_file" and isinstance(args, dict) and "path" in args:
                     last_read_path = str(args["path"])
 
-                tool_result = executor.execute(name, args)
+                if prepared is not None and prepared.error is not None:
+                    tool_result = prepared.error.to_result()
+                elif prepared is not None and prepared.cached_result is not None:
+                    tool_result = dict(prepared.cached_result)
+                else:
+                    tool_result = executor.execute(name, args)
+                    if prepared is not None and reliability_guard is not None:
+                        tool_result = reliability_guard.review(prepared, tool_result)
                 gate_rec = adaptive_gate.observe_tool_result(name, args, tool_result, turn=turn)
                 if gate_rec is not None:
                     tool_result["hint"] = gate_rec["hint"]
@@ -3218,4 +3295,9 @@ class OllamaTargetAgent:
             adaptive_gate_overhead_ms=round(adaptive_gate.total_overhead_ms, 2),
             adaptive_gate_strategy=resolved_gate_strategy,
             adaptive_gate_triggered=(adaptive_gate.interventions_count > 0),
+            tool_reliability=RELIABILITY_VERSION if reliability_guard is not None else None,
+            tool_call_repairs=reliability_guard.stats.repaired_calls if reliability_guard else 0,
+            blocked_repeat_calls=reliability_guard.stats.blocked_repeats if reliability_guard else 0,
+            rejected_tool_calls=reliability_guard.stats.rejected_calls if reliability_guard else 0,
+            tool_error_categories=dict(sorted(reliability_guard.stats.errors.items())) if reliability_guard else {},
         )

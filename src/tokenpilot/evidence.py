@@ -1851,12 +1851,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "adaptive_contextual_retrieval",
         "cheap_symbol_lookup",
         "minimal_error_hint",
+        "reliable_tools",
     ):
         recalc_ok = False
         errors.append(
             f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
             "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
-            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', or 'minimal_error_hint'"
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', or 'reliable_tools'"
         )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
@@ -1929,6 +1930,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "adaptive_contextual_retrieval",
         "cheap_symbol_lookup",
         "minimal_error_hint",
+        "reliable_tools",
     ):
         if decision in cond_recomputed_stats:
             treatment_cond = decision

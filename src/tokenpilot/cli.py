@@ -318,6 +318,12 @@ def main(argv: list[str] | None = None) -> None:
                                    help="Require a JSON answer in both comparison arms")
     local_eval_parser.add_argument("--hourly-rate", type=float,
                                    help="Optional local compute estimate in USD per hour")
+    diagnose_parser = commands.add_parser(
+        "diagnose-runs", help="Summarise why recorded coding-agent attempts failed",
+    )
+    diagnose_parser.add_argument(
+        "runs", type=Path, help="Evidence bundle directory or runs.jsonl file",
+    )
     dashboard_parser = commands.add_parser(
         "dashboard", help="View verified benchmark evidence and local SDK activity",
     )
@@ -362,6 +368,16 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(result, indent=2, allow_nan=False))
         if not result["complete"]:
             raise SystemExit(1)
+        return
+
+    if args.command == "diagnose-runs":
+        from aurolio.diagnostics import diagnose_runs, load_runs
+
+        try:
+            report = diagnose_runs(load_runs(args.runs))
+        except (OSError, ValueError, TypeError) as error:
+            diagnose_parser.error(str(error))
+        print(json.dumps(report, indent=2))
         return
 
     if args.command == "runtime-demo":

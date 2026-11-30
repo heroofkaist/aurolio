@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -111,6 +111,7 @@ def prepare_benchmark_workspace(
         "cheap_symbol_lookup",
         "adaptive_contextual_retrieval",
         "contextual_retrieval",
+        "reliable_tools",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -1297,6 +1298,9 @@ class BenchmarkRunner:
                 )
             )
         )
+        if "reliable_tools" in summaries:
+            # Stage 11B: same environment and prompts as baseline, tool-call reliability layer enabled.
+            treatment_cond = "reliable_tools"
         tp_summary = summaries.get(treatment_cond)
 
         delta_vs_base: dict[str, Any] = {}
@@ -1565,8 +1569,10 @@ class BenchmarkRunner:
         }
 
         runtime_config = dict(protocol.runtime_config)
+        if treatment_cond == "reliable_tools":
+            overhead_info["strategy"] = "tool_call_reliability"
 
-        return BenchmarkReport(
+        report = BenchmarkReport(
             model=protocol.target_model,
             tasks=tuple(t.task_id for t in protocol.tasks),
             splits=splits_meta,
@@ -1645,6 +1651,13 @@ class BenchmarkRunner:
             protocol=protocol.to_dict(),
             protocol_hash=protocol.protocol_hash,
         )
+        if "reliable_tools" in protocol.conditions:
+            report = replace(
+                report,
+                selected_decision="reliable_tools",
+                selection_rationale="Frozen experiment protocol tool-call reliability evaluation",
+            )
+        return report
 
     def run_comparison(
         self,
