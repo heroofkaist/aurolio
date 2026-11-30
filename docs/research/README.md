@@ -34,3 +34,4 @@ Reports are listed newest first. Early reports use the former name TokenPilot. H
 | 7.6 | [Reliability ablation](stage7_6_reliability_ablation_report.md) | Replication and causal ablation. |
 | 7.5 | [Tool dispatch](stage7_5_tool_dispatch_report.md) | Native tool dispatch and first verified repair. |
 | — | [Historical evidence errata](errata_historical_evidence.md) | Corrections to earlier evidence. |
+| — | [Commit history rewrite](history_rewrite.md) | Map from commit hashes recorded in evidence bundles to the current history. |
