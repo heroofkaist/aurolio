@@ -4,6 +4,8 @@ Stage 10G found that 12 of 14 baseline coding attempts ended at the tool-error r
 
 **Result:** on three development tasks the layer removed every invalid-argument abort and doubled the number of attempts that found the target file and applied a patch. It did **not** add a single verified repair: both arms solved 2 of 6 attempts, and the reliability arm cost about 3.3 times more per verified repair. The Stage 11B exit criterion is not met. The bottleneck has moved from the tool interface to repair quality and navigation.
 
+**Part 2 result:** stopping hopeless attempts early (no edit within 5 turns, a failed test run after an edit, or an aborted generation) kept the same verified repairs. It cut tokens by 55% and compute per verified repair by 64% against the baseline (5 development tasks, 20 attempts). See [Part 2](#part-2-early-stopping).
+
 ## What the layer does
 
 [`aurolio.reliability`](../../src/aurolio/reliability.py) sits between the model's tool call and the executor. Every change is deterministic and recorded on the run.
@@ -77,3 +79,55 @@ Next steps, on development tasks only:
 1. Stop early when continuing is unlikely to pay off. For example, end the attempt after a failed test run when the agent re-reads the same file, or cap tokens after a runtime abort. This would bring failed attempts back to baseline cost.
 2. Improve repair quality after localization. Give the test failure output to the model in a structured form, and require a fresh read before a second patch.
 3. Repeat on a larger set of development tasks before any holdout run.
+
+## Part 2. Early stopping
+
+The v3 pilot showed that keeping a weak agent alive longer costs more without adding repairs. Part 2 tests whether ending hopeless attempts early lowers cost per verified repair without losing any.
+
+### Stop rules, fixed before the run
+
+[`aurolio.stopping.AttemptMonitor`](../../src/aurolio/stopping.py) ends an attempt when any of these occurs:
+
+1. **No edit:** 5 turns without a successful edit.
+2. **Failed verification:** the test run fails after an edit.
+3. **Aborted generation:** the model runtime aborts a generation.
+
+The limits come from every successful attempt in the archived evidence bundles up to Stage 11B v3 (37 attempts). In every one, the first edit came by turn 4 and the first test run after it passed. No success needed a second patch, a search, or more than 5 turns.
+
+Stopping never changes grading. The independent grader still runs on whatever state the attempt left. The stop reason is recorded only when that grade is a failure.
+
+### Protocol
+
+[The four-arm protocol](../../benchmarks/protocols/stage11b_early_stop_development.json) uses the v3 design with these changes:
+
+- Arms: `baseline`; `early_stop` (baseline plus the monitor; the pre-registered primary comparison); `reliable_tools`; and `reliable_early_stop`.
+- Tasks: the three v3 tasks plus two training tasks that v3 did not use, `rsa-int2bytes-fill-size` and `tinydb-operations-increment-type`. No holdout task.
+- One repetition, because the v3 repetitions were identical at temperature zero. Arm order rotates across tasks (Latin square). 20 attempts in total.
+
+### Results
+
+The [evidence bundle](../../benchmarks/evidence/stage11b_early_stop/summary.json) passed all ten verifier checks.
+
+| Arm | Verified repairs | Total tokens | Turns | Wall time | Local compute | Compute per verified repair |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baseline | 1/5 | 40,685 | 23 | 30.5 s | $0.01696 | $0.01696 |
+| **Early stop** | 1/5 | **18,486** | 15 | 11.1 s | $0.00615 | **$0.00615** |
+| Reliable tools | 1/5 | 75,584 | 35 | 59.7 s | $0.03315 | $0.03315 |
+| Reliable tools + early stop | 1/5 | 30,775 | 20 | 30.6 s | $0.01702 | $0.01702 |
+
+- **Early stop vs baseline:** the same repair (the control task), 54.6% fewer tokens, and 63.8% lower compute per verified repair. Most of the saving comes from `tinydb-operations-increment-type`, a task not used in v3. There the baseline applied a wrong patch and then spent 21,083 tokens retrying. Early stop ended the attempt after the first failed test run, at 3,846 tokens. On `tinydb-queries-matches-flags` it ended an 8-turn search after 5 turns.
+- **Position effect:** the first attempt of the run (baseline on the control task) took 5.5 s, against 3.5 s for the same attempt in the other arms. Without it, baseline wall time is 25.0 s, so early stop still uses 56% less. Token counts are not affected by position.
+- **Reliable tools + early stop:** this arm halves the cost of `reliable_tools` and returns it to baseline cost. It still adds no repairs.
+- **Unchanged since v3:** results were identical on the three v3 tasks wherever no stop rule fired. The temperature-zero harness is reproducible.
+
+### Limits
+
+- The stop limits were chosen from earlier attempts, which include three of these five tasks. Only two tasks give out-of-sample evidence, and one of them (`rsa-int2bytes-fill-size`) ended before any rule could fire.
+- The rules can only cost a repair that would have come late. None of the 37 archived successes did, but a stronger model, or a task that needs exploration, may behave differently. That trade-off is the main thing to measure on independent tasks.
+- Five tasks, one repetition, and one model give descriptive evidence only.
+
+### Decision
+
+Early stopping meets its development gate: no verified repair was lost, and compute per verified repair fell by 64%. It is available as `aurolio.AttemptMonitor` and as the `early_stop` arm. It is the recommended setting for this harness. It stays opt-in until an independent task set confirms that it does not cost late repairs.
+
+The Stage 11B exit criterion is still not met. Early stopping lowers the cost of failure; it does not raise the success rate. Raising repairs per attempt is the remaining Stage 11B work. Next: structured test-failure feedback after a failed patch, measured with early stopping enabled in both arms.
