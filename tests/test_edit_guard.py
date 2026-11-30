@@ -180,5 +180,30 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn("holdout", {a["split"] for a in frozen.to_dict()["attempt_matrix"]})
 
 
+
+class StrongerModelProtocolTests(unittest.TestCase):
+    def test_factory_requires_a_full_digest_and_mirrors_the_7b_design(self) -> None:
+        from tokenpilot.benchmark.protocol import (
+            create_stage11b_edit_guard_protocol,
+            create_stage11b_stronger_model_protocol,
+        )
+
+        with self.assertRaises(ValueError):
+            create_stage11b_stronger_model_protocol("abc")
+        built = create_stage11b_stronger_model_protocol("0" * 64).to_dict()
+        reference = create_stage11b_edit_guard_protocol().to_dict()
+        self.assertEqual(built["target_model"], "qwen2.5-coder:14b")
+        self.assertEqual(built["protocol_id"], "protocol-stage11b-stronger-model-qwen2.5-coder-14b-rep1")
+        self.assertEqual(len(built["attempt_matrix"]), 15)
+        self.assertEqual(
+            [t["task_id"] for t in built["tasks"]], [t["task_id"] for t in reference["tasks"]],
+        )
+        self.assertEqual(
+            built["canonical_prompts"]["arm_prompts"]["baseline"],
+            reference["canonical_prompts"]["arm_prompts"]["baseline"],
+        )
+        self.assertNotIn("holdout", {a["split"] for a in built["attempt_matrix"]})
+
+
 if __name__ == "__main__":
     unittest.main()

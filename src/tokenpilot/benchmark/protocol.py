@@ -2426,3 +2426,87 @@ def create_stage11b_edit_guard_protocol(
         max_context_tokens_per_turn=4096,
         max_compute_cost_usd=Decimal("1.00"),
     )
+
+
+def create_stage11b_stronger_model_protocol(
+    model_digest: str,
+    tasks: Sequence[CodingTask] | None = None,
+    model: str = "qwen2.5-coder:14b",
+) -> ExperimentProtocol:
+    """Create the Stage 11B stronger-model development protocol.
+
+    Same tasks, prompts, tools, policies, graders and 4,096-token context
+    reservation as the 7B Stage 11B protocols, with a stronger model pinned by
+    digest. Freeze it to JSON only after the model is installed and its digest
+    is known. Arms:
+      - baseline
+      - early_stop
+      - guarded_early_stop (the recommended Stage 11B setting)
+
+    Pre-registered Stage 11B exit criterion: the baseline arm verifies at least
+    3 of the 5 tasks. Secondary: early stopping loses no repair that the baseline
+    makes, and cost per verified repair is reported for every arm.
+    Per-turn timeout and overall wall budget are raised for slower models.
+    """
+    if not model_digest or len(model_digest) != 64 or any(c not in "0123456789abcdef" for c in model_digest):
+        raise ValueError("model_digest must be the full 64-character sha256 of the installed model")
+    target_tasks = (
+        list(tasks)
+        if tasks is not None
+        else [
+            TASK_ASSERT_INT,
+            TASK_BYTE_SIZE,
+            TASK_TINYDB_QUERIES_MATCHES_FLAGS,
+            TASK_INT2BYTES_PROSPECTIVE,
+            TASK_TINYDB_OPERATIONS_INCREMENT,
+        ]
+    )
+    legacy_tools = [
+        s for s in CODING_TOOL_SCHEMAS
+        if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
+    ]
+    legacy_tools_sha = compute_tools_sha256(legacy_tools)
+    conditions = ("baseline", "early_stop", "guarded_early_stop")
+    arm_prompts: dict[str, dict[str, Any]] = {
+        cond: {
+            "system_prompt": STAGE9B_SYSTEM_PROMPT,
+            "system_prompt_sha256": compute_str_sha256(STAGE9B_SYSTEM_PROMPT),
+            "user_prompt_template": STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+            "user_prompt_template_sha256": compute_str_sha256(STAGE9B_BASELINE_USER_PROMPT_TEMPLATE),
+            "tools_schema": legacy_tools,
+            "tools_schema_sha256": legacy_tools_sha,
+        }
+        for cond in conditions
+    }
+    exec_order = [
+        (task.task_id, conditions[(index + offset) % len(conditions)], 1)
+        for index, task in enumerate(target_tasks)
+        for offset in range(len(conditions))
+    ]
+    safe_model = model.replace(":", "-").replace("/", "-")
+    return build_experiment_protocol(
+        protocol_id=f"protocol-stage11b-stronger-model-{safe_model}-rep1",
+        tasks=target_tasks,
+        conditions=conditions,
+        repetitions=1,
+        model=model,
+        endpoint="http://127.0.0.1:11434",
+        max_turns=8,
+        timeout_seconds=120.0,
+        allow_local_inference=True,
+        created_at="2026-12-01T07:00:00Z",
+        system_prompt=STAGE9B_SYSTEM_PROMPT,
+        user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
+        arm_prompts=arm_prompts,
+        execution_order_override=exec_order,
+        max_truncation_recoveries=1,
+        max_no_tool_recoveries=2,
+        max_invalid_arg_recoveries=2,
+        recovery_policy_version="stage9-model-agnostic-v1",
+        parser_policy_version="stage7.3-parser-v1",
+        model_digest=model_digest,
+        max_total_wall_clock_seconds=3600.0,
+        max_total_tokens=300_000,
+        max_context_tokens_per_turn=4096,
+        max_compute_cost_usd=Decimal("2.00"),
+    )
