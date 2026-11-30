@@ -1,6 +1,6 @@
 # TokenPilot Stage 8B: Repair Reliability & Leakage-Free Navigation Validation Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage8b/repair-reliability-navigation-validation` (stacked on PR #20 / `stage8a/navigation-readiness-attribution`)  

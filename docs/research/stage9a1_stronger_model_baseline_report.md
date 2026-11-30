@@ -1,7 +1,7 @@
 # TokenPilot Stage 9A.1: Stronger Coding Model Empirical Baseline Report
 ## Empirical Baseline Evaluation of `qwen2.5-coder:7b` Under Strict Resource Limits
 
-**Author**: TokenPilot Research & Engineering Team  
+**Author**: Adil Zhiyenbayev  
 **Date**: 2026-11-20  
 **Repository**: `heroofkaist/tokenpilot`  
 **Stage**: Stage 9A.1 (Empirical Baseline Measurement)  

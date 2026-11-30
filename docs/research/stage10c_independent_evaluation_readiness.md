@@ -2,8 +2,8 @@
 ## Independent Holdout Readiness, Reproducibility & Commercial Decision Gate
 
 **Date:** 2026-11-20  
-**Repository:** `heroofkaist/tokenpilot` (Private)  
-**Author:** Principal Research Scientist & Senior AI Systems Engineer  
+**Repository:** `heroofkaist/aurolio` (formerly `tokenpilot`)  
+**Author:** Adil Zhiyenbayev  
 **Stage:** Stage 10C (Branch: `stage10c/independent-evaluation-readiness`)  
 **Base:** Stage 10B, PR #28 (`stage10b/generalization-readiness`)  
 **Target Model:** Local `qwen2.5-coder:7b` (pinned digest: `dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364`)  

@@ -2,8 +2,8 @@
 ## Independent Generalization Readiness & Economic Validation
 
 **Date:** 2026-11-20  
-**Repository:** `heroofkaist/tokenpilot` (Private)  
-**Author:** Principal AI Systems Researcher & Senior Systems Engineer  
+**Repository:** `heroofkaist/aurolio` (formerly `tokenpilot`)  
+**Author:** Adil Zhiyenbayev  
 **Stage:** Stage 10B (Branch: `stage10b/generalization-readiness`)  
 **Base:** Stage 10A, PR #27 (`stage10a/triggered-navigation-recovery`)  
 **Target Model:** Local `qwen2.5-coder:7b` (pinned digest: `dae161e27b0e90dd1856c8bb3209201fd6736d8eb66298e75ed87571486f4364`)  
