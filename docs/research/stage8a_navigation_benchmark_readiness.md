@@ -1,6 +1,6 @@
 # TokenPilot Stage 8A: Navigation Benchmark Readiness & Optimization Attribution Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage8a/navigation-readiness-attribution` (stacked on PR #19 / `stage7/reliability-ablation-hardening`)  

@@ -1,6 +1,6 @@
 # TokenPilot Stage 8B.2: Experimental Integrity Repair & Small-Model Reliability Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage8b2/small-model-reliability-audit` (stacked on PR #22 / `stage8b1/structured-editing-reliability`)  

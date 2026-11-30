@@ -1,8 +1,8 @@
 # TokenPilot Stage 9A: Stronger Coding Model Integration & Reliable Baseline Readiness
 
-**Author**: Principal AI Systems Engineer & Research Lead, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
-**Repository**: `heroofkaist/tokenpilot` (Private)  
+**Repository**: `heroofkaist/aurolio` (formerly `tokenpilot`)  
 **Base Branch**: `stage8b2/small-model-reliability-audit` (PR #23)  
 **Current Branch**: `stage9/stronger-model-baseline`  
 **Preregistered Protocol**: `benchmarks/protocols/stage9a_stronger_model_baseline.json`  

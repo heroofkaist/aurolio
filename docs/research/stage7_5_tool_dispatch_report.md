@@ -1,6 +1,6 @@
 # TokenPilot Stage 7.5: Native Tool Dispatch Reliability & First Verified Repair Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage7/native-tool-dispatch-reliability` (stacked on PR #17 / `stage7/real-agent-cost-benchmark`)  

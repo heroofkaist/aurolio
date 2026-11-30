@@ -1,7 +1,7 @@
 # TokenPilot Stage 10D: Prospective Benchmark Construction & Fail-Closed Readiness
 
-**Author**: Principal AI Systems Researcher & Senior Systems Engineer  
-**Repository**: `heroofkaist/tokenpilot` (Private)  
+**Author**: Adil Zhiyenbayev  
+**Repository**: `heroofkaist/aurolio` (formerly `tokenpilot`)  
 **Date**: November 20, 2026  
 **Base Branch**: `stage10c/independent-evaluation-readiness` (PR #29)  
 **Current Branch**: `stage10d/prospective-benchmark-construction`  

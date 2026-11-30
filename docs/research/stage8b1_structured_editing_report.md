@@ -1,6 +1,6 @@
 # TokenPilot Stage 8B.1: Small-Model Structured Line Editing & Reliable Repair Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage8b1/structured-editing-reliability` (stacked on PR #21 / `stage8b/repair-reliability-navigation-validation`)  

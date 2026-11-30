@@ -1,6 +1,6 @@
 # TokenPilot Stage 7.6: Reliability Replication, Causal Ablation & Evidence Hardening Report
 
-**Author**: Lead AI Systems Researcher & Senior Systems Engineer, TokenPilot  
+**Author**: Adil Zhiyenbayev  
 **Date**: November 19, 2026  
 **Repository**: `heroofkaist/tokenpilot`  
 **Branch**: `stage7/reliability-ablation-hardening` (stacked on PR #18 / `stage7/native-tool-dispatch-reliability`)  

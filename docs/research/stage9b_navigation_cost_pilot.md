@@ -1,7 +1,7 @@
 # TokenPilot Stage 9B: Causal Navigation Optimization & Cost-per-Success Pilot Report
 ## Five-Arm Ablation, Provenance Hardening & Economic Evaluation of Navigation Indexing on `qwen2.5-coder:7b`
 
-**Author**: TokenPilot Research & Systems Engineering Team  
+**Author**: Adil Zhiyenbayev  
 **Date**: 2026-11-20  
 **Repository**: `heroofkaist/tokenpilot`  
 **Stage**: Stage 9B (Causal Navigation Optimization & Cost-per-Success Pilot)  

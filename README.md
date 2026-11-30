@@ -2,11 +2,24 @@
 
 **Same task. Less waste.**
 
-A private, evidence-driven optimization engine for existing AI agents. Aurolio (formerly TokenPilot) measures the cost per successfully completed task and uses paired evidence to decide when to intervene. The research benchmark currently focuses on coding agents.
+A privacy-preserving, evidence-driven optimization engine for existing AI agents. Aurolio (formerly TokenPilot) measures the cost per successfully completed task and uses paired evidence to decide when to intervene. The research benchmark currently focuses on coding agents.
 
 Aurolio helps teams measure and reduce the cost of AI-agent execution while keeping task quality visible. It provides an offline benchmark, token-usage cost accounting, and a controlled way to compare agent environments.
 
 Optimizing for cost alone can hide failed or skipped work. Aurolio reports task outcomes alongside usage, estimated cost, tool calls, retries, and execution time so that efficiency comparisons remain tied to task success.
+
+## Results so far
+
+All runs below used local models through Ollama, with paired conditions, exact or independent graders, and every failed attempt kept in the totals. Sample sizes are small, so these are pilot results, not general claims.
+
+| Stage | Question | Result |
+| --- | --- | --- |
+| [11A](docs/research/stage11a_learned_context_policy.md) | Can context be cut before a model call without losing answers? | On 18 held-out lookup tasks (Qwen2.5-Coder 7B), selective compaction cut input tokens by 26.0% and estimated cost per success by 20.3%, with zero paired regressions. Compacting every case cut more tokens but broke 7 of 18 answers. A learned gate chose the same inputs as a simple hand-written rule, so it is not adopted. |
+| [11A diagnostic](docs/research/stage11a_learned_context_policy.md#qwen3-output-format-diagnostic) | Why did Qwen3 4B fail every task? | All 36 unconstrained attempts hit the output-token limit. A JSON output schema raised full-context accuracy from 0/18 to 10/18 under the same limit. |
+| [10G](docs/research/stage10g_sealed_holdout.md) | Do retrieval aids help a 7B model repair real code? | Sealed 7-task pilot, 42 attempts. Baseline 0/14 verified repairs, both retrieval arms 2/14. 12 of 14 baseline attempts ended at the tool-error recovery limit, which makes tool-call reliability the next target. |
+| [9B](docs/research/stage9b_navigation_cost_pilot.md) | Does a static navigation index reduce cost? | No. On 2 tasks it roughly tripled tokens with no gain in success. |
+
+Larger, independently graded cohorts are needed before any of these numbers can support a savings claim. See the [validation plan](docs/research/aurolio_validation_plan.md).
 
 ## Installation
 
