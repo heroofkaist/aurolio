@@ -2620,6 +2620,7 @@ def create_stage11c_mined_baseline_protocol(
     model: str = "qwen2.5-coder:14b",
     split: str = "validation",
     revision: int = 2,
+    max_turns: int = 8,
 ) -> ExperimentProtocol:
     """Create the Stage 11C stronger-model protocol on mined tasks of one split.
 
@@ -2639,6 +2640,11 @@ def create_stage11c_mined_baseline_protocol(
     Qwen2.5-Coder 14B generation outran the 180-second turn timeout, so its usage
     could not be verified and the runner halted. Revision 2 caps output at 1,024
     tokens per turn (a tool call needs far fewer) and is otherwise identical.
+
+    ``max_turns`` other than 8 gives the Stage 11D turn-budget follow-up: the same
+    revision-2 design with only the per-attempt turn limit changed (and overall
+    budgets scaled so they cannot bind). Mined-task attempts also end when the
+    prompt nears the context reservation, instead of being truncated silently.
     """
     if not model_digest or len(model_digest) != 64 or any(c not in "0123456789abcdef" for c in model_digest):
         raise ValueError("model_digest must be the full 64-character sha256 of the installed model")
@@ -2671,17 +2677,23 @@ def create_stage11c_mined_baseline_protocol(
     ]
     safe_model = model.replace(":", "-").replace("/", "-")
     return build_experiment_protocol(
-        protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1" + ("" if revision == 1 else f"-v{revision}"),
+        protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1"
+        + ("" if revision == 1 else f"-v{revision}")
+        + ("" if max_turns == 8 else f"-turns{max_turns}"),
         tasks=target_tasks,
         conditions=conditions,
         repetitions=1,
         model=model,
         endpoint="http://127.0.0.1:11434",
-        max_turns=8,
+        max_turns=max_turns,
         max_tokens=4096 if revision == 1 else 1024,
         timeout_seconds=180.0,
         allow_local_inference=True,
-        created_at="2026-12-01T09:00:00Z" if revision == 1 else "2026-12-01T12:00:00Z",
+        created_at=(
+            "2026-12-01T09:00:00Z" if revision == 1
+            else "2026-12-01T12:00:00Z" if max_turns == 8
+            else "2026-12-01T15:00:00Z"
+        ),
         system_prompt=STAGE9B_SYSTEM_PROMPT,
         user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         arm_prompts=arm_prompts,
@@ -2692,8 +2704,8 @@ def create_stage11c_mined_baseline_protocol(
         recovery_policy_version="stage9-model-agnostic-v1",
         parser_policy_version="stage7.3-parser-v1",
         model_digest=model_digest,
-        max_total_wall_clock_seconds=14_400.0,
-        max_total_tokens=4_000_000,
+        max_total_wall_clock_seconds=14_400.0 if max_turns == 8 else 28_800.0,
+        max_total_tokens=4_000_000 if max_turns == 8 else 12_000_000,
         max_context_tokens_per_turn=16_384,
-        max_compute_cost_usd=Decimal("10.00"),
+        max_compute_cost_usd=Decimal("10.00") if max_turns == 8 else Decimal("20.00"),
     )

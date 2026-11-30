@@ -2436,6 +2436,7 @@ class OllamaTargetAgent:
         sealed_grader: Callable[[Path], str] | None = None,
         sandbox_tests: bool = False,
         max_read_lines: int | None = None,
+        context_guard_tokens: int | None = None,
         repetition: int = 1,
         attempt_id: str | None = None,
         split: str = "holdout",
@@ -2642,6 +2643,7 @@ class OllamaTargetAgent:
         tests_passed = False
         total_recovery_attempts = 0
         provider_errors_recovered = 0
+        last_prompt_eval: int | None = None
         usage_upper_bound_tokens = 0
         truncation_recovery_count = 0
         no_tool_recovery_count = 0
@@ -2672,6 +2674,15 @@ class OllamaTargetAgent:
                 early_stop_reason = early_monitor.end_turn()
                 if early_stop_reason is not None:
                     break
+            if (
+                context_guard_tokens is not None
+                and last_prompt_eval is not None
+                and last_prompt_eval > context_guard_tokens
+            ):
+                # Stage 11D: the next prompt could overflow the context window and be truncated
+                # silently; end the attempt instead. Grading still runs on the final state.
+                early_stop_reason = "context_budget_exhausted"
+                break
             if deadline is not None:
                 remaining_sec = deadline - time.perf_counter()
                 if remaining_sec <= 0:
@@ -2839,6 +2850,8 @@ class OllamaTargetAgent:
             else:
                 total_output_tokens += eval_count
 
+            if isinstance(prompt_eval, int) and prompt_eval >= 0:
+                last_prompt_eval = prompt_eval
             if isinstance(cached_eval, int) and cached_eval >= 0:
                 total_cached_tokens += cached_eval
             else:

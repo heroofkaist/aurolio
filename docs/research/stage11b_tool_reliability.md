@@ -132,7 +132,7 @@ The [evidence bundle](../../benchmarks/evidence/stage11b_early_stop/summary.json
 
 ### Decision
 
-Early stopping meets its development gate: no verified repair was lost, and compute per verified repair fell by 64%. It is available as `aurolio.AttemptMonitor` and as the `early_stop` arm. It is the recommended setting for this harness. It stays opt-in until an independent task set confirms that it does not cost late repairs.
+Early stopping meets its development gate: no verified repair was lost, and compute per verified repair fell by 64%. **Update:** on mined upstream tasks with a 20-turn budget it lost both repairs the baseline made, because they came after a failed first patch. See [Stage 11D](stage11d_stronger_model.md#turn-budget-follow-up-8-vs-20-turns). It is not a safe default for exploration-heavy tasks. It is available as `aurolio.AttemptMonitor` and as the `early_stop` arm. It is the recommended setting for this harness. It stays opt-in until an independent task set confirms that it does not cost late repairs.
 
 The Stage 11B exit criterion is still not met. Early stopping lowers the cost of failure; it does not raise the success rate. Raising repairs per attempt is the remaining Stage 11B work. Next: structured test-failure feedback after a failed patch, measured with early stopping enabled in both arms.
 

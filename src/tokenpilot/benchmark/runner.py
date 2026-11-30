@@ -279,6 +279,16 @@ def prepare_benchmark_workspace(
 
 # Mined upstream files are large (median ~80 KB); bound each read so a turn fits the context window.
 MINED_TASK_MAX_READ_LINES = 150
+# Room left for one bounded read result (~150 lines) in the next prompt.
+CONTEXT_GUARD_HEADROOM_TOKENS = 2_500
+
+
+def _context_guard_tokens(task: Any, reservation: int | None, max_output_tokens: int) -> int | None:
+    """Prompt size above which a mined-task attempt ends rather than risk silent truncation."""
+    if getattr(task, "task_type", "") != "test_driven_repair" or not reservation:
+        return None
+    return int(reservation) - int(max_output_tokens) - CONTEXT_GUARD_HEADROOM_TOKENS
+
 
 STAGE11B_STRATEGIES = {
     "guarded_early_stop": "edit_guard_with_early_stop",
@@ -650,6 +660,9 @@ class BenchmarkRunner:
                         sandbox_tests=getattr(task, "task_type", "") == "test_driven_repair",
                         max_read_lines=MINED_TASK_MAX_READ_LINES
                         if getattr(task, "task_type", "") == "test_driven_repair" else None,
+                        context_guard_tokens=_context_guard_tokens(
+                            task, max_context_tokens_per_turn, self.config.max_tokens,
+                        ),
                         repetition=repetition,
                         attempt_id=aid,
                         split=split,
