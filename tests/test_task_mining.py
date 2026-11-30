@@ -134,5 +134,32 @@ class MiningTests(unittest.TestCase):
         self.assertEqual(command[-1], "tests.t.C.test_a")
 
 
+
+@unittest.skipUnless(__import__("tokenpilot.sandbox", fromlist=["x"]).sandbox_available(), "needs sandbox-exec")
+class SandboxTests(unittest.TestCase):
+    def test_executor_sandbox_blocks_writes_outside_workspace(self) -> None:
+        import sys as _sys
+
+        from tokenpilot.ollama_agent import CodingToolExecutor
+
+        probe = Path.home() / f"aurolio-sandbox-probe-{id(self)}"
+        script = f"open({str(probe)!r}, 'w').write('x')"
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as scratch:
+            executor = CodingToolExecutor(Path(tmp), ["python3", "-c", script])
+            executor.sandbox_tests = True
+            executor.sandbox_tmp = Path(scratch)
+            try:
+                result = executor.execute("run_tests", {})
+                self.assertEqual(result["status"], "failed")
+                self.assertFalse(probe.exists())
+                (Path(tmp) / "inside.py").write_text("x = 1\n")
+                executor.allowlisted_test_command = ("python3", "-c", "open('ok.txt', 'w').write('x')")
+                self.assertEqual(executor.execute("run_tests", {})["status"], "passed")
+                self.assertTrue((Path(tmp) / "ok.txt").exists())
+                self.assertNotEqual(_sys.executable, "")
+            finally:
+                probe.unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     unittest.main()

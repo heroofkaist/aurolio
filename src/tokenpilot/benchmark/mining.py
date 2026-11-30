@@ -26,7 +26,6 @@ import json
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import time
@@ -34,6 +33,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+from ..sandbox import sandbox_prefix, untrusted_python_command
 
 CATALOG_SCHEMA = "aurolio-mined-tasks-v1"
 DOC_SUFFIXES = (".rst", ".md", ".txt")
@@ -81,6 +82,7 @@ class Candidate:
     red_seconds: float = 0.0
     green_seconds: float = 0.0
     snapshot_sha256: str = ""
+    defect_kind: str = ""  # "behavior" (wrong result or exception) or "missing_api" (name does not exist yet)
     split: str = ""
     notes: list[str] = field(default_factory=list)
 
@@ -164,31 +166,28 @@ def _overlay_files(repo: Path, commit: str, paths: Iterable[str], dest: Path) ->
         target.write_bytes(_git(repo, "show", f"{commit}:{path}", binary=True))
 
 
-def sandbox_prefix(workdir: Path) -> list[str]:
-    """macOS sandbox for running third-party tests: no network, writes only inside ``workdir``,
-    no reads under the user's home directory. Empty on other platforms (no isolation)."""
-    if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").exists():
-        return []
-    home = json.dumps(str(Path.home().resolve()))
-    work = json.dumps(str(workdir.resolve()))
-    profile = (
-        "(version 1) (allow default) (deny network*) "
-        f"(deny file-read* (subpath {home})) "
-        "(deny file-write*) "
-        f"(allow file-write* (subpath {work})) "
-        '(allow file-write* (literal "/dev/null"))'
-    )
-    return ["/usr/bin/sandbox-exec", "-p", profile]
+_MISSING_API = re.compile(
+    r"(AttributeError: (module|type object) '[\w.]+' has no attribute"
+    r"|ImportError: cannot import name|NameError: name '\w+' is not defined)"
+)
+
+
+def classify_defect(red_output: str) -> str:
+    """'missing_api' when the failing tests reference a name the parent tree does not define."""
+    return "missing_api" if _MISSING_API.search(red_output) else "behavior"
 
 
 def _run_tests(workdir: Path, command: Sequence[str], timeout: float) -> tuple[str, float]:
+    outcome, elapsed, _output = run_tests_with_output(workdir, command, timeout)
+    return outcome, elapsed
+
+
+def run_tests_with_output(workdir: Path, command: Sequence[str], timeout: float) -> tuple[str, float, str]:
     # Run third-party test code with the real interpreter (not the project venv), without
     # site-packages (-S), from a minimal environment, inside the sandbox above.
-    python = str(Path(sys.executable).resolve())
-    argv = [python, "-S", *command[1:]] if command[0] == "python3" else list(command)
     tmp = workdir / ".tmp"
     tmp.mkdir(exist_ok=True)
-    argv = sandbox_prefix(workdir) + argv
+    argv = sandbox_prefix([workdir]) + untrusted_python_command(command)
     env = {"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(tmp),
            "PYTHONPATH": str(workdir), "NO_PROXY": "*", "HOME": str(tmp)}
     started = time.perf_counter()
@@ -196,18 +195,18 @@ def _run_tests(workdir: Path, command: Sequence[str], timeout: float) -> tuple[s
         proc = subprocess.run(argv, cwd=workdir, env=env, capture_output=True, text=True,
                               timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
-        return "timeout", timeout
+        return "timeout", timeout, ""
     elapsed = round(time.perf_counter() - started, 3)
     output = proc.stdout + proc.stderr
     if proc.returncode == 0 and re.search(r"^OK\b", output, re.MULTILINE):
-        return "passed", elapsed
+        return "passed", elapsed, output
     if re.search(r"^(ImportError|ModuleNotFoundError)|Failed to import test module", output, re.MULTILINE):
-        return "import_error", elapsed
+        return "import_error", elapsed, output
     if re.search(r"^FAIL:", output, re.MULTILINE):
-        return "failed", elapsed
+        return "failed", elapsed, output
     if re.search(r"^ERROR:", output, re.MULTILINE):
-        return "error", elapsed
-    return "broken", elapsed
+        return "error", elapsed, output
+    return "broken", elapsed, output
 
 
 def tree_sha256(root: Path) -> str:
@@ -293,7 +292,10 @@ def mine_repo(
                 if log:
                     log(f"skip {candidate.task_id}: extract failed: {error}")
                 continue
-            candidate.red_outcome, candidate.red_seconds = _run_tests(red_dir, candidate.test_command, test_timeout)
+            candidate.red_outcome, candidate.red_seconds, red_output = run_tests_with_output(
+                red_dir, candidate.test_command, test_timeout,
+            )
+            candidate.defect_kind = classify_defect(red_output)
             if candidate.red_outcome not in ("failed", "error", "import_error"):
                 if log:
                     log(f"skip {candidate.task_id}: red={candidate.red_outcome}")
