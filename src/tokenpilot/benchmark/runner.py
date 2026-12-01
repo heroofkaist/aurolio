@@ -120,6 +120,7 @@ def prepare_benchmark_workspace(
         "guarded_feedback_early_stop",
         "early_stop_v2",
         "guarded_early_stop_v2",
+        "baseline_file_hint",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -292,7 +293,19 @@ def _context_guard_tokens(task: Any, reservation: int | None, max_output_tokens:
     return int(reservation) - int(max_output_tokens) - CONTEXT_GUARD_HEADROOM_TOKENS
 
 
+# Stage 11F: same as baseline, but the mined-task description also names the file the upstream fix changed.
+FILE_HINT_CONDITIONS = frozenset({"baseline_file_hint"})
+
+
+def _task_description(task: Any, condition: str) -> str:
+    description = task.description
+    if condition in FILE_HINT_CONDITIONS and getattr(task, "task_type", "") == "test_driven_repair":
+        description = f"{description} The code to fix is in {task.target_file}."
+    return description
+
+
 STAGE11B_STRATEGIES = {
+    "baseline_file_hint": "file_localization_hint",
     "guarded_early_stop_v2": "edit_guard_with_early_stop_v2",
     "early_stop_v2": "early_stop_v2",
     "guarded_early_stop": "edit_guard_with_early_stop",
@@ -307,7 +320,9 @@ STAGE11B_STRATEGIES = {
 
 def _stage11b_primary_treatment(conditions: Any) -> str | None:
     """Pre-registered primary Stage 11B treatment, in order of the experiments that introduced each arm."""
-    for condition in ("guarded_early_stop_v2", "early_stop_v2", "guarded_early_stop", "feedback_early_stop"):
+    for condition in (
+        "baseline_file_hint", "guarded_early_stop_v2", "early_stop_v2", "guarded_early_stop", "feedback_early_stop",
+    ):
         if condition in conditions:
             return condition
     for condition in ("early_stop", "reliable_tools", "reliable_early_stop"):
@@ -652,7 +667,7 @@ class BenchmarkRunner:
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
                     run_result = agent.run_task(
                         task_id=task.task_id,
-                        issue_description=task.description,
+                        issue_description=_task_description(task, condition),
                         test_command=task.test_command,
                         workspace=workspace,
                         condition=condition,

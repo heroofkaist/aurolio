@@ -2463,6 +2463,8 @@ def create_stage11b_stronger_model_protocol(
     conditions: Sequence[str] = ("baseline", "early_stop", "guarded_early_stop"),
     variant: str | None = None,
     created_at: str = "2026-12-01T07:00:00Z",
+    max_tokens: int = 4096,
+    timeout_seconds: float = 120.0,
 ) -> ExperimentProtocol:
     """Create the Stage 11B stronger-model development protocol.
 
@@ -2523,7 +2525,8 @@ def create_stage11b_stronger_model_protocol(
         model=model,
         endpoint="http://127.0.0.1:11434",
         max_turns=8,
-        timeout_seconds=120.0,
+        max_tokens=max_tokens,
+        timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at=created_at,
         system_prompt=STAGE9B_SYSTEM_PROMPT,
@@ -2627,6 +2630,8 @@ def create_stage11c_mined_baseline_protocol(
     conditions: Sequence[str] = ("baseline", "guarded_early_stop"),
     variant: str | None = None,
     created_at: str | None = None,
+    repetitions: int = 1,
+    timeout_seconds: float = 180.0,
 ) -> ExperimentProtocol:
     """Create the Stage 11C stronger-model protocol on mined tasks of one split.
 
@@ -2676,25 +2681,32 @@ def create_stage11c_mined_baseline_protocol(
         }
         for cond in conditions
     }
-    exec_order = [
-        (task.task_id, conditions[(index + offset) % len(conditions)], 1)
+    first_pass = [
+        (task.task_id, conditions[(index + offset) % len(conditions)])
         for index, task in enumerate(target_tasks)
         for offset in range(len(conditions))
+    ]
+    # Repetitions alternate forward and reversed order so every arm keeps the same mean position.
+    exec_order = [
+        (task_id, condition, rep)
+        for rep in range(1, repetitions + 1)
+        for task_id, condition in (first_pass if rep % 2 == 1 else list(reversed(first_pass)))
     ]
     safe_model = model.replace(":", "-").replace("/", "-")
     return build_experiment_protocol(
         protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1"
         + ("" if revision == 1 else f"-v{revision}")
         + ("" if max_turns == 8 else f"-turns{max_turns}")
-        + (f"-{variant}" if variant else ""),
+        + (f"-{variant}" if variant else "")
+        + ("" if repetitions == 1 else f"-rep{repetitions}"),
         tasks=target_tasks,
         conditions=conditions,
-        repetitions=1,
+        repetitions=repetitions,
         model=model,
         endpoint="http://127.0.0.1:11434",
         max_turns=max_turns,
         max_tokens=4096 if revision == 1 else 1024,
-        timeout_seconds=180.0,
+        timeout_seconds=timeout_seconds,
         allow_local_inference=True,
         created_at=created_at or (
             "2026-12-01T09:00:00Z" if revision == 1

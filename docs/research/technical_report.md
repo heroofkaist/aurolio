@@ -1,16 +1,16 @@
 # Cost per Successful Task: Evidence-Verified Measurements of Harness Interventions for Small Local Coding Agents
 
-*Technical report draft, version of 2026-12-01. All numbers come from evidence bundles in this repository that pass `aurolio verify-evidence`, or from the frozen Stage 11A reports. Nothing here has been peer reviewed.*
+*Technical report draft, version of 2026-12-01 (after Stage 11F). All numbers come from evidence bundles in this repository that pass `aurolio verify-evidence`, or from the frozen Stage 11A reports. Nothing here has been peer reviewed.*
 
 ## Abstract
 
 Work on optimizing LLM agents reports savings in tokens or dollars, but savings mean little unless they are tied to task success and include every cost of the optimization. We present Aurolio, an open toolkit that measures **cost per successful task**: total cost, including failed attempts and optimizer overhead, divided by independently verified successes. Every run is exported as a hash-anchored evidence bundle that an offline verifier recomputes and audits with ten checks.
 
-Using this methodology we ran 529 coding-repair attempts in 26 verified experiments with three local models: Qwen3 4B, Qwen2.5-Coder 7B and Qwen2.5-Coder 14B. We tested static navigation indexes, adaptive code retrieval, tool-call repair, early stopping, structured test feedback, and an edit guard. We also ran a separate study of learned context selection on lookup tasks.
+Using this methodology we ran 915 coding-repair attempts in 30 verified experiments with four local models from two families: Qwen3 4B, Qwen2.5-Coder 7B and 14B, and Devstral 24B. We tested static navigation indexes, adaptive code retrieval, tool-call repair, early stopping, structured test feedback, and an edit guard. We also ran a separate study of learned context selection on lookup tasks.
 
-Most interventions did not raise the number of verified repairs. The exceptions are adaptive retrieval, whose arms made every repair outside the direct-file control task, and selective context compaction, which cut input tokens by 26% with no paired regressions. **Early stopping** of attempts that stop making progress lowered compute per verified repair by 64% with the 7B model and by 32% with the 14B model on hand-built tasks, without losing a repair. On mined tasks, however, it cut off the only two repairs, which needed a second patch. Revised rules allow a second patch and count a rejected edit as progress. They kept every hand-built repair at 16% lower cost and preserved the late-repair path on mined tasks with 71% fewer tokens. Once interface failures were removed, the 7B model's remaining failures were wrong fixes rather than broken tool use.
+Most interventions did not raise the number of verified repairs. The exceptions are adaptive retrieval, whose arms made every repair outside the direct-file control task, and selective context compaction, which cut input tokens by 26% with no paired regressions. **Early stopping** of attempts that stop making progress lowered compute per verified repair by 64% with the 7B model and by 32% with the 14B model on hand-built tasks, without losing a repair. On mined tasks, however, it cut off the only two repairs, which needed a second patch. Revised rules allow a second patch and count a rejected edit as progress. They kept every hand-built repair at 16% lower cost and preserved the late-repair path on mined tasks with 71% fewer tokens. Over three repeated runs their mined-task repair count was indistinguishable from the baseline (2/141 against 4/188) while the token saving held at about 70%. With Devstral, however, the same rules removed all five of its mined repairs, because that model makes its first edit later; stop thresholds do not transfer across models. Once interface failures were removed, the 7B model's remaining failures were wrong fixes rather than broken tool use.
 
-To move past hand-built tasks, we contribute a pipeline that mines red/green-verified repair tasks from upstream Git history and runs their tests in a sandbox. It yields 153 tasks from five Python libraries, 45 of them in a repository-disjoint holdout. The 14B model repaired 3 of 5 hand-built tasks but at most 2 of 47 mined validation tasks, and those two only with a 20-turn budget; results on hint-rich hand-built tasks did not transfer to test-only upstream tasks. All results are small pilots; we state their limits throughout.
+To move past hand-built tasks, we contribute a pipeline that mines red/green-verified repair tasks from upstream Git history and runs their tests in a sandbox. It yields 153 tasks from five Python libraries, 45 of them in a repository-disjoint holdout. The 14B model repaired 3 of 5 hand-built tasks but at most 2 of 47 mined validation tasks, and those only with a 20-turn budget; results on hint-rich hand-built tasks did not transfer to test-only upstream tasks. Naming the file that the upstream fix changed raised its mined repairs from 1/47 to 6/47 and cut compute per repair by 80%, so localization, not repair, is the main obstacle. All results are small pilots; we state their limits throughout.
 
 ## 1. Introduction
 
@@ -67,10 +67,12 @@ The agent is a single-model tool-use loop with seven tools (`list_files`, `searc
 
 ### 4.1 Models
 
-Both models ran through Ollama on one Apple-silicon workstation and were pinned by digest:
+All models ran through Ollama on one Apple-silicon workstation and were pinned by digest:
 
 - Qwen3 4B (Stages 7–8);
-- Qwen2.5-Coder 7B (Stages 9–11).
+- Qwen2.5-Coder 7B (Stages 9–11C);
+- Qwen2.5-Coder 14B (Stages 11D–11F);
+- Devstral 23.6B, Mistral family, Q4_K_M (Stage 11F).
 
 ### 4.2 Hand-built tasks
 
@@ -111,7 +113,8 @@ The workspace is the parent tree plus the commit's tests. The task description n
 | 11B–11C | Qwen2.5-Coder 7B | 6 | 100 | Tool reliability, early stopping, test feedback, edit guard, mined tasks |
 | 11D | Qwen2.5-Coder 14B | 3 | 203 | Stage 11B exit criterion; mined validation tasks; turn budget |
 | 11E | Qwen2.5-Coder 14B | 2 | 104 | Revised early-stopping rules |
-| **Total** | | **26** | **529** | |
+| 11F | Qwen2.5-Coder 14B, Devstral | 4 | 386 | Run-to-run variance, file hint, second model family |
+| **Total** | | **30** | **915** | |
 
 Stage 11A (context selection) is a separate lookup-task study with 204 scored model requests. It is reported in §5.5.
 
@@ -190,7 +193,22 @@ Rules v2 allow a second patch after a failed test run and count a rejected edit 
 
 v2 kept every hand-built repair. On the mined tasks it repaired at turn 8, after a second patch, a task whose repair path v1 cuts off at turn 5. The repair counts there (1 vs 0) are generation variance, not an effect of the rules. Up to turn 8 the baseline made the same tool calls, and the same 20-turn baseline repaired 2/47 tasks in Stage 11D. v2 is the better default; confirming it needs repeated runs.
 
-### 5.8 Mined-task smoke run (Stage 11C)
+### 5.8 Variance, file hint and a second model family (Stage 11F)
+
+Four protocols ran in one batch with the same runtime as Stage 11E. Details: [stage11f_variance_hint_devstral.md](stage11f_variance_hint_devstral.md).
+
+| Comparison | Arm A | Arm B | Compute per verified repair (A vs B) |
+| --- | --- | --- | --- |
+| 14B, mined, pooled over 3–4 runs: baseline (A) vs v2 (B) | 4/188, 13.3M tok | 2/141, 3.0M tok | $1.71 vs $1.20 |
+| 14B, mined: baseline (A) vs baseline + file hint (B) | 1/47, 3.37M tok | **6/47**, 4.08M tok | $1.65 vs **$0.33** |
+| Devstral, hand-built: baseline (A) vs v2 (B) | **4/5**, 51,150 tok | 3/5, 48,000 tok | $0.021 vs $0.025 |
+| Devstral, mined: baseline (A) vs v2 (B) | **5/47**, 2.85M tok | 0/47, 0.57M tok | $0.82 vs undefined |
+
+- **Variance.** With a pinned digest and runtime at temperature 0, the 14B baseline repaired 0, 2, 1 and 1 of 47 mined tasks in four runs. v2 and baseline cannot be told apart on repairs (exact intervals 0.2–5.0% and 0.6–5.4%), and v2's token saving was 69–71% in every run.
+- **File hint.** The hint arm adds one sentence naming the file that the upstream fix changed. It lost no baseline repair and added five (5–0 discordant, exact McNemar p = 0.062). All 47 hint attempts read the target file, against 29 in the baseline, and the median first read moved from turn 5 to turn 1. Because the hint uses the upstream fix, it is an upper bound for localization interventions, not an intervention.
+- **Devstral.** It is the stronger repair model in this study: 5/47 mined tasks without a hint. Its median first edit comes at turn 8 against turn 3 for 14B, so v2's no-progress rule (five turns without an edit attempt) ended 42 of 47 attempts and removed every repair.
+
+### 5.9 Mined-task smoke run (Stage 11C)
 
 Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), guarded early stop 0/4 (19,936 tokens). The run passed verification end to end, with sandboxed tests and per-task snapshot checks. It is a pipeline check, not a measurement.
 
@@ -200,7 +218,9 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 **Cheap failure is a real optimization, but only where repairs come early.** On hand-built tasks, early stopping was the only intervention that improved cost per verified repair without losing a repair, with both the 7B and the 14B model. On mined tasks the only repairs came late, after a failed patch, and early stopping removed them. Whether to stop early depends on the task, and that is the decision a per-task controller has to make. Revised rules (§5.7) recover most of the safety at a smaller saving: −16% on hand-built tasks, against −32% for v1. Its value comes from the cost of failures, which token-only evaluations tend to ignore.
 
-**Task source dominates.** The same 14B model repaired 3 of 5 hand-built tasks and 0 of 47 mined ones. The hand-built tasks name the function and describe the defect, and their files are short. The mined tasks name only failing tests, live in files of about 80 KB, and must be solved in 8 turns with 150-line reads. These factors are confounded here. Results on hint-rich tasks should not be read as results on upstream repair, and an optimization study must report which task source each claim comes from.
+**Task source dominates, mostly through localization.** The same 14B model repaired 3 of 5 hand-built tasks and 0 of 47 mined ones. The hand-built tasks name the function and describe the defect, and their files are short. The mined tasks name only failing tests and live in files of about 80 KB. Stage 11F separates one of these factors: naming the right file raised mined repairs from 1/47 to 6/47 (§5.8). Most of the gap is finding the code; the rest is wrong fixes, since 41 of 47 hinted attempts still failed. Results on hint-rich tasks should not be read as results on upstream repair, and an optimization study must report which task source each claim comes from.
+
+**Optimization rules are model-specific.** Early-stopping rules v2 cost nothing measurable with Qwen2.5-Coder 14B and removed every mined repair with Devstral, whose attempts explore longer before the first edit (§5.8). This is the clearest evidence so far for Aurolio's hypothesis: whether an optimization pays off depends on the model and the task, so a fixed rule is the wrong default and a controller has to condition on at least the model.
 
 **Retrieval helps reach the code, not fix it.** Adaptive retrieval made the only non-control repairs, but it cost more per repair whenever the baseline repaired anything. This matches the hypothesis that an optimization pays off on some tasks and not others, which is what a per-task controller is meant to exploit.
 
@@ -210,8 +230,8 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 - **Scale.** Every comparison uses 1–7 unique tasks. Intervals are not reported because they would be uninformative. All results are descriptive.
 - **Task reuse.** Development tasks were reused across stages, and stop limits were chosen from earlier traces. Only the 10G holdout and two of the Stage 11B tasks are out of sample.
-- **Models.** Three local models from two Qwen families, up to 14B parameters. Generalization to hosted frontier models is untested.
-- **Determinism.** At temperature 0 most early turns reproduced exactly, but later turns did not. The same 14B baseline repaired 2/47 mined tasks in one run and 0/47 in the next, and identical tool sequences produced different patches. The Ollama runtime also updated between those runs. Single runs cannot resolve differences of one or two repairs; mined-task protocols need repetitions and a pinned runtime.
+- **Models.** Four local models from two families (Qwen and Mistral), up to 24B parameters. The prompt and harness were tuned on Qwen; Devstral ended 23 of 47 mined baseline attempts by answering without a tool call. Generalization to hosted frontier models is untested.
+- **Determinism.** At temperature 0 most early turns reproduced exactly, but later turns did not. With the model digest and runtime pinned, the 14B baseline repaired 0, 2, 1 and 1 of 47 mined tasks in four runs, and identical tool sequences produced different patches. Single runs cannot resolve differences of one or two repairs. The Stage 11F file-hint and Devstral comparisons are single runs with 5–0 paired splits (p ≈ 0.06) and need repetition.
 - **Cost model.** Compute is wall time at a fixed rate on one machine. It is not an invoice, and it is sensitive to warm-up order. The first attempt of one run took 5.5 s against 3.5 s for the same attempt elsewhere.
 - **Task construction.** Mined tasks are test-driven, small, and from dependency-free libraries. They are not comparable with issue-driven benchmarks.
 - **Isolation.** Process isolation relies on macOS `sandbox-exec` and workspace containment, not containers.
@@ -219,11 +239,11 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 ## 8. What is needed before submission
 
-1. **Repairs on mined tasks.** Qwen2.5-Coder 14B meets the Stage 11B exit criterion on hand-built tasks (§5.6). On the mined validation tasks it repairs 2 of 47, and only with a 20-turn budget. A comparison of cost per success on upstream tasks needs more baseline repairs. The next levers are an issue-style description, revised stop rules that allow a second patch, and a stronger model.
-2. **Model families.** Add at least one non-Qwen family, for example a hosted model through an API adapter.
+1. **Repairs on mined tasks.** Without a hint, the best baseline repairs 5 of 47 mined validation tasks (Devstral). Perfect localization lifts Qwen2.5-Coder 14B to 6 of 47. The next lever is a deployable localizer (repository map, symbol search, mapping failing tests to the code they call), measured against the file-hint upper bound, and repetitions of the 11F single-run comparisons.
+2. **Model families.** Two families are now covered (Qwen, Mistral). A hosted frontier model through an API adapter is still missing, and Devstral needs a prompt that is not tuned on Qwen.
 3. **Independent evaluation.** Use the 45 mined holdout tasks, with a protocol committed externally (for example a public tag) before any holdout inference. Report task-level paired bootstrap intervals clustered by repository.
 4. **Literature baselines.** Faithful or clearly labelled runs of LLMLingua, RouteLLM, and GEPA or MIPROv2.
-5. **The controller.** Per-task selection among no change, retrieval, compaction and early stopping, compared with each single intervention and with hand-written rules, including its own cost.
+5. **The controller.** Per-task, per-model selection among no change, localization, retrieval, compaction and early stopping, with stop thresholds set from each model's own first-edit distribution, compared with each single intervention and with hand-written rules, including its own cost.
 
 ## Reproducibility
 

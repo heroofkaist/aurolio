@@ -1891,12 +1891,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "guarded_feedback_early_stop",
         "early_stop_v2",
         "guarded_early_stop_v2",
+        "baseline_file_hint",
     ):
         recalc_ok = False
         errors.append(
             f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
             "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
-            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', 'reliable_early_stop', 'retry_early_stop', 'feedback_early_stop', 'guarded_early_stop', 'guarded_feedback_early_stop', 'early_stop_v2', or 'guarded_early_stop_v2'"
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', 'reliable_early_stop', 'retry_early_stop', 'feedback_early_stop', 'guarded_early_stop', 'guarded_feedback_early_stop', 'early_stop_v2', 'guarded_early_stop_v2', or 'baseline_file_hint'"
         )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
@@ -1978,6 +1979,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "guarded_feedback_early_stop",
         "early_stop_v2",
         "guarded_early_stop_v2",
+        "baseline_file_hint",
     ):
         if decision in cond_recomputed_stats:
             treatment_cond = decision

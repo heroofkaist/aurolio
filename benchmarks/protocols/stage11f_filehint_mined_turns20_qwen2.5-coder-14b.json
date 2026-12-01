@@ -1,0 +1,2649 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-idna-0f4a28d88f-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-0f4a28d88f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-0f4a28d88f-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-0f4a28d88f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-205baad310-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-205baad310"
+    },
+    {
+      "attempt_id": "run-baseline-idna-205baad310-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-205baad310"
+    },
+    {
+      "attempt_id": "run-baseline-idna-27fe03ffc5-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-27fe03ffc5"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-27fe03ffc5-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-27fe03ffc5"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-5d156fc487-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-5d156fc487"
+    },
+    {
+      "attempt_id": "run-baseline-idna-5d156fc487-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-5d156fc487"
+    },
+    {
+      "attempt_id": "run-baseline-idna-9e2ef62db2-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-9e2ef62db2"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-9e2ef62db2-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-9e2ef62db2"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-b0d8f3c45d-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-b0d8f3c45d"
+    },
+    {
+      "attempt_id": "run-baseline-idna-b0d8f3c45d-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-b0d8f3c45d"
+    },
+    {
+      "attempt_id": "run-baseline-idna-de8adbba18-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-de8adbba18"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-de8adbba18-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-de8adbba18"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-idna-e00ed2854c-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-e00ed2854c"
+    },
+    {
+      "attempt_id": "run-baseline-idna-e00ed2854c-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "idna-e00ed2854c"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-080fb1397f-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-080fb1397f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-080fb1397f-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-080fb1397f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-120ee0a599-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-120ee0a599"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-120ee0a599-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-120ee0a599"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-2e81a562fb-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-2e81a562fb"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-2e81a562fb-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-2e81a562fb"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-36617d4a02-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-36617d4a02"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-36617d4a02-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-36617d4a02"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-437de9ee3e-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-437de9ee3e"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-437de9ee3e-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-437de9ee3e"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-49a4b3c94b-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-49a4b3c94b"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-49a4b3c94b-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-49a4b3c94b"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-5386c567e0-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-5386c567e0"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-5386c567e0-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-5386c567e0"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-5c4d991783-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-5c4d991783"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-5c4d991783-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-5c4d991783"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-62411c1618-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-62411c1618"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-62411c1618-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-62411c1618"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-670b715b30-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-670b715b30"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-670b715b30-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-670b715b30"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-67fcf64047-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-67fcf64047"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-67fcf64047-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-67fcf64047"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-6b865bfcd3-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6b865bfcd3"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-6b865bfcd3-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6b865bfcd3"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-6ec3dbd953-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6ec3dbd953"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-6ec3dbd953-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6ec3dbd953"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-6f775551a9-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6f775551a9"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-6f775551a9-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-6f775551a9"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-71e070b35d-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-71e070b35d"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-71e070b35d-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-71e070b35d"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-7847d4324a-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-7847d4324a"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-7847d4324a-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-7847d4324a"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-906b394fde-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-906b394fde"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-906b394fde-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-906b394fde"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-958990e22c-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-958990e22c"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-958990e22c-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-958990e22c"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-b283c49b42-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-b283c49b42"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-b283c49b42-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-b283c49b42"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-be5793a55f-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-be5793a55f"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-be5793a55f-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-be5793a55f"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-c9b536d29e-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-c9b536d29e"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-c9b536d29e-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-c9b536d29e"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-cd0a3a87d2-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-cd0a3a87d2"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-cd0a3a87d2-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-cd0a3a87d2"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-ce676d2413-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ce676d2413"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-ce676d2413-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ce676d2413"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-cf186b5de4-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-cf186b5de4"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-cf186b5de4-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-cf186b5de4"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-d9adeb4e31-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-d9adeb4e31"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-d9adeb4e31-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-d9adeb4e31"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-db67158d79-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-db67158d79"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-db67158d79-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-db67158d79"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-def2d821c0-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-def2d821c0"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-def2d821c0-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-def2d821c0"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-e39ae39c0a-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-e39ae39c0a"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-e39ae39c0a-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-e39ae39c0a"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-e733192454-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-e733192454"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-e733192454-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-e733192454"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-ebe42b056e-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ebe42b056e"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-ebe42b056e-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ebe42b056e"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-ec9e743fe8-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ec9e743fe8"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-ec9e743fe8-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-ec9e743fe8"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-f46d3218b6-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f46d3218b6"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-f46d3218b6-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f46d3218b6"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-f51a53bfd2-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f51a53bfd2"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-f51a53bfd2-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f51a53bfd2"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-f89d7a3331-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f89d7a3331"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-f89d7a3331-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-f89d7a3331"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-fb95291e8f-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-fb95291e8f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-fb95291e8f-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-fb95291e8f"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-more-itertools-fbd55137fe-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-fbd55137fe"
+    },
+    {
+      "attempt_id": "run-baseline-more-itertools-fbd55137fe-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "more-itertools-fbd55137fe"
+    },
+    {
+      "attempt_id": "run-baseline-tomli-4e245a4bbb-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-4e245a4bbb"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-tomli-4e245a4bbb-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-4e245a4bbb"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-tomli-794c8e50d6-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-794c8e50d6"
+    },
+    {
+      "attempt_id": "run-baseline-tomli-794c8e50d6-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-794c8e50d6"
+    },
+    {
+      "attempt_id": "run-baseline-tomli-e1fdb94bc9-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-e1fdb94bc9"
+    },
+    {
+      "attempt_id": "run-baseline_file_hint-tomli-e1fdb94bc9-1",
+      "condition": "baseline_file_hint",
+      "effective_treatment": "baseline_file_hint",
+      "repetition": 1,
+      "split": "validation",
+      "task_id": "tomli-e1fdb94bc9"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_context_tokens_per_turn": 16384,
+    "max_estimated_compute_usd": "20.000000",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 180.0,
+    "max_total_tokens": 12000000,
+    "max_total_turns": 1880,
+    "max_total_wall_clock_seconds": 28800.0,
+    "max_turns_per_attempt": 20,
+    "total_attempts": 94
+  },
+  "canonical_prompts": {
+    "arm_prompts": {
+      "baseline": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "tools_schema": [
+          {
+            "function": {
+              "description": "List repository files and directories relative to the workspace root.",
+              "name": "list_files",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "description": "Relative directory path to list (default: '.')",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "name": "search_code",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Optional relative path or directory to limit search (default: '.').",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "Text or regex pattern to search for.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Read contents of a source file in the repository.",
+              "name": "read_file",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number to read to.",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to read.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number to read from.",
+                    "type": "integer"
+                  },
+                  "structured": {
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "name": "apply_patch",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "expected_file_hash": {
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to modify.",
+                    "type": "string"
+                  },
+                  "replacement": {
+                    "description": "The new replacement text to insert.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "target": {
+                    "description": "The exact existing text block to be replaced.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "name": "run_tests",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724"
+      },
+      "baseline_file_hint": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "tools_schema": [
+          {
+            "function": {
+              "description": "List repository files and directories relative to the workspace root.",
+              "name": "list_files",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "description": "Relative directory path to list (default: '.')",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "name": "search_code",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Optional relative path or directory to limit search (default: '.').",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "Text or regex pattern to search for.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Read contents of a source file in the repository.",
+              "name": "read_file",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number to read to.",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to read.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number to read from.",
+                    "type": "integer"
+                  },
+                  "structured": {
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "name": "apply_patch",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "expected_file_hash": {
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to modify.",
+                    "type": "string"
+                  },
+                  "replacement": {
+                    "description": "The new replacement text to insert.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "target": {
+                    "description": "The exact existing text block to be replaced.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "name": "run_tests",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724"
+      }
+    },
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+    "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+  },
+  "conditions": [
+    "baseline",
+    "baseline_file_hint"
+  ],
+  "created_at": "2026-12-02T03:00:00Z",
+  "execution_order": [
+    [
+      "idna-0f4a28d88f",
+      "baseline",
+      1
+    ],
+    [
+      "idna-0f4a28d88f",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-205baad310",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-205baad310",
+      "baseline",
+      1
+    ],
+    [
+      "idna-27fe03ffc5",
+      "baseline",
+      1
+    ],
+    [
+      "idna-27fe03ffc5",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-5d156fc487",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-5d156fc487",
+      "baseline",
+      1
+    ],
+    [
+      "idna-9e2ef62db2",
+      "baseline",
+      1
+    ],
+    [
+      "idna-9e2ef62db2",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-b0d8f3c45d",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-b0d8f3c45d",
+      "baseline",
+      1
+    ],
+    [
+      "idna-de8adbba18",
+      "baseline",
+      1
+    ],
+    [
+      "idna-de8adbba18",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-e00ed2854c",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "idna-e00ed2854c",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-080fb1397f",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-080fb1397f",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-120ee0a599",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-120ee0a599",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-2e81a562fb",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-2e81a562fb",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-36617d4a02",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-36617d4a02",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-437de9ee3e",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-437de9ee3e",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-49a4b3c94b",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-49a4b3c94b",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-5386c567e0",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-5386c567e0",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-5c4d991783",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-5c4d991783",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-62411c1618",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-62411c1618",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-670b715b30",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-670b715b30",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-67fcf64047",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-67fcf64047",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-6b865bfcd3",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-6b865bfcd3",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-6ec3dbd953",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-6ec3dbd953",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-6f775551a9",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-6f775551a9",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-71e070b35d",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-71e070b35d",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-7847d4324a",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-7847d4324a",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-906b394fde",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-906b394fde",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-958990e22c",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-958990e22c",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-b283c49b42",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-b283c49b42",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-be5793a55f",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-be5793a55f",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-c9b536d29e",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-c9b536d29e",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-cd0a3a87d2",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-cd0a3a87d2",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-ce676d2413",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-ce676d2413",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-cf186b5de4",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-cf186b5de4",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-d9adeb4e31",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-d9adeb4e31",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-db67158d79",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-db67158d79",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-def2d821c0",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-def2d821c0",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-e39ae39c0a",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-e39ae39c0a",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-e733192454",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-e733192454",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-ebe42b056e",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-ebe42b056e",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-ec9e743fe8",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-ec9e743fe8",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-f46d3218b6",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-f46d3218b6",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-f51a53bfd2",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-f51a53bfd2",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-f89d7a3331",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-f89d7a3331",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-fb95291e8f",
+      "baseline",
+      1
+    ],
+    [
+      "more-itertools-fb95291e8f",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-fbd55137fe",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "more-itertools-fbd55137fe",
+      "baseline",
+      1
+    ],
+    [
+      "tomli-4e245a4bbb",
+      "baseline",
+      1
+    ],
+    [
+      "tomli-4e245a4bbb",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "tomli-794c8e50d6",
+      "baseline_file_hint",
+      1
+    ],
+    [
+      "tomli-794c8e50d6",
+      "baseline",
+      1
+    ],
+    [
+      "tomli-e1fdb94bc9",
+      "baseline",
+      1
+    ],
+    [
+      "tomli-e1fdb94bc9",
+      "baseline_file_hint",
+      1
+    ]
+  ],
+  "model_digest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "1133bf5c3151956c68c7506818ed91d2cb198ac54c6e9126bc4790dc69a1e3bf",
+  "protocol_id": "protocol-stage11c-mined-validation-qwen2.5-coder-14b-rep1-v2-turns20-filehint",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_invalid_arg_recoveries": 2,
+    "max_no_tool_recoveries": 2,
+    "max_tokens": 1024,
+    "max_truncation_recoveries": 1,
+    "max_turns": 20,
+    "model": "qwen2.5-coder:14b",
+    "parser_policy_version": "stage7.3-parser-v1",
+    "recovery_policy_version": "stage9-model-agnostic-v1",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "target_model": "qwen2.5-coder:14b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "991e0c8b77f70888c9be540a3ae4613817d2675697984551e683f31491e0a065",
+      "failing_test_name": "test_encode_decode_invalid_input_type",
+      "repo_commit": "7e6df7196e6396b5b84b9530eab8272b5ad51898",
+      "repo_name": "idna",
+      "source_tree_sha256": "fd3b74d4ac1b0d00caeaf9051a73193d8ecac166f62221f3c9d8119cd6f169b9",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-0f4a28d88f",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna.IDNATests.test_encode_decode_invalid_input_type"
+      ],
+      "trusted_test_relpath": "tests/test_idna.py",
+      "trusted_test_sha256": "52ee47bf679017bcfe9cfeb2474bbd7fec9bf9e8bb3d98675ae0517918ce435f"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "f155166dcbe52013987e1b36be8d5e6b70939cefd6219700992cefe9ebd15cfc",
+      "failing_test_name": "test_bytes_like_input_still_works",
+      "repo_commit": "ad116d30568302bfc7e3b4009fe7c03392b68f13",
+      "repo_name": "idna",
+      "source_tree_sha256": "ab0c821813d840fa5cf7d79dcd86d9efdf20da6933386c2fa7e1159632a7b218",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-205baad310",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna_errors.ErrorAttributeTests.test_bytes_like_input_still_works",
+        "tests.test_idna_errors.ErrorAttributeTests.test_decode_rejects_non_text_types",
+        "tests.test_idna_errors.ErrorAttributeTests.test_encode_rejects_non_text_types"
+      ],
+      "trusted_test_relpath": "tests/test_idna_errors.py",
+      "trusted_test_sha256": "24a721633df4a861bf9789a9cb28f6e0c624da6e0a26672b98ec3982412f5727"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "161fe127efbbaa4da523335e6576e9d8dc3626edcda3c75907a5610b9f387bdc",
+      "failing_test_name": "test_encode",
+      "repo_commit": "0f50bdcea71e6602bf4cd22897970d71fc4074d9",
+      "repo_name": "idna",
+      "source_tree_sha256": "ba3da396a06a32c1f55a82884a210e4b387cedcfd27809bbc8b0f17dc03f7776",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-27fe03ffc5",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna.IDNATests.test_encode"
+      ],
+      "trusted_test_relpath": "tests/test_idna.py",
+      "trusted_test_sha256": "7d38526eb55e6135e6159ee7105d89da8849a5a0a12846f36cce4a911832f34b"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "13b7b586c8319e9d786120a076cb69d6de67c4ea554160d125e593d32b9d2ce5",
+      "failing_test_name": "testToASCII",
+      "repo_commit": "dd8841d50fd506a0b4986542c21fff32ba1779d1",
+      "repo_name": "idna",
+      "source_tree_sha256": "aa70d501ca959b2ebd1c445330bd3332c1c8a80e96a83177219f305e02ceca13",
+      "split": "validation",
+      "target_file": "idna/compat.py",
+      "task_id": "idna-5d156fc487",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna_compat.IDNACompatTests.testToASCII",
+        "tests.test_idna_compat.IDNACompatTests.testToUnicode",
+        "tests.test_idna_compat.IDNACompatTests.test_nameprep"
+      ],
+      "trusted_test_relpath": "tests/test_idna_compat.py",
+      "trusted_test_sha256": "3466911e84ab4264bee2f7ecc5d337adab4ed2e04460aeb4362901a657032f9a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "19b65f13b1899ec6059ff96280967b74e6d99415c0c577d223d51ba552043763",
+      "failing_test_name": "test_unicode_version_is_exported_and_consistent",
+      "repo_commit": "880ea904d1d32314bbf6df5e0eeee698f3bd7ba4",
+      "repo_name": "idna",
+      "source_tree_sha256": "d4a1b1b57022e7054a34eb7446c5ff06ea0fc14f177e203f18fd299d7ae42eff",
+      "split": "validation",
+      "target_file": "idna/__init__.py",
+      "task_id": "idna-9e2ef62db2",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna.UnicodeVersionTests.test_unicode_version_is_exported_and_consistent",
+        "tests.test_idna_cli.CLIVersionTests.test_version_flag"
+      ],
+      "trusted_test_relpath": "tests/test_idna.py",
+      "trusted_test_sha256": "037dbdd114d99d287a2bbc873b751b21ed61216ec06b62e670740273b956b28f"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "8a22b361ea721ce3ad0fe4a0f9374f7ae90a2ce647c9b6e7ee36f8f662cf47f2",
+      "failing_test_name": "test_decode",
+      "repo_commit": "1d365e17e10d72d0b7876316fc7b9ca0eebdd38d",
+      "repo_name": "idna",
+      "source_tree_sha256": "8d197dcf34519f26834f1a5eed432cd0219617eb043c058579c4cc5199f6280e",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-b0d8f3c45d",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna.IDNATests.test_decode"
+      ],
+      "trusted_test_relpath": "tests/test_idna.py",
+      "trusted_test_sha256": "d65e377778e477af119c66c841225a176f14a9c63d9b64142f9db94ec599579b"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "b90d2ce702ffaa577931ee11bc959034dbe17610bdb37a3712cd13c01591bb10",
+      "failing_test_name": "test_decode_rejects_non_text_types",
+      "repo_commit": "c79316ffefd06e7fcd05d33a57e3f0a4fd1c2f5d",
+      "repo_name": "idna",
+      "source_tree_sha256": "3469365c55cf2864fe966dcf103209c028a3b94485f86aa6558e60eec12b30ed",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-de8adbba18",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna_errors.ErrorAttributeTests.test_decode_rejects_non_text_types",
+        "tests.test_idna_errors.ErrorAttributeTests.test_encode_rejects_non_text_types"
+      ],
+      "trusted_test_relpath": "tests/test_idna_errors.py",
+      "trusted_test_sha256": "fed76bc62c28dbaa9a9f7bbb4f47033865ae37bc706daadea6e68bad7a992310"
+    },
+    {
+      "allowed_source_prefixes": [
+        "idna"
+      ],
+      "description_sha256": "161fe127efbbaa4da523335e6576e9d8dc3626edcda3c75907a5610b9f387bdc",
+      "failing_test_name": "test_encode",
+      "repo_commit": "522c0ebe02d8bd09039dd593e7c152ab5a1d26dd",
+      "repo_name": "idna",
+      "source_tree_sha256": "3d1f539679156f93b00e2b1322ac5103dbdae0b808cb64b59db0ed45ac93c319",
+      "split": "validation",
+      "target_file": "idna/core.py",
+      "task_id": "idna-e00ed2854c",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_idna.IDNATests.test_encode"
+      ],
+      "trusted_test_relpath": "tests/test_idna.py",
+      "trusted_test_sha256": "6f3cd622f2fb58e7bcb90082a67241ad1ebd65593dbe555b5270e654f7062b76"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "4c9bb3443c6268d5acda4d4a7d7dde0455013f93ea14da7a34192a72273e094d",
+      "failing_test_name": "test_relative_seek",
+      "repo_commit": "76755bc0dcd95fad098404cfc24627485a3df230",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "5ff7face81b91cf7666ca0bbde8a031d8efe1e3f9786a5a15754ef4e0c74e62e",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-080fb1397f",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SeekableTest.test_relative_seek"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "b6501c91da7d6fd93ce8582cffacb8d47e7f201a9817ec7fac1beb3378a06aa0"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "6a0cace4d0037e03c17f045fa9744ada150edea552f677e4d1cf2333acf89ee2",
+      "failing_test_name": "test_fillvalue_not_fakeable",
+      "repo_commit": "8fa3b81c8dd90c3b3f6648add2228aaaebb42884",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "e255aef62da048ce8b4f530f872c920dc63e90160476248680e386b3c39c8d42",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-120ee0a599",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.IequalsTests.test_fillvalue_not_fakeable"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "e9633682d47d4f79f7496e05bc927746da47d43f28f818128aa253af15bc96bb"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "ad549a043b5a37945d1a2242e9f1ecdc6b1c7ebd9ffd6dea4b92b58313d6a62f",
+      "failing_test_name": "test_empty_collection",
+      "repo_commit": "c7e73ffbf9c7e15969f9ed301d0431770061ab90",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "12c8df2a4fab2b75d90b596b9239014d3cb71511e5cfb36729f4019a7b8ed355",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-2e81a562fb",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SplitBeforeTest.test_empty_collection"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "12dd91af136ed7ee351614991cd3c20d1c5cadf318707bf450142c6928603a06"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "e67fa8a15b063ffe39840d68b21eff550196ca46af3aab2fd1e485e653a5a1e2",
+      "failing_test_name": "test_after_emulation_ends_with_sep",
+      "repo_commit": "570dab958e94f296ee2ce5ff32c6f0bcf6196b1b",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "63f793609511622c29b7bf4754d10233033e7c29c8b8867982e2c91d8b596903",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-36617d4a02",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.SplitWhenTests.test_after_emulation_ends_with_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_after_emulation_no_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_after_emulation_starts_with_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_before_emulation_ends_with_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_before_emulation_no_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_before_emulation_starts_with_sep",
+        "more_itertools.tests.test_more.SplitWhenTests.test_empty_iterable",
+        "more_itertools.tests.test_more.SplitWhenTests.test_one_element",
+        "more_itertools.tests.test_more.SplitWhenTests.test_one_element_is_first_item",
+        "more_itertools.tests.test_more.SplitWhenTests.test_one_element_is_second_item"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "76c281fe2819bb444941f30c10ce223c7fda3fd3d8c784cc59c3fd6994e17660"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "cc81c1bd40860876972c666f9a89efdde97cb40984d6dbadf90f702cc43438de",
+      "failing_test_name": "test_unequal_lists",
+      "repo_commit": "adba58a55b16226e2827b9608fe3ce786c670a7c",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "6fd528f5bfdf6cf68486d1dd278c76fe44121c35f902bfee2a24e23b5b96200d",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-437de9ee3e",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ZipEqualTest.test_unequal_lists"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "1a74162afd110be56a62a3dd403c866b160374afaad88feb8fb111f930761ae6"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "394c910a1004d489392540f71dfbad35670d65a2a5d4aad4ea21501505217221",
+      "failing_test_name": "test_evenness",
+      "repo_commit": "c0780fbbba9655d36de09b872981ffd4a90eb120",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "bd1f07682e2e35145b7ffeb8fad83250983a944d60917776b09b649a92746851",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-49a4b3c94b",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ChunkedEvenTests.test_evenness",
+        "tests.test_more.ChunkedEvenTests.test_infinite"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "e2e03d9527efb59b8709edc7ad8cf61d0941c7ccc44d80aee9098510db7d0afb"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "8b7232b2144a7a1217f3eafc61fdc96893dcb0809c88b51ec685d35473759518",
+      "failing_test_name": "test_max_split",
+      "repo_commit": "eca97b07e92839974a44e8abdc6a9ee30105c0a4",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "d57e680add2f5af59c3639291b9991454523aec443283f0b135b51a6b6a10557",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-5386c567e0",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SplitAfterTest.test_max_split",
+        "tests.test_more.SplitBeforeTest.test_max_split"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "182623cd1fa00740c1edd294b076f21df69dbc06634ebbd417934903b52715b7"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "190f0cd8f0a791aa847e3fecc082a874476f6c78994d35aa1c54abacee7779ae",
+      "failing_test_name": "test_custom_exception",
+      "repo_commit": "696b2db0fae496dd67cd331f21d0c6e546889228",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "8f6d721e819f77dff756ec110d80a64b7bcd8850a3985c0a59b6c77c9fdbe08b",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-5c4d991783",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.OnlyTests.test_custom_exception",
+        "more_itertools.tests.test_more.OnlyTests.test_custom_value",
+        "more_itertools.tests.test_more.OnlyTests.test_defaults"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "cbc2da310e3af5591c701a4a69bf52c406c86f69063cfcd7290d6ffd5d84a08a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "5c845dd38cd40f87b902a1b42481dcc245e1e6d6df9509ff033cdcd8588ef156",
+      "failing_test_name": "test_immutable",
+      "repo_commit": "c0465331cbc0d882cd7dce5c0bd19aaf46dfb968",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "72ef92e98ab8a98a644dacfb7f3e875e4d21108f1399685362662a0b9397a688",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-62411c1618",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SpyTests.test_immutable"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "36aab07057f066b93f825d5af8ea0b3b78e537ed8e7545c3a823462b56f8a7db"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "c1b43603672b7bcea7a996396483d38e40640dd50de5672707eebff38fc3840e",
+      "failing_test_name": "test_index_protocol",
+      "repo_commit": "d634820be7a23b6a85441ee67051530fb0a8a960",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "29f0ec662bcafaa3207531dbe8608e639444041d5c625dda6cd12ab195dbb5f9",
+      "split": "validation",
+      "target_file": "more_itertools/recipes.py",
+      "task_id": "more-itertools-670b715b30",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_recipes.RunningWindowSizeTests.test_index_protocol",
+        "tests.test_recipes.RunningWindowSizeTests.test_noninteger_window",
+        "tests.test_recipes.RunningWindowSizeTests.test_nonpositive_index"
+      ],
+      "trusted_test_relpath": "tests/test_recipes.py",
+      "trusted_test_sha256": "3bd29d44e99492ea8d720593fa0778b35edd933321de18dc6ebf8f24192a6dc4"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "ad49f138f36e932102e3f06ba1744baa52e55d91c522c1f9b0a295d27c74a111",
+      "failing_test_name": "test_falsey_validator_is_honoured",
+      "repo_commit": "1ea82a711c69f590054987b5cb194157f8ce8ac4",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "9f8e493b9e1519f19ef03b7fc01a642cb7c1996cfed7b97edfde18adf6575c49",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-67fcf64047",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.BucketTests.test_falsey_validator_is_honoured"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "c7c87a4a99c16059ce3e6400ce86ef2a3c6c5d84dcfba0e04783136a84f2ed03"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "274484cfb49003b0fdf92a31cd528913b24ea971256c57f56d8503b0281e02b0",
+      "failing_test_name": "test_basic",
+      "repo_commit": "3cd3596885135202abee82f9b6e140eb6bb88b3b",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "7b105bf0c847ad9127092887d9a1a40193f0672209cc14947c0dcad73f12fed7",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-6b865bfcd3",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.NumericRangeTests.test_basic",
+        "more_itertools.tests.test_more.NumericRangeTests.test_zero_step"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "24524b529421f6e3dbee18bb178c8d526f50dd3013c6d6f5ff4abf15487fc3e9"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "1e44ae5f0f15c72fe25e335ef9a9a4a9866ceb7397be58f61b1bf3963718e11b",
+      "failing_test_name": "test_false",
+      "repo_commit": "b937ea5fbeea1d6740d2fdbbbd2efe33d63f6e6a",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "55ce085d4cb1620819a64a4fed4242093a9ff571e45d64dcb715ffd5bb0071ae",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-6ec3dbd953",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.FilterExceptTests.test_false",
+        "more_itertools.tests.test_more.FilterExceptTests.test_multiple",
+        "more_itertools.tests.test_more.FilterExceptTests.test_no_exceptions_pass",
+        "more_itertools.tests.test_more.FilterExceptTests.test_no_exceptions_raise",
+        "more_itertools.tests.test_more.FilterExceptTests.test_raise"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "1609e8689c2210721376a3a375c58428b762409e74a4b1626f482c19915b2ea7"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "c6d440d7c0afafeef8672e2596c13d22e94684905b2e02b9166710d45a9d09ab",
+      "failing_test_name": "test_too_long_custom",
+      "repo_commit": "0d5262795d9deed97ccc2a3449d34890bde5c511",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "e2113ba8ae3478652768fa2c90439150f7ada2aa3a8cfd7e7bcbeaf96768e3ba",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-6f775551a9",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.StrictlyNTests.test_too_long_custom",
+        "tests.test_more.StrictlyNTests.test_too_long_default",
+        "tests.test_more.StrictlyNTests.test_too_short_custom",
+        "tests.test_more.StrictlyNTests.test_too_short_default"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "12a7301d7e0b1a8c06c0dcd7c3f43af66a8909446c0240cc35a34ed6b0b6b30a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "bc36af65838e082cf2be84a5eedbae9969bdad1ee48978b0d0fb4e60aeb1a11a",
+      "failing_test_name": "test_falsey_key_is_honoured",
+      "repo_commit": "81c21a8db1c922260cd673841257fb9b112c1318",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "26d0e9263aeed000799a587578300d3f239c83f3f11230ac85315508a0a34d21",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-71e070b35d",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.AllUniqueTests.test_falsey_key_is_honoured"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "27d73da82ec2078bd9d38c1a6d3d2fe9f864d51e6584b0a9feb41ea20906dcea"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "2f4ad34f57cd01cf564b8ed4501e665e03a34f16a34b3c018c0285d09bebbabf",
+      "failing_test_name": "test_type_error_from_iter",
+      "repo_commit": "bc8be1013ac90fe3c1df8aae646b02605d578818",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "6d274d65625593a241d54613b1d31620b960d468c086af5e5ba4d64c5f647ab6",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-7847d4324a",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ValueChainTests.test_type_error_from_iter",
+        "tests.test_more.ValueChainTests.test_type_error_while_iterating"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "14368fe915fb259a12118916075e534d0f1201e9d5add2c32057986cdd44d90f"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "4317e684fd91d52e0ccf19b1112a9996512ec71eace5404bce85698c67a95236",
+      "failing_test_name": "test_invalid_large",
+      "repo_commit": "ea47f251de92c5b2ed7d44e1544785cd0c7dcb50",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "f154b2c4123ef515bb5a92d0672e715722b0507eb1f00c03420a2507e2a9724c",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-906b394fde",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_invalid_large",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_invalid_match",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_invalid_order",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_long",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_multiplicity",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_null",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_r_equal_to_n",
+        "tests.test_more.CombinationWithReplacmenetIndexTests.test_r_less_than_n"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "a82448a58744261ae0aad7b6d22db58103746232fde81215bafcec9af8bd0e50"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "87c3f664af22f24501c085804737b1fdd59d1dc5c2f9351261c577ecb6e736c9",
+      "failing_test_name": "test_negative",
+      "repo_commit": "ed86a1528aa015f219f8d3385ea2ebd3f63a5212",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "d0fef774f55163b325a87ce44b60ac92385576436e1bf2c5194c21809b540e63",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-958990e22c",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SlicedTests.test_negative"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "93b52a0827e7149f45927868867b1eb3a9c5d9fd5cdae372327066a4d37b91ae"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "cc81c1bd40860876972c666f9a89efdde97cb40984d6dbadf90f702cc43438de",
+      "failing_test_name": "test_unequal_lists",
+      "repo_commit": "6a5ee59e201701009d632236cddb68b214ae41d1",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "266677b2cc2b8a2361fcdba4b498ce71449accbc59f914604a64ec6ca948427a",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-b283c49b42",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ZipEqualTest.test_unequal_lists"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "be00ccc3fec9b84d6a886e48030a2cfaa829e4e1b24335b633c23397bea69587"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "25297f6b7abe245a6a499903c5d9b4ddcb055d7ccec81b598fdd282df99d3111",
+      "failing_test_name": "test_repeat_with_iterators",
+      "repo_commit": "fdbd43c569feb4388302ddee0551d18edd39fadc",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "6e7a1800c4888880ce9217892fdfad23b9ddc0e3007bce2786516ef51014ed32",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-be5793a55f",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.GrayProductTests.test_repeat_with_iterators",
+        "tests.test_more.PartialProductTests.test_repeat_with_iterators"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "f17401c24c5809b8520815ff3f833de3b6258583751a51330a92feb4088d4978"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "8701380aa706c62086f557d534697a4d170e83d970eabb9d214f9481c0dceb90",
+      "failing_test_name": "test_multiple",
+      "repo_commit": "6ec3dbd953977b2a7bb40ba2f35f7aa3d112a362",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "980309d57d974239bb6b1b16a56ded32604c43b6dfff9977fa5a7363013ceab2",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-c9b536d29e",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.MapExceptTests.test_multiple",
+        "more_itertools.tests.test_more.MapExceptTests.test_no_exceptions_pass",
+        "more_itertools.tests.test_more.MapExceptTests.test_no_exceptions_raise",
+        "more_itertools.tests.test_more.MapExceptTests.test_raise"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "4f65f247ff7627895c390b9df08c255236dcfc44574c7267bdc1f02ff23671ee"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "210144571c3e90c69fe50c117179b361707a169401dea95356a67f4a1269e8e1",
+      "failing_test_name": "test_basic",
+      "repo_commit": "7c1b6482a00cb9c1f76061c12be192ed5043e5ea",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "9fc1e4b94cd97f10c7821c3c9a0bcd89e3253061279140bc2e752166f5b0f371",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-cd0a3a87d2",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.IterateTests.test_basic",
+        "tests.test_more.IterateTests.test_func_controls_iteration_stop",
+        "tests.test_more.IterateTests.test_runtime_error_keeps_to_raise"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "4c233e510dfc04dd9387b478d4451e65fdc8c3f2e0c06f9b3c2513a400a96bcf"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "937fc2d91c74e8d9d0f768e657046228b25bd94218c9dfea02a1c4bbb24713a6",
+      "failing_test_name": "test_empty_collection",
+      "repo_commit": "d92f081a089714e0aa92434c797fdd1a06da1290",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "2f6d34d01cbcbeeb0ac62945b6ace6c9d4fb6d14bdaf2839fc5bb8367724e9d9",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-ce676d2413",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.SplitAfterTest.test_empty_collection",
+        "tests.test_more.SplitAtTests.test_maxsplit",
+        "tests.test_more.SplitBeforeTest.test_empty_collection",
+        "tests.test_more.SplitWhenTests.test_empty_iterable"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "f0298f705b18aa940cec51936c52408633fcca34967fab90aeb83425e0727602"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "553d568d29dd1b594e4e33409d61c52655334cf7538485ad90e4546a90504ece",
+      "failing_test_name": "test_iterator_input",
+      "repo_commit": "aa8c480086052d4c2a64490d3214e67b7c6e674b",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "d95ad0d15697b3ec19dad26a5d27a17763a2eee8e89897afb8fdd67dba4a7b42",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-cf186b5de4",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ProductIndexTests.test_iterator_input"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "21a281f253f66ac054fcfc45c85ae5593e3a1215ac8f0939d10b8d08ee6c2b96"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "0ea1af55aa541237942ec5e47e28d0defe4506786d366a8da0df81dfaa70187f",
+      "failing_test_name": "test_invalid_r",
+      "repo_commit": "fa3b62edda0a149aa4fa0450fc5fd928e064a22b",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "6ef1ce61b85e61d77797f37e5e9bdff6039024af3e2ea39d87febbed67150af8",
+      "split": "validation",
+      "target_file": "more_itertools/recipes.py",
+      "task_id": "more-itertools-d9adeb4e31",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_recipes.NthCombinationTests.test_invalid_r"
+      ],
+      "trusted_test_relpath": "tests/test_recipes.py",
+      "trusted_test_sha256": "53a5859b480ce9030ea0e9051b9f911bdd3d4c86dd04a6ab948d69a0f16c6f26"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "9f3b762870bd98d4882c73b3c0a18360b81deafee63e021254f2dfa46e193003",
+      "failing_test_name": "test_unsortable_hashables",
+      "repo_commit": "258791eb405a36b3b3ed2c180e88f4b08f865e2d",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "67fa9115f37b427f16b312928f9ea25e80fc24dd83e26fe0f015f43a18d667cd",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-db67158d79",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.DistinctPermutationsTests.test_unsortable_hashables"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "45ad12899be3255bd46b3e70061aeb11a6704c8cbf749a5ee965d8479a301eac"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "718fad3086ac2af0e99ba92acb647229e4d98667d17c9d5f67173f7e4a7fe00a",
+      "failing_test_name": "test_invalid_index",
+      "repo_commit": "6b32fbfba127d6b4aaf57d6b254b2ab5fc80ae76",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "2a37307f38e67c887dec3c47379b01c47fa8c46fa4267fa12860413d2153e6f0",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-def2d821c0",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_recipes.NthPermutationTests.test_invalid_index",
+        "tests.test_recipes.NthPermutationTests.test_invalid_r"
+      ],
+      "trusted_test_relpath": "tests/test_recipes.py",
+      "trusted_test_sha256": "aa3cc2999f7dbc02c6348acf1cd69e6c058aaf2540ee23d21f83827d61a36eae"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "e6ec95a01e1f36443e314766d853b4fb28fb9b4c954fe3c0ee7ef2cdd40b1754",
+      "failing_test_name": "test_r",
+      "repo_commit": "45b6bf81e12613bdefb23c2ab888c4dd0deb6212",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "07f1698c50af39418d3867bf05fde5d8bf46ba4ec09da807ed2e7069e721a139",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-e39ae39c0a",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.DerangementsTests.test_r",
+        "tests.test_more.DerangementsTests.test_repeated_values",
+        "tests.test_more.DerangementsTests.test_unique_values",
+        "tests.test_more.DerangementsTests.test_unsortable_unhashable"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "01cb5acb382331d7fdbcd84626abc2e438ffcec9862b4d9faf6123e864368251"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "eb7c6c70fad3b7de267d528af3a65a73ba9041a0c52ae269bc4fa2578c316baf",
+      "failing_test_name": "test_basic",
+      "repo_commit": "b2b3bf6ddc5cb652201545ba191d07400c4e89cf",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "340e34638b81aafecd346acf3a764b4ea38372caceb92966d10bc05b03e03d3b",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-e733192454",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.IsSortedTests.test_basic"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "a7bbbc3be1dd77ce4974d49b29dd6576463c986aae83ebbf4a2e655e6e790a1c"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "241ae33d3d45b5e501123911674853b536d060365faf27694e17c44f6e1ca21c",
+      "failing_test_name": "test_groupby_calls",
+      "repo_commit": "4f4217c164eb99df5c09a3882b8c7222d7c74d6c",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "8e0ce5639c92816f4fe4dc0451162dd65c56898d96199f74d58c9b7c707bb8fb",
+      "split": "validation",
+      "target_file": "more_itertools/recipes.py",
+      "task_id": "more-itertools-ebe42b056e",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_recipes.AllEqualTests.test_groupby_calls"
+      ],
+      "trusted_test_relpath": "tests/test_recipes.py",
+      "trusted_test_sha256": "bf41eec9732edfd1910e78428e3d7bf68e499a4e3d355c85e22c852f3f0a149d"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "80b61aa85da3f4757ceb2dbc2eb815e4162cfc093ab41cb68a93adfe53223d16",
+      "failing_test_name": "test_initial",
+      "repo_commit": "6a91b4e25c8e12fcf9fc2b53cf8ee0fba293e6f9",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "6155291770ed8378484825ea393c7094e9d0d39ceb863abf09314821d142d38a",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-ec9e743fe8",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.DifferenceTest.test_initial"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "147900a1e79f2b5b35a6e73757d53f1018e1ed75621370f263099e38d0497230"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "12cd09fb099b6bfce2c555c7762213293bc9efd19fc02bc8fc77e2ec95b1a231",
+      "failing_test_name": "test_even",
+      "repo_commit": "4beda7d874c4fb384454c6c2dbca144ea5ebb688",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "bda80b8842d61bf687dc4a5bb77913032cbd48903296e301fb5c05b923a4bced",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-f46d3218b6",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "more_itertools.tests.test_more.IchunkedTests.test_even",
+        "more_itertools.tests.test_more.IchunkedTests.test_laziness",
+        "more_itertools.tests.test_more.IchunkedTests.test_negative",
+        "more_itertools.tests.test_more.IchunkedTests.test_odd",
+        "more_itertools.tests.test_more.IchunkedTests.test_out_of_order",
+        "more_itertools.tests.test_more.IchunkedTests.test_zero"
+      ],
+      "trusted_test_relpath": "more_itertools/tests/test_more.py",
+      "trusted_test_sha256": "7ef00a272eab95376ccfeca59e53bb149e4d64b571a0a115d73be131fef76ed4"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "4125b5707954d5820531557c82676db9dfad4fae41f0490abf441b13f82bb72d",
+      "failing_test_name": "test_no_iterables",
+      "repo_commit": "5d946b3590bfe92f1465c1b9b9830dd434745c84",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "1aa3d6ab58ae665000a454b23ab4873c90626adc29a22a0905c23f1e69b76613",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-f51a53bfd2",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.InterleaveEvenlyTests.test_no_iterables"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "104cfa27f49775dddb99475c6c2f472b99240179cc1a5e15f81397e815b265e0"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "0d3290c850eefccb9777372348299151ae1f1132b678a6bfe09832206d1517e0",
+      "failing_test_name": "test_negative",
+      "repo_commit": "790bb0bb2c03e7a07282e5f16f4b1fde35b8fcf5",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "3d83c2f6cfed841d5889f4f735e09fe9e25b667a3f2d013ce93cf3c0dc718585",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-f89d7a3331",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.IchunkedTests.test_negative",
+        "tests.test_more.IchunkedTests.test_zero_nonempty"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "0cd2fcebc8b1d801bebeb8bea4a77ef105f5afc4c6cc16ac29fcad24ce0136cf"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "720f780a9a3db359d14de72daf4a77fc3dbb8980b68b1f7fe8fc500f24a7384e",
+      "failing_test_name": "test_duplicates",
+      "repo_commit": "9df92dae3887383f053cf548ca21a89850699c9a",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "cc17f4970dddc3aae73e41fd5777957b54ebedbfeb7bc285e5a031ccbb783f40",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-fb95291e8f",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.CircularShiftsTests.test_duplicates",
+        "tests.test_more.CircularShiftsTests.test_simple_circular_shifts",
+        "tests.test_more.CircularShiftsTests.test_steps_negative",
+        "tests.test_more.CircularShiftsTests.test_steps_positive"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "d7f76f74e35c9cf22f9c2acbb13f9d93319eb6efce1123b51179ca36699b39f3"
+    },
+    {
+      "allowed_source_prefixes": [
+        "more_itertools"
+      ],
+      "description_sha256": "92d86f2fd92307840de702a2885f4e36480c464e4e5c746352abe35b50cce35a",
+      "failing_test_name": "test_negative_chunk_size",
+      "repo_commit": "4aeb4338ae1407d8da9723e86da99efeb446f719",
+      "repo_name": "more-itertools",
+      "source_tree_sha256": "08ca28121fd269f4ca5f39fc57d976fba2824ec90ea879d1ace5750c82ab52a5",
+      "split": "validation",
+      "target_file": "more_itertools/more.py",
+      "task_id": "more-itertools-fbd55137fe",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_more.ChunkedEvenTests.test_negative_chunk_size",
+        "tests.test_more.ChunkedEvenTests.test_zero_chunk_size"
+      ],
+      "trusted_test_relpath": "tests/test_more.py",
+      "trusted_test_sha256": "1cf4564c6d26e1133f2e5c8a4b050fe2e498318c03d66a317cc89e5a48fcb27b"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/tomli"
+      ],
+      "description_sha256": "1628032668318df41fce695493eeae413665acc8b774968a426dcce9125bd4e2",
+      "failing_test_name": "test_type_error",
+      "repo_commit": "facdab0f5aacc5eb223753c42604d5de7bdaee9d",
+      "repo_name": "tomli",
+      "source_tree_sha256": "c780834f2907afe95c86a6339316ff9231a93233a3fc787d86e64f1c3070eb5f",
+      "split": "validation",
+      "target_file": "src/tomli/_parser.py",
+      "task_id": "tomli-4e245a4bbb",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_error.TestError.test_type_error"
+      ],
+      "trusted_test_relpath": "tests/test_error.py",
+      "trusted_test_sha256": "17ad70afb613a105d79deb17338b5cd6a10a7030e0cfea24fa089830d69c4576"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/tomli"
+      ],
+      "description_sha256": "3834ea35cc1cf19b340a3d158466f6615d40497e337722bd5b2b672419865e3d",
+      "failing_test_name": "test_invalid_parse_float",
+      "repo_commit": "0eaf93dd85934636f727c43f413a13e06509d2d6",
+      "repo_name": "tomli",
+      "source_tree_sha256": "fb2b956738d34c72299e4f8d73954443674d8c0098b02f5ada83e10ba9005470",
+      "split": "validation",
+      "target_file": "src/tomli/_parser.py",
+      "task_id": "tomli-794c8e50d6",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_error.TestError.test_invalid_parse_float"
+      ],
+      "trusted_test_relpath": "tests/test_error.py",
+      "trusted_test_sha256": "a940a61aa331338fcb346dec2a5b36f1469c7d1da307cef9922bd60c3fde9834"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/tomli"
+      ],
+      "description_sha256": "23e84ebdcc826a1dc9ea0eaed3507583542b3a2f5bdb88a07e02120a747cfc19",
+      "failing_test_name": "test_key_recursion_limit",
+      "repo_commit": "c20c49113890c226ffb27a67befe20d14fcf0c73",
+      "repo_name": "tomli",
+      "source_tree_sha256": "849af369b079153857e5e22ff2f412393a92bcb61ac510cc6f2e876d97b3ad63",
+      "split": "validation",
+      "target_file": "src/tomli/_parser.py",
+      "task_id": "tomli-e1fdb94bc9",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_misc.TestMiscellaneous.test_key_recursion_limit"
+      ],
+      "trusted_test_relpath": "tests/test_misc.py",
+      "trusted_test_sha256": "de197036aa3652ce9a21d687324beab6908e96f9ca638324c82028fbabad48bf"
+    }
+  ]
+}
