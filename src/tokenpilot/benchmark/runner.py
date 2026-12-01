@@ -118,6 +118,8 @@ def prepare_benchmark_workspace(
         "feedback_early_stop",
         "guarded_early_stop",
         "guarded_feedback_early_stop",
+        "early_stop_v2",
+        "guarded_early_stop_v2",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -291,6 +293,8 @@ def _context_guard_tokens(task: Any, reservation: int | None, max_output_tokens:
 
 
 STAGE11B_STRATEGIES = {
+    "guarded_early_stop_v2": "edit_guard_with_early_stop_v2",
+    "early_stop_v2": "early_stop_v2",
     "guarded_early_stop": "edit_guard_with_early_stop",
     "guarded_feedback_early_stop": "edit_guard_with_test_feedback_and_early_stop",
     "feedback_early_stop": "structured_test_feedback_with_early_stop",
@@ -303,7 +307,7 @@ STAGE11B_STRATEGIES = {
 
 def _stage11b_primary_treatment(conditions: Any) -> str | None:
     """Pre-registered primary Stage 11B treatment, in order of the experiments that introduced each arm."""
-    for condition in ("guarded_early_stop", "feedback_early_stop"):
+    for condition in ("guarded_early_stop_v2", "early_stop_v2", "guarded_early_stop", "feedback_early_stop"):
         if condition in conditions:
             return condition
     for condition in ("early_stop", "reliable_tools", "reliable_early_stop"):

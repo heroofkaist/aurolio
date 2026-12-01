@@ -30,7 +30,7 @@ from aurolio.reliability import (
     canonical_tool_name,
     coding_tool_specs,
 )
-from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor, StopPolicy
+from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor, StopPolicy, stop_policy_v2
 from aurolio.test_feedback import FEEDBACK_VERSION, build_test_feedback
 
 from .optimization.adaptive_navigation import AdaptiveNavigationGate
@@ -1907,12 +1907,14 @@ def _validate_tool_call_shape(
 RELIABLE_TOOL_CONDITIONS = frozenset({"reliable_tools", "reliable_early_stop"})
 EARLY_STOP_CONDITIONS = frozenset({
     "early_stop", "reliable_early_stop", "retry_early_stop", "feedback_early_stop",
-    "guarded_early_stop", "guarded_feedback_early_stop",
+    "guarded_early_stop", "guarded_feedback_early_stop", "early_stop_v2", "guarded_early_stop_v2",
 })
+# Stage 11E: revised stop rules (second patch allowed, rejected edits count as progress).
+STOP_V2_CONDITIONS = frozenset({"early_stop_v2", "guarded_early_stop_v2"})
 # Arms that allow one corrected patch after a failed test run (Stage 11B test feedback).
 RETRY_CONDITIONS = frozenset({"retry_early_stop", "feedback_early_stop", "guarded_feedback_early_stop"})
 TEST_FEEDBACK_CONDITIONS = frozenset({"feedback_early_stop", "guarded_feedback_early_stop"})
-EDIT_GUARD_CONDITIONS = frozenset({"guarded_early_stop", "guarded_feedback_early_stop"})
+EDIT_GUARD_CONDITIONS = frozenset({"guarded_early_stop", "guarded_feedback_early_stop", "guarded_early_stop_v2"})
 
 PROVIDER_ERROR_RECOVERY_PROMPT = (
     "Your previous response could not be used: the model runtime aborted it or could not parse its "
@@ -2537,7 +2539,9 @@ class OllamaTargetAgent:
         early_monitor: AttemptMonitor | None = None
         if self.config.early_stop or condition in EARLY_STOP_CONDITIONS:
             early_monitor = AttemptMonitor(
-                StopPolicy(max_failed_verifications=2) if condition in RETRY_CONDITIONS else StopPolicy()
+                stop_policy_v2() if condition in STOP_V2_CONDITIONS
+                else StopPolicy(max_failed_verifications=2) if condition in RETRY_CONDITIONS
+                else StopPolicy()
             )
         early_stop_reason: str | None = None
         test_feedback_enabled = condition in TEST_FEEDBACK_CONDITIONS
@@ -3241,9 +3245,10 @@ class OllamaTargetAgent:
                 tool_result.pop("full_output_tail", None)  # parsing input only, never sent to the model
                 if early_monitor is not None:
                     status = tool_result.get("status")
+                    is_edit_tool = name in ("apply_patch", "replace_lines", "replace_lines_v2")
                     early_monitor.observe_tool(
-                        edited=name in ("apply_patch", "replace_lines", "replace_lines_v2")
-                        and status not in ("error", "failed", "skipped"),
+                        edited=is_edit_tool and status not in ("error", "failed", "skipped"),
+                        edit_attempted=is_edit_tool and status != "skipped",
                         verification_failed=name == "run_tests" and status == "failed",
                     )
                 gate_rec = adaptive_gate.observe_tool_result(name, args, tool_result, turn=turn)

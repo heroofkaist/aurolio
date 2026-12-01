@@ -2460,6 +2460,9 @@ def create_stage11b_stronger_model_protocol(
     model_digest: str,
     tasks: Sequence[CodingTask] | None = None,
     model: str = "qwen2.5-coder:14b",
+    conditions: Sequence[str] = ("baseline", "early_stop", "guarded_early_stop"),
+    variant: str | None = None,
+    created_at: str = "2026-12-01T07:00:00Z",
 ) -> ExperimentProtocol:
     """Create the Stage 11B stronger-model development protocol.
 
@@ -2494,7 +2497,7 @@ def create_stage11b_stronger_model_protocol(
         if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
     ]
     legacy_tools_sha = compute_tools_sha256(legacy_tools)
-    conditions = ("baseline", "early_stop", "guarded_early_stop")
+    conditions = tuple(conditions)
     arm_prompts: dict[str, dict[str, Any]] = {
         cond: {
             "system_prompt": STAGE9B_SYSTEM_PROMPT,
@@ -2513,7 +2516,7 @@ def create_stage11b_stronger_model_protocol(
     ]
     safe_model = model.replace(":", "-").replace("/", "-")
     return build_experiment_protocol(
-        protocol_id=f"protocol-stage11b-stronger-model-{safe_model}-rep1",
+        protocol_id=f"protocol-stage11b-stronger-model-{safe_model}-rep1" + (f"-{variant}" if variant else ""),
         tasks=target_tasks,
         conditions=conditions,
         repetitions=1,
@@ -2522,7 +2525,7 @@ def create_stage11b_stronger_model_protocol(
         max_turns=8,
         timeout_seconds=120.0,
         allow_local_inference=True,
-        created_at="2026-12-01T07:00:00Z",
+        created_at=created_at,
         system_prompt=STAGE9B_SYSTEM_PROMPT,
         user_prompt_template=STAGE9B_BASELINE_USER_PROMPT_TEMPLATE,
         arm_prompts=arm_prompts,
@@ -2621,6 +2624,9 @@ def create_stage11c_mined_baseline_protocol(
     split: str = "validation",
     revision: int = 2,
     max_turns: int = 8,
+    conditions: Sequence[str] = ("baseline", "guarded_early_stop"),
+    variant: str | None = None,
+    created_at: str | None = None,
 ) -> ExperimentProtocol:
     """Create the Stage 11C stronger-model protocol on mined tasks of one split.
 
@@ -2658,7 +2664,7 @@ def create_stage11c_mined_baseline_protocol(
         if s["function"]["name"] not in ("replace_lines", "replace_lines_v2")
     ]
     legacy_tools_sha = compute_tools_sha256(legacy_tools)
-    conditions = ("baseline", "guarded_early_stop")
+    conditions = tuple(conditions)
     arm_prompts: dict[str, dict[str, Any]] = {
         cond: {
             "system_prompt": STAGE9B_SYSTEM_PROMPT,
@@ -2679,7 +2685,8 @@ def create_stage11c_mined_baseline_protocol(
     return build_experiment_protocol(
         protocol_id=f"protocol-stage11c-mined-{split}-{safe_model}-rep1"
         + ("" if revision == 1 else f"-v{revision}")
-        + ("" if max_turns == 8 else f"-turns{max_turns}"),
+        + ("" if max_turns == 8 else f"-turns{max_turns}")
+        + (f"-{variant}" if variant else ""),
         tasks=target_tasks,
         conditions=conditions,
         repetitions=1,
@@ -2689,7 +2696,7 @@ def create_stage11c_mined_baseline_protocol(
         max_tokens=4096 if revision == 1 else 1024,
         timeout_seconds=180.0,
         allow_local_inference=True,
-        created_at=(
+        created_at=created_at or (
             "2026-12-01T09:00:00Z" if revision == 1
             else "2026-12-01T12:00:00Z" if max_turns == 8
             else "2026-12-01T15:00:00Z"
