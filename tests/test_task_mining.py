@@ -165,6 +165,53 @@ class FileHintTests(unittest.TestCase):
         self.assertEqual(_task_description(hand, "baseline_file_hint"), "Fix x.")
 
 
+class LocalizerHintTests(unittest.TestCase):
+    def test_hint_only_for_localizer_arm(self) -> None:
+        from types import SimpleNamespace
+
+        from tokenpilot.benchmark.runner import _task_description
+
+        mined = SimpleNamespace(description="These tests fail.", task_type="test_driven_repair", target_file="pkg/core.py")
+        hint = "The failing tests most likely exercise code in pkg/core.py."
+        self.assertEqual(_task_description(mined, "baseline", hint), "These tests fail.")
+        self.assertEqual(_task_description(mined, "baseline_localizer_hint", hint), f"These tests fail. {hint}")
+        self.assertEqual(_task_description(mined, "baseline_localizer_hint", ""), "These tests fail.")
+
+    def test_failing_test_ids_from_command(self) -> None:
+        from types import SimpleNamespace
+
+        from tokenpilot.benchmark.runner import _failing_test_ids
+
+        task = SimpleNamespace(test_command=("python3", "-c", "import sys; x = 1", "tests.test_a.T.test_x",
+                                             "tests.test_a.T.test_y"))
+        self.assertEqual(_failing_test_ids(task), ["tests.test_a.T.test_x", "tests.test_a.T.test_y"])
+
+    def test_localizer_hint_uses_workspace_and_tests_only(self) -> None:
+        import tempfile
+        from types import SimpleNamespace
+
+        from tokenpilot.benchmark.runner import _localizer_hint
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td) / "ws"
+            (ws / "pkg").mkdir(parents=True)
+            (ws / "tests").mkdir()
+            (ws / "pkg" / "__init__.py").write_text("from .core import double\n")
+            (ws / "pkg" / "core.py").write_text("def double(x):\n    return x + x + 1\n")
+            (ws / "tests" / "__init__.py").write_text("")
+            (ws / "tests" / "test_core.py").write_text(
+                "import unittest\nimport pkg\n\n\nclass DoubleTests(unittest.TestCase):\n"
+                "    def test_double(self):\n        self.assertEqual(pkg.double(2), 4)\n")
+            command = ("python3", "-c",
+                       "import sys, unittest; unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+                       "tests.test_core.DoubleTests.test_double")
+            task = SimpleNamespace(test_command=command, allowed_source_prefixes=("pkg",))
+            info = _localizer_hint(task, ws)
+        self.assertEqual(info["top_file"], "pkg/core.py")
+        self.assertIn("`double`", info["hint"])
+        self.assertGreaterEqual(info["overhead_ms"], 0.0)
+
+
 class MinedProtocolTests(unittest.TestCase):
     def test_factory_rejects_holdout_and_filters_split(self) -> None:
         from types import SimpleNamespace

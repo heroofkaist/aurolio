@@ -135,6 +135,9 @@ VALID_CONFIGURATION_PROVENANCES = frozenset({
 })
 
 RUN_ALLOWED_KEYS = frozenset({
+    # Stage 11H localizer hint: version, hint text, top file and the localization time
+    # (already included in wall_clock_ms)
+    "localizer",
     # Stage 11B tool-reliability telemetry (present only for runs recorded with the layer)
     "tool_reliability",
     "tool_call_repairs",
@@ -1892,12 +1895,13 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "early_stop_v2",
         "guarded_early_stop_v2",
         "baseline_file_hint",
+        "baseline_localizer_hint",
     ):
         recalc_ok = False
         errors.append(
             f"Unsupported selected_decision: {decision!r}; expected 'candidate', 'static', 'active_static', "
             "'no_change', 'adaptive_gate', 'structured_editing', 'structured_v2_editing', "
-            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', 'reliable_early_stop', 'retry_early_stop', 'feedback_early_stop', 'guarded_early_stop', 'guarded_feedback_early_stop', 'early_stop_v2', 'guarded_early_stop_v2', or 'baseline_file_hint'"
+            "'adaptive_contextual_retrieval', 'cheap_symbol_lookup', 'minimal_error_hint', 'reliable_tools', 'early_stop', 'reliable_early_stop', 'retry_early_stop', 'feedback_early_stop', 'guarded_early_stop', 'guarded_feedback_early_stop', 'early_stop_v2', 'guarded_early_stop_v2', 'baseline_file_hint', or 'baseline_localizer_hint'"
         )
 
     summary_delta_base = summary.get("tokenpilot_delta_vs_baseline")
@@ -1980,6 +1984,7 @@ def verify_evidence_bundle(bundle_dir: Path) -> VerificationResult:
         "early_stop_v2",
         "guarded_early_stop_v2",
         "baseline_file_hint",
+        "baseline_localizer_hint",
     ):
         if decision in cond_recomputed_stats:
             treatment_cond = decision

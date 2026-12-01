@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import tempfile
 import time
@@ -121,6 +122,7 @@ def prepare_benchmark_workspace(
         "early_stop_v2",
         "guarded_early_stop_v2",
         "baseline_file_hint",
+        "baseline_localizer_hint",
     ):
         # Pure repo environment; no navigation index files added
         return None
@@ -297,14 +299,52 @@ def _context_guard_tokens(task: Any, reservation: int | None, max_output_tokens:
 FILE_HINT_CONDITIONS = frozenset({"baseline_file_hint"})
 
 
-def _task_description(task: Any, condition: str) -> str:
+# Stage 11H: same as baseline, but the description adds the deployable localizer's hint, computed
+# from the workspace, the failing test ids and one sandboxed run of those tests.
+LOCALIZER_HINT_CONDITIONS = frozenset({"baseline_localizer_hint"})
+
+
+def _task_description(task: Any, condition: str, localizer_hint: str | None = None) -> str:
     description = task.description
     if condition in FILE_HINT_CONDITIONS and getattr(task, "task_type", "") == "test_driven_repair":
         description = f"{description} The code to fix is in {task.target_file}."
+    if condition in LOCALIZER_HINT_CONDITIONS and localizer_hint:
+        description = f"{description} {localizer_hint}"
     return description
 
 
+def _failing_test_ids(task: Any) -> list[str]:
+    """Unittest ids named in a mined task's test command (the ids its description lists)."""
+    command = list(getattr(task, "test_command", ()) or ())
+    return [arg for arg in command[3:] if re.fullmatch(r"[\w.]+", arg) and "." in arg]
+
+
+def _localizer_hint(task: Any, workspace: Path) -> dict[str, Any]:
+    """Run the localizer on a copy of the workspace; never on upstream information."""
+    from aurolio.localizer import LOCALIZER_VERSION, localize
+
+    from .mining import run_tests_with_output
+
+    started = time.perf_counter()
+    test_ids = _failing_test_ids(task)
+    package_dirs = list(getattr(task, "allowed_source_prefixes", ()) or ()) or None
+    with tempfile.TemporaryDirectory(prefix="aurolio-localize-") as scratch:
+        copy = Path(scratch) / "ws"
+        shutil.copytree(workspace, copy, symlinks=False)
+        _outcome, _elapsed, output = run_tests_with_output(copy, list(task.test_command), 60.0)
+        result = localize(copy, test_ids, package_dirs=package_dirs, test_output=output)
+    hint = result.hint()
+    return {
+        "version": LOCALIZER_VERSION,
+        "hint": hint,
+        "top_file": result.files[0][0] if result.files else None,
+        "top_symbols": [s.qualname for s in result.symbols[:3]],
+        "overhead_ms": round((time.perf_counter() - started) * 1000.0, 2),
+    }
+
+
 STAGE11B_STRATEGIES = {
+    "baseline_localizer_hint": "localizer_hint",
     "baseline_file_hint": "file_localization_hint",
     "guarded_early_stop_v2": "edit_guard_with_early_stop_v2",
     "early_stop_v2": "early_stop_v2",
@@ -321,7 +361,8 @@ STAGE11B_STRATEGIES = {
 def _stage11b_primary_treatment(conditions: Any) -> str | None:
     """Pre-registered primary Stage 11B treatment, in order of the experiments that introduced each arm."""
     for condition in (
-        "baseline_file_hint", "guarded_early_stop_v2", "early_stop_v2", "guarded_early_stop", "feedback_early_stop",
+        "baseline_localizer_hint", "baseline_file_hint", "guarded_early_stop_v2", "early_stop_v2",
+        "guarded_early_stop", "feedback_early_stop",
     ):
         if condition in conditions:
             return condition
@@ -357,6 +398,8 @@ def _reliability_fields(run: Any) -> dict[str, Any]:
         fields.update({key: getattr(run, key) for key in TEST_FEEDBACK_RUN_KEYS})
     if getattr(run, "edit_guard", None):
         fields.update({key: getattr(run, key) for key in EDIT_GUARD_RUN_KEYS})
+    if getattr(run, "localizer", None):
+        fields["localizer"] = run.localizer
     return fields
 
 
@@ -665,9 +708,17 @@ class BenchmarkRunner:
                         self.materialized_artifacts.pop(artifact_key, None)
 
                     aid = f"run-{condition}-{task.task_id}-{repetition}"
+                    localizer_info = (
+                        _localizer_hint(task, workspace)
+                        if condition in LOCALIZER_HINT_CONDITIONS
+                        and getattr(task, "task_type", "") == "test_driven_repair"
+                        else None
+                    )
                     run_result = agent.run_task(
                         task_id=task.task_id,
-                        issue_description=_task_description(task, condition),
+                        issue_description=_task_description(
+                            task, condition, localizer_info["hint"] if localizer_info else None,
+                        ),
                         test_command=task.test_command,
                         workspace=workspace,
                         condition=condition,
@@ -697,6 +748,13 @@ class BenchmarkRunner:
                         prompt_control_user_prompt_template=prompt_control_user_prompt_template,
                         condition_prompts=condition_prompts,
                     )
+                    if localizer_info is not None:
+                        # The localizer runs before the agent; its time is part of the attempt's cost.
+                        run_result = replace(
+                            run_result,
+                            wall_clock_ms=round(run_result.wall_clock_ms + localizer_info["overhead_ms"], 2),
+                            localizer=localizer_info,
+                        )
                     runs.append(run_result)
         return runs
 
