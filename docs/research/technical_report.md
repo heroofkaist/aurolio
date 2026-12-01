@@ -6,9 +6,9 @@
 
 Work on optimizing LLM agents reports savings in tokens or dollars, but savings mean little unless they are tied to task success and include every cost of the optimization. We present Aurolio, an open toolkit that measures **cost per successful task**: total cost, including failed attempts and optimizer overhead, divided by independently verified successes. Every run is exported as a hash-anchored evidence bundle that an offline verifier recomputes and audits with ten checks.
 
-Using this methodology we ran 425 coding-repair attempts in 24 verified experiments with three local models: Qwen3 4B, Qwen2.5-Coder 7B and Qwen2.5-Coder 14B. We tested static navigation indexes, adaptive code retrieval, tool-call repair, early stopping, structured test feedback, and an edit guard. We also ran a separate study of learned context selection on lookup tasks.
+Using this methodology we ran 529 coding-repair attempts in 26 verified experiments with three local models: Qwen3 4B, Qwen2.5-Coder 7B and Qwen2.5-Coder 14B. We tested static navigation indexes, adaptive code retrieval, tool-call repair, early stopping, structured test feedback, and an edit guard. We also ran a separate study of learned context selection on lookup tasks.
 
-Most interventions did not raise the number of verified repairs. The exceptions are adaptive retrieval, whose arms made every repair outside the direct-file control task, and selective context compaction, which cut input tokens by 26% with no paired regressions. **Early stopping** of attempts that stop making progress lowered compute per verified repair by 64% with the 7B model and by 32% with the 14B model on hand-built tasks, without losing a repair. On mined tasks, however, it cut off the only two repairs, which needed a second patch. Once interface failures were removed, the 7B model's remaining failures were wrong fixes rather than broken tool use.
+Most interventions did not raise the number of verified repairs. The exceptions are adaptive retrieval, whose arms made every repair outside the direct-file control task, and selective context compaction, which cut input tokens by 26% with no paired regressions. **Early stopping** of attempts that stop making progress lowered compute per verified repair by 64% with the 7B model and by 32% with the 14B model on hand-built tasks, without losing a repair. On mined tasks, however, it cut off the only two repairs, which needed a second patch. Revised rules allow a second patch and count a rejected edit as progress. They kept every hand-built repair at 16% lower cost and preserved the late-repair path on mined tasks with 71% fewer tokens. Once interface failures were removed, the 7B model's remaining failures were wrong fixes rather than broken tool use.
 
 To move past hand-built tasks, we contribute a pipeline that mines red/green-verified repair tasks from upstream Git history and runs their tests in a sandbox. It yields 153 tasks from five Python libraries, 45 of them in a repository-disjoint holdout. The 14B model repaired 3 of 5 hand-built tasks but at most 2 of 47 mined validation tasks, and those two only with a 20-turn budget; results on hint-rich hand-built tasks did not transfer to test-only upstream tasks. All results are small pilots; we state their limits throughout.
 
@@ -110,7 +110,8 @@ The workspace is the parent tree plus the commit's tests. The task description n
 | 9–10 | Qwen2.5-Coder 7B | 6 | 94 | Stronger-model baseline, navigation cost, adaptive retrieval |
 | 11B–11C | Qwen2.5-Coder 7B | 6 | 100 | Tool reliability, early stopping, test feedback, edit guard, mined tasks |
 | 11D | Qwen2.5-Coder 14B | 3 | 203 | Stage 11B exit criterion; mined validation tasks; turn budget |
-| **Total** | | **24** | **425** | |
+| 11E | Qwen2.5-Coder 14B | 2 | 104 | Revised early-stopping rules |
+| **Total** | | **26** | **529** | |
 
 Stage 11A (context selection) is a separate lookup-task study with 204 scored model requests. It is reported in §5.5.
 
@@ -176,7 +177,20 @@ On the mined tasks the exact 95% upper bound on the baseline repair rate is 7.5%
 
 Raising the turn limit from 8 to 20, with nothing else changed, gave the baseline its first mined repairs: 2/47, with an exact 95% interval of 0.5–14.5%. It also used 4.6 times the tokens. Both repairs came after a failed first patch: one after a failed test run and one after a rejected edit. Early stopping fires before turn 8 and therefore lost both. The pre-registered margin of 5 points was met (4.3 points), but every baseline repair was lost, which shows that an absolute margin is too lenient at low base rates.
 
-### 5.7 Mined-task smoke run (Stage 11C)
+### 5.7 Revised early stopping (Stage 11E)
+
+Rules v2 allow a second patch after a failed test run and count a rejected edit as progress. Each protocol re-ran its own baseline, because the Ollama runtime had updated since Stage 11D.
+
+| Task set | Arm | Verified repairs | Total tokens | Compute per verified repair |
+| --- | --- | --- | --- | --- |
+| 5 hand-built | Baseline | 3/5 | 41,749 | $0.01052 |
+| 5 hand-built | Edit guard + early stop v2 | 3/5 | 35,669 | **$0.00880** |
+| 47 mined, 20 turns | Baseline | 0/47 | 3,335,706 | undefined |
+| 47 mined, 20 turns | Edit guard + early stop v2 | 1/47 | 974,562 | $0.9495 |
+
+v2 kept every hand-built repair. On the mined tasks it repaired at turn 8, after a second patch, a task whose repair path v1 cuts off at turn 5. The repair counts there (1 vs 0) are generation variance, not an effect of the rules. Up to turn 8 the baseline made the same tool calls, and the same 20-turn baseline repaired 2/47 tasks in Stage 11D. v2 is the better default; confirming it needs repeated runs.
+
+### 5.8 Mined-task smoke run (Stage 11C)
 
 Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), guarded early stop 0/4 (19,936 tokens). The run passed verification end to end, with sandboxed tests and per-task snapshot checks. It is a pipeline check, not a measurement.
 
@@ -184,7 +198,7 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 **Small-model failures are layered.** In the sealed 10G run, 12 of 14 baseline attempts ended at the invalid-tool-argument limit. Across the 42 attempts, 20 aborted on invalid arguments and 18 hit the turn limit. Removing interface failures (§5.4) did not turn them into repairs. The remaining failures were wrong fixes: a type check that still accepted `bool`, a patch that duplicated a code block, and searches that never found the code. More harness engineering is unlikely to change this for a 7B model. A stronger model is the next variable to test.
 
-**Cheap failure is a real optimization, but only where repairs come early.** On hand-built tasks, early stopping was the only intervention that improved cost per verified repair without losing a repair, with both the 7B and the 14B model. On mined tasks the only repairs came late, after a failed patch, and early stopping removed them. Whether to stop early depends on the task, and that is the decision a per-task controller has to make. Its value comes from the cost of failures, which token-only evaluations tend to ignore.
+**Cheap failure is a real optimization, but only where repairs come early.** On hand-built tasks, early stopping was the only intervention that improved cost per verified repair without losing a repair, with both the 7B and the 14B model. On mined tasks the only repairs came late, after a failed patch, and early stopping removed them. Whether to stop early depends on the task, and that is the decision a per-task controller has to make. Revised rules (§5.7) recover most of the safety at a smaller saving: −16% on hand-built tasks, against −32% for v1. Its value comes from the cost of failures, which token-only evaluations tend to ignore.
 
 **Task source dominates.** The same 14B model repaired 3 of 5 hand-built tasks and 0 of 47 mined ones. The hand-built tasks name the function and describe the defect, and their files are short. The mined tasks name only failing tests, live in files of about 80 KB, and must be solved in 8 turns with 150-line reads. These factors are confounded here. Results on hint-rich tasks should not be read as results on upstream repair, and an optimization study must report which task source each claim comes from.
 
@@ -197,7 +211,7 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 - **Scale.** Every comparison uses 1–7 unique tasks. Intervals are not reported because they would be uninformative. All results are descriptive.
 - **Task reuse.** Development tasks were reused across stages, and stop limits were chosen from earlier traces. Only the 10G holdout and two of the Stage 11B tasks are out of sample.
 - **Models.** Three local models from two Qwen families, up to 14B parameters. Generalization to hosted frontier models is untested.
-- **Determinism.** At temperature 0 most attempts reproduced exactly, but one task's later turns varied by up to 7% in tokens across runs.
+- **Determinism.** At temperature 0 most early turns reproduced exactly, but later turns did not. The same 14B baseline repaired 2/47 mined tasks in one run and 0/47 in the next, and identical tool sequences produced different patches. The Ollama runtime also updated between those runs. Single runs cannot resolve differences of one or two repairs; mined-task protocols need repetitions and a pinned runtime.
 - **Cost model.** Compute is wall time at a fixed rate on one machine. It is not an invoice, and it is sensitive to warm-up order. The first attempt of one run took 5.5 s against 3.5 s for the same attempt elsewhere.
 - **Task construction.** Mined tasks are test-driven, small, and from dependency-free libraries. They are not comparable with issue-driven benchmarks.
 - **Isolation.** Process isolation relies on macOS `sandbox-exec` and workspace containment, not containers.
