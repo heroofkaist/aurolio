@@ -10,7 +10,13 @@ from pathlib import Path
 
 import httpx2
 
-from aurolio.stopping import STOP_POLICY_VERSION, AttemptMonitor, StopPolicy
+from aurolio.stopping import (
+    STOP_POLICY_V2_VERSION,
+    STOP_POLICY_VERSION,
+    AttemptMonitor,
+    StopPolicy,
+    stop_policy_v2,
+)
 from tokenpilot.ollama_agent import OllamaAgentConfig, OllamaTargetAgent
 
 
@@ -50,6 +56,40 @@ class MonitorTests(unittest.TestCase):
             StopPolicy(max_turns_without_edit=0)
         with self.assertRaises(ValueError):
             OllamaAgentConfig(early_stop="v0")
+
+
+class StopPolicyV2Tests(unittest.TestCase):
+    """Stage 11E: the two repairs v1 cut off in Stage 11D must survive v2."""
+
+    def test_rejected_edit_counts_as_progress(self) -> None:
+        v1, v2 = AttemptMonitor(), AttemptMonitor(stop_policy_v2())
+        for monitor in (v1, v2):
+            monitor.observe_tool(edit_attempted=True)  # apply_patch rejected
+            for _ in range(4):
+                monitor.end_turn()
+        self.assertEqual(v1.end_turn(), "early_stop_no_edit")
+        self.assertIsNone(v2.end_turn())
+
+    def test_second_patch_allowed_after_failed_tests(self) -> None:
+        v1, v2 = AttemptMonitor(), AttemptMonitor(stop_policy_v2())
+        for monitor in (v1, v2):
+            monitor.observe_tool(edited=True)
+            monitor.observe_tool(verification_failed=True)
+        self.assertEqual(v1.end_turn(), "early_stop_failed_verification")
+        self.assertIsNone(v2.end_turn())
+        v2.observe_tool(edited=True)
+        v2.observe_tool(verification_failed=True)
+        self.assertEqual(v2.end_turn(), "early_stop_failed_verification")
+
+    def test_still_stops_without_any_edit_attempt(self) -> None:
+        monitor = AttemptMonitor(stop_policy_v2())
+        reasons = [monitor.end_turn() for _ in range(5)]
+        self.assertEqual(reasons[-1], "early_stop_no_edit")
+
+    def test_describe_keeps_v1_string_and_marks_v2(self) -> None:
+        self.assertNotIn("count_edit_attempts", StopPolicy().describe())
+        self.assertTrue(stop_policy_v2().describe().startswith(STOP_POLICY_V2_VERSION))
+        self.assertIn("count_edit_attempts=True", stop_policy_v2().describe())
 
 
 def _tool(name: str, args: dict) -> httpx2.Response:
@@ -127,6 +167,12 @@ class AgentIntegrationTests(unittest.TestCase):
         self.assertEqual(stopped.failure_reason, "early_stop_no_edit")
         self.assertTrue(stopped.early_stop_policy.startswith(STOP_POLICY_VERSION))
         self.assertLess(stopped.input_tokens, baseline.input_tokens)
+
+    def test_v2_arm_allows_a_second_patch(self) -> None:
+        steps = [READ, BAD_PATCH, TESTS, READ, ("tool", "apply_patch", {"path": "main.py", "target": "x = 3\n", "replacement": "x = 2\n"}), TESTS]
+        run = self.run_agent("guarded_early_stop_v2", steps)
+        self.assertTrue(run.success, run.failure_reason)
+        self.assertTrue(run.early_stop_policy.startswith(STOP_POLICY_V2_VERSION))
 
     def test_failed_verification_stops(self) -> None:
         steps = [READ, BAD_PATCH, TESTS, READ, GOOD_PATCH, TESTS]

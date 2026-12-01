@@ -103,5 +103,5 @@ The trade-off is now measurable. A 20-turn budget buys a repair rate above zero 
 
 Next, on validation tasks only:
 
-1. Revise the stop rules so that a rejected edit counts as progress, and allow one more patch after the first failed test run. Measure that against the 20-turn baseline.
+1. Revise the stop rules so that a rejected edit counts as progress, and allow one more patch after the first failed test run. Measure that against the 20-turn baseline. **Done in [Stage 11E](stage11e_early_stop_v2.md).**
 2. Test an issue-style task description, which the turn budget cannot replace.
