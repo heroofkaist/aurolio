@@ -9,6 +9,8 @@ Stage 11E revises the rules and tests them with Qwen2.5-Coder 14B on both task s
 
 **Result:** the revised rules (v2) kept every baseline repair on the hand-built tasks, at 16% lower compute per repair. On the mined tasks they preserved the late-repair path that v1 cut off, and used 71% fewer tokens than the 20-turn baseline. On the mined tasks, the repair counts themselves (v2 1/47, baseline 0/47) are within run-to-run variation, not an effect of the rules. **v2 replaces v1 as the recommended rule.** Confirming it still needs repeated runs.
 
+*Update:* [Stage 11F](stage11f_variance_hint_devstral.md) repeated the mined comparison. Over three runs v2 and the baseline repair the same few tasks, and v2's token saving held at about 70%. With Devstral, however, v2 removed every mined repair, so the recommendation holds for Qwen2.5-Coder 14B only.
+
 ## Rules
 
 [`aurolio.stopping.stop_policy_v2`](../../src/aurolio/stopping.py) changes two of the three v1 rules:
