@@ -17,7 +17,7 @@ Reports are listed newest first. Early reports use the former name TokenPilot. H
 
 | Stage | Report | Question |
 | --- | --- | --- |
-| 11J | [Holdout pre-registration](stage11j_holdout_preregistration.md) | How will the localizer hint be tested on the untouched holdout repositories? |
+| 11J | [Holdout result](stage11j_holdout_result.md), [pre-registration](stage11j_holdout_preregistration.md) | Does the localizer hint's gain hold on the untouched holdout repositories? |
 | 11H–11I | [Localizer hint in a model run](stage11h_localizer_hint.md) | Does the deployable localizer's hint turn into verified repairs, and does that reproduce? |
 | 11G | [Fault localizer, offline](stage11g_localizer.md) | Can the file and function to fix be found from the failing tests alone? |
 | 11F | [Variance, file hint, Devstral](stage11f_variance_hint_devstral.md) | Are the mined-task differences real, is localization the bottleneck, and do results hold for a second model family? |
