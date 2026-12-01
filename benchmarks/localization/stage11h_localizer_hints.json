@@ -1,0 +1,582 @@
+{
+  "description": "Localizer records of the baseline_localizer_hint arm of Stage 11H. The run's report.json recorded them, but the evidence exporter at commit dfe8310 did not copy the field into runs.jsonl. They are extracted from the same report.json, and the hint text is identical to the Stage 11G offline evaluation for all 47 tasks.",
+  "bundle": "benchmarks/evidence/stage11h_localizerhint_mined_turns20_14b",
+  "bundle_runs_sha256": "15ec7928fa698ef306dc63d7820894ba4c1e2d86512f0295ca9f4af6a246b638",
+  "source_report_sha256": "92945f1b29543281678b9b56736356f0eb8923bcb91d81e4377b17a6020d383b",
+  "attempts": [
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-0f4a28d88f-1",
+      "task_id": "idna-0f4a28d88f",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `encode`, `IDNAError`, `decode` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "encode",
+        "IDNAError",
+        "decode"
+      ],
+      "overhead_ms": 149.72
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-205baad310-1",
+      "task_id": "idna-205baad310",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `encode`, `decode`, `IDNAError` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "encode",
+        "decode",
+        "IDNAError"
+      ],
+      "overhead_ms": 190.46
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-27fe03ffc5-1",
+      "task_id": "idna-27fe03ffc5",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `encode`, `alabel`, `IDNAError` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "encode",
+        "alabel",
+        "IDNAError"
+      ],
+      "overhead_ms": 139.42
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-5d156fc487-1",
+      "task_id": "idna-5d156fc487",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `check_hyphen_ok`, `check_label`, `ulabel` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "check_hyphen_ok",
+        "check_label",
+        "ToASCII"
+      ],
+      "overhead_ms": 115.38
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-9e2ef62db2-1",
+      "task_id": "idna-9e2ef62db2",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/cli.py (look at `main`, `_looks_like_alabel`, `_build_parser` first).",
+      "top_file": "idna/cli.py",
+      "top_symbols": [
+        "main",
+        "_looks_like_alabel",
+        "_build_parser"
+      ],
+      "overhead_ms": 157.83
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-b0d8f3c45d-1",
+      "task_id": "idna-b0d8f3c45d",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `decode`, `IDNAError`, `_combining_class` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "decode",
+        "Codec.decode",
+        "IDNAError"
+      ],
+      "overhead_ms": 158.76
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-de8adbba18-1",
+      "task_id": "idna-de8adbba18",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `encode`, `decode`, `IDNAError` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "encode",
+        "decode",
+        "IDNAError"
+      ],
+      "overhead_ms": 178.68
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-idna-e00ed2854c-1",
+      "task_id": "idna-e00ed2854c",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in idna/core.py (look at `encode`, `IDNAError`, `valid_string_length` first).",
+      "top_file": "idna/core.py",
+      "top_symbols": [
+        "encode",
+        "IDNAError",
+        "valid_string_length"
+      ],
+      "overhead_ms": 122.97
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-080fb1397f-1",
+      "task_id": "more-itertools-080fb1397f",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `seekable.relative_seek`, `seekable.seek`, `seekable` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "seekable.relative_seek",
+        "seekable.seek",
+        "seekable"
+      ],
+      "overhead_ms": 243.23
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-120ee0a599-1",
+      "task_id": "more-itertools-120ee0a599",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `iequals` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "iequals"
+      ],
+      "overhead_ms": 200.83
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-2e81a562fb-1",
+      "task_id": "more-itertools-2e81a562fb",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `split_before` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "split_before"
+      ],
+      "overhead_ms": 179.25
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-36617d4a02-1",
+      "task_id": "more-itertools-36617d4a02",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `one`, `first`, `split_after` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "one",
+        "first",
+        "split_after"
+      ],
+      "overhead_ms": 175.37
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-437de9ee3e-1",
+      "task_id": "more-itertools-437de9ee3e",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `zip_equal`, `UnequalIterablesError`, `first` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "zip_equal",
+        "UnequalIterablesError",
+        "first"
+      ],
+      "overhead_ms": 265.73
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-49a4b3c94b-1",
+      "task_id": "more-itertools-49a4b3c94b",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `_chunked_even_online`, `chunked_even`, `_chunked_even_finite` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "_chunked_even_online",
+        "chunked_even",
+        "_chunked_even_finite"
+      ],
+      "overhead_ms": 184.51
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-5386c567e0-1",
+      "task_id": "more-itertools-5386c567e0",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `split_before`, `split_after` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "split_before",
+        "split_after"
+      ],
+      "overhead_ms": 214.13
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-5c4d991783-1",
+      "task_id": "more-itertools-5c4d991783",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py.",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [],
+      "overhead_ms": 146.29
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-62411c1618-1",
+      "task_id": "more-itertools-62411c1618",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `spy` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "spy"
+      ],
+      "overhead_ms": 180.23
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-670b715b30-1",
+      "task_id": "more-itertools-670b715b30",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/recipes.py (look at `running_min`, `running_statistics`, `_windowed_running_min` first).",
+      "top_file": "more_itertools/recipes.py",
+      "top_symbols": [
+        "running_min",
+        "running_statistics",
+        "_windowed_running_min"
+      ],
+      "overhead_ms": 169.48
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-67fcf64047-1",
+      "task_id": "more-itertools-67fcf64047",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `bucket`, `bucket.__init__`, `bucket.__contains__` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "bucket",
+        "bucket.__init__",
+        "bucket.__contains__"
+      ],
+      "overhead_ms": 267.9
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-6b865bfcd3-1",
+      "task_id": "more-itertools-6b865bfcd3",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `numeric_range` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "numeric_range"
+      ],
+      "overhead_ms": 170.06
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-6ec3dbd953-1",
+      "task_id": "more-itertools-6ec3dbd953",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/recipes.py (look at `iter_except` first).",
+      "top_file": "more_itertools/recipes.py",
+      "top_symbols": [
+        "iter_except"
+      ],
+      "overhead_ms": 327.35
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-6f775551a9-1",
+      "task_id": "more-itertools-6f775551a9",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `strictly_n`, `raise_` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "strictly_n",
+        "raise_"
+      ],
+      "overhead_ms": 401.5
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-71e070b35d-1",
+      "task_id": "more-itertools-71e070b35d",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `all_unique` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "all_unique",
+        "unique",
+        "unique_justseen"
+      ],
+      "overhead_ms": 278.15
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-7847d4324a-1",
+      "task_id": "more-itertools-7847d4324a",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `value_chain` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "value_chain"
+      ],
+      "overhead_ms": 230.42
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-906b394fde-1",
+      "task_id": "more-itertools-906b394fde",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `numeric_range.index`, `combination_with_replacement_index`, `last` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "numeric_range.index",
+        "combination_with_replacement_index",
+        "last"
+      ],
+      "overhead_ms": 290.97
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-958990e22c-1",
+      "task_id": "more-itertools-958990e22c",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `sliced` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "sliced"
+      ],
+      "overhead_ms": 210.02
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-b283c49b42-1",
+      "task_id": "more-itertools-b283c49b42",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `zip_equal`, `UnequalIterablesError`, `_zip_equal_generator` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "zip_equal",
+        "UnequalIterablesError",
+        "_zip_equal_generator"
+      ],
+      "overhead_ms": 162.49
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-be5793a55f-1",
+      "task_id": "more-itertools-be5793a55f",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `gray_product`, `partial_product` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "gray_product",
+        "partial_product"
+      ],
+      "overhead_ms": 218.72
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-c9b536d29e-1",
+      "task_id": "more-itertools-c9b536d29e",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py.",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "iter_except"
+      ],
+      "overhead_ms": 176.45
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-cd0a3a87d2-1",
+      "task_id": "more-itertools-cd0a3a87d2",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `iterate`, `callback_iter.result` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "iterate",
+        "callback_iter.result"
+      ],
+      "overhead_ms": 200.48
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-ce676d2413-1",
+      "task_id": "more-itertools-ce676d2413",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `split_at`, `split_before`, `split_after` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "split_at",
+        "split_before",
+        "split_after"
+      ],
+      "overhead_ms": 280.06
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-cf186b5de4-1",
+      "task_id": "more-itertools-cf186b5de4",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `product_index`, `numeric_range.index` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "product_index",
+        "numeric_range.index"
+      ],
+      "overhead_ms": 169.45
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-d9adeb4e31-1",
+      "task_id": "more-itertools-d9adeb4e31",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/recipes.py (look at `nth_combination`, `nth` first).",
+      "top_file": "more_itertools/recipes.py",
+      "top_symbols": [
+        "nth_combination",
+        "nth"
+      ],
+      "overhead_ms": 195.16
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-db67158d79-1",
+      "task_id": "more-itertools-db67158d79",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `distinct_permutations` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "distinct_permutations"
+      ],
+      "overhead_ms": 661.28
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-def2d821c0-1",
+      "task_id": "more-itertools-def2d821c0",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `nth_permutation`, `numeric_range.index` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "nth_permutation",
+        "numeric_range.index",
+        "nth"
+      ],
+      "overhead_ms": 170.65
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-e39ae39c0a-1",
+      "task_id": "more-itertools-e39ae39c0a",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `derangements` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "derangements",
+        "unique",
+        "unique_justseen"
+      ],
+      "overhead_ms": 345.07
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-e733192454-1",
+      "task_id": "more-itertools-e733192454",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `is_sorted` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "is_sorted",
+        "unique_justseen"
+      ],
+      "overhead_ms": 219.6
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-ebe42b056e-1",
+      "task_id": "more-itertools-ebe42b056e",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/recipes.py (look at `all_equal` first).",
+      "top_file": "more_itertools/recipes.py",
+      "top_symbols": [
+        "all_equal",
+        "side_effect",
+        "chunked"
+      ],
+      "overhead_ms": 326.21
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-ec9e743fe8-1",
+      "task_id": "more-itertools-ec9e743fe8",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `difference` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "difference"
+      ],
+      "overhead_ms": 142.43
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-f46d3218b6-1",
+      "task_id": "more-itertools-f46d3218b6",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `chunked` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "chunked"
+      ],
+      "overhead_ms": 140.19
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-f51a53bfd2-1",
+      "task_id": "more-itertools-f51a53bfd2",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `interleave_evenly`, `interleave` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "interleave_evenly",
+        "interleave"
+      ],
+      "overhead_ms": 241.53
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-f89d7a3331-1",
+      "task_id": "more-itertools-f89d7a3331",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `ichunked`, `numeric_range.count` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "ichunked",
+        "numeric_range.count"
+      ],
+      "overhead_ms": 212.82
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-fb95291e8f-1",
+      "task_id": "more-itertools-fb95291e8f",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `circular_shifts`, `windowed` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "circular_shifts",
+        "windowed"
+      ],
+      "overhead_ms": 247.19
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-more-itertools-fbd55137fe-1",
+      "task_id": "more-itertools-fbd55137fe",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in more_itertools/more.py (look at `chunked_even`, `chunked` first).",
+      "top_file": "more_itertools/more.py",
+      "top_symbols": [
+        "chunked_even",
+        "chunked"
+      ],
+      "overhead_ms": 222.55
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-tomli-4e245a4bbb-1",
+      "task_id": "tomli-4e245a4bbb",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in src/tomli/_parser.py (look at `loads`, `Flags`, `NestedDict` first).",
+      "top_file": "src/tomli/_parser.py",
+      "top_symbols": [
+        "loads",
+        "Flags",
+        "NestedDict"
+      ],
+      "overhead_ms": 227.52
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-tomli-794c8e50d6-1",
+      "task_id": "tomli-794c8e50d6",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in src/tomli/_parser.py (look at `loads`, `Flags`, `NestedDict` first).",
+      "top_file": "src/tomli/_parser.py",
+      "top_symbols": [
+        "loads",
+        "Flags",
+        "NestedDict"
+      ],
+      "overhead_ms": 207.82
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-tomli-e1fdb94bc9-1",
+      "task_id": "tomli-e1fdb94bc9",
+      "version": "stage11g-localizer-v1",
+      "hint": "The failing tests most likely exercise code in src/tomli/_parser.py (look at `loads`, `TOMLDecodeError`, `Output` first).",
+      "top_file": "src/tomli/_parser.py",
+      "top_symbols": [
+        "loads",
+        "TOMLDecodeError",
+        "Output"
+      ],
+      "overhead_ms": 240.21
+    }
+  ]
+}

@@ -722,6 +722,7 @@ def export_evidence_bundle(
                     for k in ("edit_guard", "edit_guard_reindented", "edit_guard_rejected")
                     if r.get("edit_guard") and k in r
                 },
+                **({"localizer": r["localizer"]} if r.get("localizer") else {}),
                 "accessed_navigation_artifact": r.get("accessed_navigation_artifact", False),
                 "adaptive_gate_interventions": r.get("adaptive_gate_interventions", 0),
                 "adaptive_gate_overhead_ms": r.get("adaptive_gate_overhead_ms", 0.0),

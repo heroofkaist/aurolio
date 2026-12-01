@@ -342,6 +342,18 @@ class EvidenceBundleExportAndVerificationTests(unittest.TestCase):
         self.assertEqual(len(result.errors), 0)
         self.assertTrue(all(result.checks.values()))
 
+    def test_export_keeps_localizer_hint_record(self) -> None:
+        """Stage 11H: the localizer record of a run must reach runs.jsonl and still verify."""
+        report = build_valid_report()
+        info = {"version": "v", "hint": "h", "top_file": "a.py", "top_symbols": ["f"], "overhead_ms": 1.0}
+        report.runs[0]["localizer"] = info
+        export_evidence_bundle(report, self.bundle_dir, data_origin=DATA_ORIGIN_SYNTHETIC)
+
+        rows = [json.loads(line) for line in (self.bundle_dir / RUNS_FILENAME).read_text().splitlines()]
+        self.assertEqual(rows[0]["localizer"], info)
+        self.assertTrue(all("localizer" not in row for row in rows[1:]))
+        self.assertTrue(verify_evidence_bundle(self.bundle_dir).valid)
+
     def test_tampered_summary_fails_checksums(self) -> None:
         """Modifying summary.json without recalculating checksums.sha256 must fail verification."""
         report = build_valid_report()
