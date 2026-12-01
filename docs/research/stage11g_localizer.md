@@ -72,6 +72,8 @@ At file level, the localizer reaches the Stage 11F upper bound on development ta
 - one new arm, `baseline_localizer_hint`, on the 47 validation tasks with Qwen2.5-Coder 14B, about 1.5–2 hours;
 - compared with the pooled 20-turn baseline (4/188) and the file-hint arm (6/47) on the same runtime.
 
+**Update (Stage 11H):** that run is done. With the localizer's hint the 14B model repaired 4/47 tasks at $0.55 per repair, against 1/47 at $1.72 for the baseline in the same run. See [stage11h_localizer_hint.md](stage11h_localizer_hint.md).
+
 ## Limits
 
 - Three repositories with conventional layouts: test modules named after source modules, and dependency-free pure Python. Projects with less regular layouts will be harder.

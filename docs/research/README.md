@@ -17,6 +17,7 @@ Reports are listed newest first. Early reports use the former name TokenPilot. H
 
 | Stage | Report | Question |
 | --- | --- | --- |
+| 11H | [Localizer hint in a model run](stage11h_localizer_hint.md) | Does the deployable localizer's hint turn into verified repairs? |
 | 11G | [Fault localizer, offline](stage11g_localizer.md) | Can the file and function to fix be found from the failing tests alone? |
 | 11F | [Variance, file hint, Devstral](stage11f_variance_hint_devstral.md) | Are the mined-task differences real, is localization the bottleneck, and do results hold for a second model family? |
 | 11E | [Revised early stopping](stage11e_early_stop_v2.md) | Do revised stop rules keep late repairs while still saving cost? |

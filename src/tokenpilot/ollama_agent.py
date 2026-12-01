@@ -1777,6 +1777,7 @@ class CodingAgentRun:
     edit_guard: str | None = None
     edit_guard_reindented: int = 0
     edit_guard_rejected: int = 0
+    localizer: dict[str, Any] | None = None
 
 
 TOOL_PARAM_NAMES: dict[str, tuple[str, ...]] = {
