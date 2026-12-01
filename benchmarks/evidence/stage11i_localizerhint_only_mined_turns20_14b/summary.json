@@ -1,0 +1,84 @@
+{
+  "benchmark_mode": "smoke_only",
+  "bundle_id": "evidence-20261201T145314Z-qwen2.5-coder-14b",
+  "comparison_eligible": false,
+  "conditions": {
+    "baseline_localizer_hint": {
+      "cache_dependent_cost_complete": true,
+      "cache_telemetry_complete": true,
+      "condition": "baseline_localizer_hint",
+      "cost_per_successful_task_usd": "0.516702",
+      "estimated_cache_adjusted_cost_usd": null,
+      "estimated_local_compute_usd": "2.066806",
+      "execution_only_cost_per_successful_task_usd": "0.516702",
+      "external_api_billing_usd": "0.00",
+      "failed_tool_calls": 223,
+      "fully_loaded_cost_per_successful_task_usd": "0.516702",
+      "model_duration_seconds": 3677.55,
+      "navigation_artifacts_accessed": 0,
+      "success_rate": 0.0851063829787234,
+      "tasks_attempted": 47,
+      "tasks_passed": 4,
+      "telemetry_complete": true,
+      "total_cached_tokens": 3575758,
+      "total_input_tokens": 3915451,
+      "total_navigation_artifact_reads": 0,
+      "total_output_tokens": 56981,
+      "total_tokens": 3972432,
+      "total_tool_calls": 758,
+      "total_turns": 777,
+      "total_uncached_tokens": 339693,
+      "wall_clock_seconds": 3720.25
+    }
+  },
+  "data_origin": "observed_local",
+  "measurable_run": true,
+  "optimization_overhead": {
+    "candidate_selected": null,
+    "gate_already_included_in_wall_clock": true,
+    "gate_interventions_count": 0,
+    "gate_runtime_compute_usd": "0.000000",
+    "gate_runtime_overhead_ms": 0.0,
+    "gate_runtime_overhead_seconds": 0.0,
+    "incremental_overhead_compute_usd": "0.000000",
+    "materialization_compute_usd_by_condition": {
+      "baseline_localizer_hint": "0.000000"
+    },
+    "optimization_measured": true,
+    "overhead_compute_cost_usd": "0.000000",
+    "overhead_elapsed_ms": 0.0,
+    "overhead_local_compute_usd": "0.000000",
+    "overhead_wall_clock_seconds": 0.0,
+    "research_trace_collection": {
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "tokens": 0
+    },
+    "researcher_and_screening_tokens": 0,
+    "researcher_inference": {
+      "calls": 0,
+      "compute_usd": "0.000000",
+      "elapsed_ms": 0.0,
+      "external_api_billing_usd": "0.00",
+      "tokens": 0
+    },
+    "strategy": "localizer_hint",
+    "total_overhead_compute_usd": "0.000000",
+    "total_overhead_elapsed_ms": 0.0,
+    "total_overhead_tokens": 0,
+    "treatment_condition": "baseline_localizer_hint",
+    "validation_evaluations": {
+      "compute_usd": "0.000000",
+      "evaluations_count": 0,
+      "rejected_candidates": [],
+      "tokens": 0
+    }
+  },
+  "schema_version": "tokenpilot-evidence-v1",
+  "selected_candidate": null,
+  "selected_decision": "baseline_localizer_hint",
+  "selection_rationale": "Frozen experiment protocol Stage 11B localizer_hint evaluation",
+  "tokenpilot_delta_vs_baseline": {},
+  "tokenpilot_delta_vs_static": {},
+  "validation_evaluations": {}
+}

@@ -1,8 +1,10 @@
-# Stage 11H. The localizer's hint in a model run
+# Stages 11H–11I. The localizer's hint in a model run
 
 Stage 11G built a fault localizer that uses only the failing tests, the workspace and one test run. Offline, it ranked the file the upstream fix changed first in 47/47 validation tasks. Stage 11H asks the question that matters for cost: does its hint turn into verified repairs, as the perfect file hint of Stage 11F did?
 
 **Result:** with the localizer's hint, Qwen2.5-Coder 14B repaired **4/47** mined validation tasks, against 1/47 for the baseline in the same run. Compute per verified repair fell from $1.72 to **$0.55** (−68%), localizer time included. That is most of the gain of the perfect file hint (6/47, $0.33), from an intervention that can be deployed. The paired within-run result (4 tasks gained, 1 lost, exact McNemar p = 0.375) is not significant on its own. Against the pooled 20-turn baseline of five runs (5/235), it is suggestive but still a single run.
+
+**Repetition (Stage 11I):** a second run of the hint arm alone repaired **4/47** again, and the same four tasks. Over both runs the hint arm repaired 8/94 at $0.53 per repair. On those four tasks the hint succeeded in 8 of 8 attempts; the baseline succeeded in 1 of 20 over five runs. The one loss also reproduced: `idna-b0d8f3c45d`, which the baseline repairs in 4 of 5 runs, failed in both hinted runs.
 
 ## Protocol
 
@@ -76,16 +78,48 @@ Failure modes move from search to repair:
 
 With the hint, most failures are wrong fixes or long edit loops in a large file. In 11 attempts the edit loop ran out of context.
 
+## Repetition (Stage 11I)
+
+To check whether 4/47 was a lucky run, the hint arm was run once more, alone, with a protocol frozen before execution:
+
+- [stage11i_localizerhint_only_mined_turns20_qwen2.5-coder-14b.json](../../benchmarks/protocols/stage11i_localizerhint_only_mined_turns20_qwen2.5-coder-14b.json), hash `af176ddd6fa6…`, committed in `50457f2`;
+- same model digest, runtime, tasks, turn limit and localizer as Stage 11H; 47 attempts, from 22:51 to 23:53 on 2026-12-01.
+
+A baseline arm was left out to keep the run to one hour; the baseline is the five archived 20-turn runs. A 2-task smoke run of the same design checked first that a bundle without a baseline arm exports and verifies. The bundle [stage11i_localizerhint_only_mined_turns20_14b](../../benchmarks/evidence/stage11i_localizerhint_only_mined_turns20_14b/summary.json) passed all ten checks, and it records the localizer field in `runs.jsonl`.
+
+| Run | Verified repairs | Total tokens | Local compute | Compute per verified repair |
+| --- | --- | --- | --- | --- |
+| Hint, Stage 11H | 4/47 | 3,866,627 | $2.1918 | $0.5479 |
+| Hint, Stage 11I | 4/47 | 3,972,432 | $2.0668 | $0.5167 |
+| **Hint, both runs** | **8/94** (8.5%, 3.7–16.1%) | 7.84M | $4.2586 | **$0.5323** |
+| Baseline, five 20-turn runs | 5/235 (2.1%, 0.7–4.9%) | | | $1.71 |
+
+The hints were identical in both runs. The repaired tasks were also identical:
+
+| Task | Hint, 11H | Hint, 11I | Baseline, five runs |
+| --- | --- | --- | --- |
+| `more-itertools-2e81a562fb` | repaired | repaired | 0/5 |
+| `more-itertools-49a4b3c94b` | repaired | repaired | 1/5 |
+| `more-itertools-cf186b5de4` | repaired | repaired | 0/5 |
+| `more-itertools-f51a53bfd2` | repaired | repaired | 0/5 |
+| `idna-b0d8f3c45d` | – | – | 4/5 |
+
+Run-to-run variance, which moved the baseline between 0 and 2 repairs, did not change the hint arm's outcome on any task. The effect is therefore not a lucky run: on four tasks where the localizer names the changed function first, the hint turns a near-certain failure into a repair. On one task, where it names the wrong function, it turns a near-certain repair into a failure. Both hinted attempts on `idna-b0d8f3c45d` applied four patches to `core.py` and ran out of context at turn 12.
+
+Pooled over both hint runs, 8/94 against 5/235 gives a one-sided Fisher p of 0.012. Attempts within a task are not independent, so the task-level table above is the better summary: four tasks gained in both runs, one lost in both.
+
+The second run's other measures match the first: 45/47 attempts read the target file, 39/47 applied a patch, the median first target read came at turn 2, and the localizer took 185 ms per attempt (median), 0.24% of wall time.
+
 ## What this means
 
 1. **Localization from the failing tests is a deployable, almost free intervention.** It costs about 0.2 s per attempt, needs no model call and no upstream information, and recovered most of the value of perfect localization in this run.
-2. **The size of the gain is uncertain.** Within the run, 4–1 is not significant. Against five baseline runs, 4/47 is above every one of them. A second repetition of the hint arm would settle whether the effect is about +3 repairs per 47 or smaller. At about 1 hour per arm, that is a cheaper confirmation than the full protocol.
+2. **The gain is reproducible.** The second run repaired the same four tasks. Net, the hint adds about three repairs per 47 tasks with this model: four gained, one lost.
 3. **The bottleneck has moved.** Once the model is in the right place, it fails by writing the wrong fix or by exhausting the context while iterating on it. The next levers are repair-side: a tighter edit-and-test loop, reading only the named function rather than the file, and test-output feedback.
 4. **Function names can mislead.** The only loss came from a task where the top-ranked function was wrong. A hint that names only the file when the function ranking is uncertain is a candidate refinement. It would have to be chosen on training tasks.
 
 ## Limits
 
-- One run per arm; the paired comparison has five discordant tasks.
+- Two runs of the hint arm and five of the baseline; the effect rests on five tasks.
 - One model. Devstral, which makes its first edit later and already repairs 5/47 without a hint, is untested with the localizer.
 - All four repairs are in more-itertools, where the target file is large and a function name narrows the search the most.
 - Validation tasks only. The localizer was not tuned on them, but they have now been used for a model run, so a confirmatory claim needs the holdout split with an externally committed protocol.
