@@ -340,6 +340,22 @@ def main(argv: list[str] | None = None) -> None:
     diagnose_parser.add_argument(
         "runs", type=Path, help="Evidence bundle directory or runs.jsonl file",
     )
+    localize_parser = commands.add_parser(
+        "localize", help="Rank source files and functions likely to need a fix for failing tests",
+    )
+    localize_parser.add_argument("workspace", type=Path)
+    localize_parser.add_argument("--tests", nargs="+", required=True, help="Failing unittest ids")
+    localize_parser.add_argument("--package-dir", action="append", help="Source directory (repeatable)")
+    localize_parser.add_argument("--test-output", type=Path, help="File with one run of the failing tests")
+    eval_localizer_parser = commands.add_parser(
+        "eval-localizer", help="Evaluate the localizer offline on mined development tasks (no model calls)",
+    )
+    eval_localizer_parser.add_argument("--catalog", type=Path, default=Path("benchmarks/tasks/mined_catalog.json"))
+    eval_localizer_parser.add_argument("--cache", type=Path, default=Path(".tokenpilot/mining-cache"))
+    eval_localizer_parser.add_argument("--snapshots", type=Path, default=Path(".tokenpilot/task-snapshots"))
+    eval_localizer_parser.add_argument("--splits", nargs="+", default=["training", "validation"],
+                                       choices=["training", "validation"])
+    eval_localizer_parser.add_argument("--output", type=Path, help="Write the full per-task report here")
     dashboard_parser = commands.add_parser(
         "dashboard", help="View verified benchmark evidence and local SDK activity",
     )
@@ -433,6 +449,25 @@ def main(argv: list[str] | None = None) -> None:
         except (OSError, ValueError, TypeError) as error:
             diagnose_parser.error(str(error))
         print(json.dumps(report, indent=2))
+        return
+
+    if args.command == "localize":
+        from aurolio.localizer import localize
+
+        output = args.test_output.read_text(encoding="utf-8", errors="replace") if args.test_output else None
+        result = localize(args.workspace, args.tests, package_dirs=args.package_dir, test_output=output)
+        print(json.dumps({**result.to_dict(), "hint": result.hint()}, indent=2))
+        return
+
+    if args.command == "eval-localizer":
+        from .benchmark.localization_eval import evaluate_catalog
+
+        report = evaluate_catalog(args.catalog, args.cache, args.snapshots, splits=args.splits,
+                                  log=lambda line: print(line, file=sys.stderr, flush=True))
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(report["summary"], indent=2))
         return
 
     if args.command == "runtime-demo":

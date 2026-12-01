@@ -208,7 +208,18 @@ Four protocols ran in one batch with the same runtime as Stage 11E. Details: [st
 - **File hint.** The hint arm adds one sentence naming the file that the upstream fix changed. It lost no baseline repair and added five (5–0 discordant, exact McNemar p = 0.062). All 47 hint attempts read the target file, against 29 in the baseline, and the median first read moved from turn 5 to turn 1. Because the hint uses the upstream fix, it is an upper bound for localization interventions, not an intervention.
 - **Devstral.** It is the stronger repair model in this study: 5/47 mined tasks without a hint. Its median first edit comes at turn 8 against turn 3 for 14B, so v2's no-progress rule (five turns without an edit attempt) ended 42 of 47 attempts and removed every repair.
 
-### 5.9 Mined-task smoke run (Stage 11C)
+### 5.9 Fault localizer, offline (Stage 11G)
+
+A deployable localizer ranks files and functions from the failing test ids, the workspace and, optionally, one test run. It never sees the upstream fix. Its signals are traceback frames, names the failing test uses, test and test-module names, and callees of the best candidates. Weights were set on the 61 training tasks; the 47 validation tasks were evaluated once afterwards. No model was called. Details: [stage11g_localizer.md](stage11g_localizer.md).
+
+| Split | Random file | Largest file | File@1 | Function@3 |
+| --- | --- | --- | --- | --- |
+| Training (tuned) | 27.5% | 60.7% | 100% | 92.6% |
+| Validation | 29.5% | 76.6% | 100% | 90.9% |
+
+The localizer ranks the right file first in all 18 Stage 11F attempts where the 14B agent never opened it. Whether its hint turns into repairs, as the perfect file hint did, is untested.
+
+### 5.10 Mined-task smoke run (Stage 11C)
 
 Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), guarded early stop 0/4 (19,936 tokens). The run passed verification end to end, with sandboxed tests and per-task snapshot checks. It is a pipeline check, not a measurement.
 
@@ -239,7 +250,7 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 ## 8. What is needed before submission
 
-1. **Repairs on mined tasks.** Without a hint, the best baseline repairs 5 of 47 mined validation tasks (Devstral). Perfect localization lifts Qwen2.5-Coder 14B to 6 of 47. The next lever is a deployable localizer (repository map, symbol search, mapping failing tests to the code they call), measured against the file-hint upper bound, and repetitions of the 11F single-run comparisons.
+1. **Repairs on mined tasks.** Without a hint, the best baseline repairs 5 of 47 mined validation tasks (Devstral). Perfect localization lifts Qwen2.5-Coder 14B to 6 of 47. A deployable localizer matches that file-level hint offline (§5.9); a model run with its hint, and repetitions of the 11F single-run comparisons, are next.
 2. **Model families.** Two families are now covered (Qwen, Mistral). A hosted frontier model through an API adapter is still missing, and Devstral needs a prompt that is not tuned on Qwen.
 3. **Independent evaluation.** Use the 45 mined holdout tasks, with a protocol committed externally (for example a public tag) before any holdout inference. Report task-level paired bootstrap intervals clustered by repository.
 4. **Literature baselines.** Faithful or clearly labelled runs of LLMLingua, RouteLLM, and GEPA or MIPROv2.
