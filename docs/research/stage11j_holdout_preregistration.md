@@ -1,5 +1,7 @@
 # Stage 11J. Pre-registration of the holdout test of the localizer hint
 
+> **Result:** the run was made as registered. Neither arm repaired any holdout task (0/45 against 0/45), which this document defines as inconclusive. See [stage11j_holdout_result.md](stage11j_holdout_result.md).
+
 Stages 11H and 11I showed, on the 47 mined validation tasks, that a one-sentence hint from the Stage 11G localizer raises Qwen2.5-Coder 14B from about 1 to 4 verified repairs per 47 tasks and lowers compute per verified repair from $1.71 to $0.53. Those tasks come from the repositories the localizer was built on (more-itertools, idna, tomli), and they have now been used for two model runs.
 
 Stage 11J tests the same intervention, unchanged, on the 45 holdout tasks from two repositories no stage has used for tuning or model runs: Python-Markdown (19 tasks) and cachetools (26). This document fixes the protocol, the hypothesis and the analysis before any holdout inference. It is committed and tagged in the public repository before the run.
