@@ -270,7 +270,7 @@ Four mined training tasks with Qwen2.5-Coder 7B: baseline 0/4 (28,489 tokens), g
 
 1. **Repairs on mined tasks.** Without a hint, the best baseline repairs 5 of 47 mined validation tasks (Devstral). Perfect localization lifts Qwen2.5-Coder 14B to 6 of 47. A deployable localizer matches that file-level hint offline (§5.9), and with its hint the 14B model repaired the same 4/47 in two runs (§5.10). The localizer with Devstral, a hint that withholds function names when their ranking is uncertain, and repair-side interventions after localization are next.
 2. **Model families.** Two families are now covered (Qwen, Mistral). A hosted frontier model through an API adapter is still missing, and Devstral needs a prompt that is not tuned on Qwen.
-3. **Independent evaluation.** Use the 45 mined holdout tasks, with a protocol committed externally (for example a public tag) before any holdout inference. Report task-level paired bootstrap intervals clustered by repository.
+3. **Independent evaluation.** Use the 45 mined holdout tasks, with a protocol committed externally (for example a public tag) before any holdout inference. The protocol for the localizer hint is pre-registered in [stage11j_holdout_preregistration.md](stage11j_holdout_preregistration.md). Report task-level paired bootstrap intervals clustered by repository.
 4. **Literature baselines.** Faithful or clearly labelled runs of LLMLingua, RouteLLM, and GEPA or MIPROv2.
 5. **The controller.** Per-task, per-model selection among no change, localization, retrieval, compaction and early stopping, with stop thresholds set from each model's own first-edit distribution, compared with each single intervention and with hand-written rules, including its own cost.
 

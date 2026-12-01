@@ -225,6 +225,25 @@ class MinedProtocolTests(unittest.TestCase):
             create_stage11c_mined_baseline_protocol("0" * 64, tasks, split="validation")
         with self.assertRaises(ValueError):
             create_stage11c_mined_baseline_protocol("short", tasks)
+        with self.assertRaises(ValueError):
+            create_stage11c_mined_baseline_protocol("0" * 64, tasks, split="validation", confirmatory=True)
+
+    def test_confirmatory_factory_builds_holdout_protocol(self) -> None:
+        from pathlib import Path as _P
+
+        from tokenpilot.benchmark.mining import mined_coding_tasks
+        from tokenpilot.benchmark.protocol import create_stage11c_mined_baseline_protocol
+
+        root = _P(__file__).resolve().parents[1]
+        tasks = mined_coding_tasks(root / "benchmarks/tasks/mined_catalog.json", root / ".tokenpilot/task-snapshots")
+        if not [t for t in tasks if t.split == "holdout"]:
+            self.skipTest("mined snapshots not materialized")
+        proto = create_stage11c_mined_baseline_protocol(
+            "0" * 64, tasks, split="holdout", max_turns=20, confirmatory=True,
+            conditions=("baseline", "baseline_localizer_hint"),
+        ).to_dict()
+        self.assertEqual({t["split"] for t in proto["tasks"]}, {"holdout"})
+        self.assertEqual(len(proto["execution_order"]), 90)
 
     def test_repetitions_balance_positions(self) -> None:
         from collections import Counter

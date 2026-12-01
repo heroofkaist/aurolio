@@ -2632,6 +2632,7 @@ def create_stage11c_mined_baseline_protocol(
     created_at: str | None = None,
     repetitions: int = 1,
     timeout_seconds: float = 180.0,
+    confirmatory: bool = False,
 ) -> ExperimentProtocol:
     """Create the Stage 11C stronger-model protocol on mined tasks of one split.
 
@@ -2652,6 +2653,10 @@ def create_stage11c_mined_baseline_protocol(
     could not be verified and the runner halted. Revision 2 caps output at 1,024
     tokens per turn (a tool call needs far fewer) and is otherwise identical.
 
+    ``confirmatory=True`` is the only way to build it on the holdout split
+    (Stage 11J). It is meant for one pre-registered run of settings already fixed
+    on development tasks; nothing may be tuned on its results.
+
     ``max_turns`` other than 8 gives the Stage 11D turn-budget follow-up: the same
     revision-2 design with only the per-attempt turn limit changed (and overall
     budgets scaled so they cannot bind). Mined-task attempts also end when the
@@ -2659,8 +2664,10 @@ def create_stage11c_mined_baseline_protocol(
     """
     if not model_digest or len(model_digest) != 64 or any(c not in "0123456789abcdef" for c in model_digest):
         raise ValueError("model_digest must be the full 64-character sha256 of the installed model")
-    if split == "holdout":
+    if split == "holdout" and not confirmatory:
         raise ValueError("the Stage 11C development protocol must not use holdout tasks")
+    if confirmatory and split != "holdout":
+        raise ValueError("a confirmatory protocol must use the holdout split")
     target_tasks = [t for t in tasks if t.split == split]
     if not target_tasks:
         raise ValueError(f"no mined tasks in split {split!r}")

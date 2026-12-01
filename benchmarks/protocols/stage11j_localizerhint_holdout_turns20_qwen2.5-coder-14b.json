@@ -1,0 +1,2551 @@
+{
+  "acceptance_criteria": {
+    "forbid_cloud_billing_claims": true,
+    "forbid_misleading_savings_claims": true,
+    "min_success_rate_for_savings": 1.0,
+    "require_artifact_access_for_advantage": true,
+    "require_independent_test_pass": true
+  },
+  "attempt_matrix": [
+    {
+      "attempt_id": "run-baseline-cachetools-163d67d7b1-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-163d67d7b1"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-163d67d7b1-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-163d67d7b1"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-36d4e87f3f-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-36d4e87f3f"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-36d4e87f3f-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-36d4e87f3f"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-43596b2337-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-43596b2337"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-43596b2337-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-43596b2337"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-56e0fd5c73-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-56e0fd5c73"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-56e0fd5c73-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-56e0fd5c73"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-57d2e4813d-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-57d2e4813d"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-57d2e4813d-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-57d2e4813d"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-5af4208d6c-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-5af4208d6c"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-5af4208d6c-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-5af4208d6c"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-5cf074fc11-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-5cf074fc11"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-5cf074fc11-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-5cf074fc11"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-6ddbca1884-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-6ddbca1884"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-6ddbca1884-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-6ddbca1884"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-6eeb340a01-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-6eeb340a01"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-6eeb340a01-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-6eeb340a01"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-7cfc812172-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-7cfc812172"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-7cfc812172-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-7cfc812172"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-8a85ef71f2-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-8a85ef71f2"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-8a85ef71f2-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-8a85ef71f2"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-902dce4b45-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-902dce4b45"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-902dce4b45-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-902dce4b45"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-91aa4c63f5-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-91aa4c63f5"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-91aa4c63f5-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-91aa4c63f5"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-95e6addbd8-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-95e6addbd8"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-95e6addbd8-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-95e6addbd8"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-9b7fe6ca65-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-9b7fe6ca65"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-9b7fe6ca65-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-9b7fe6ca65"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-9dda91f99b-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-9dda91f99b"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-9dda91f99b-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-9dda91f99b"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-b34643f371-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-b34643f371"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-b34643f371-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-b34643f371"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-bb4b37cfc7-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-bb4b37cfc7"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-bb4b37cfc7-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-bb4b37cfc7"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-bcf9e8176e-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-bcf9e8176e"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-bcf9e8176e-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-bcf9e8176e"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-c0fdf6abab-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-c0fdf6abab"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-c0fdf6abab-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-c0fdf6abab"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-c8b4ee2f6c-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-c8b4ee2f6c"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-c8b4ee2f6c-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-c8b4ee2f6c"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-d7b24235f8-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-d7b24235f8"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-d7b24235f8-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-d7b24235f8"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-e96310286e-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-e96310286e"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-e96310286e-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-e96310286e"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-eb672f8997-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-eb672f8997"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-eb672f8997-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-eb672f8997"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-ec0b97b8a4-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-ec0b97b8a4"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-ec0b97b8a4-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-ec0b97b8a4"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-cachetools-fd503adb7d-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-fd503adb7d"
+    },
+    {
+      "attempt_id": "run-baseline-cachetools-fd503adb7d-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "cachetools-fd503adb7d"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-07dfa4eb43-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-07dfa4eb43"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-07dfa4eb43-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-07dfa4eb43"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-0bf535bc40-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-0bf535bc40"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-0bf535bc40-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-0bf535bc40"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-2b49115b10-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-2b49115b10"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-2b49115b10-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-2b49115b10"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-2c96e36ba4-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-2c96e36ba4"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-2c96e36ba4-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-2c96e36ba4"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-3d70cfccdc-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-3d70cfccdc"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-3d70cfccdc-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-3d70cfccdc"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-527b81ee8a-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-527b81ee8a"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-527b81ee8a-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-527b81ee8a"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-59f6dbc53b-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-59f6dbc53b"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-59f6dbc53b-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-59f6dbc53b"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-7a29324e03-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-7a29324e03"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-7a29324e03-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-7a29324e03"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-7d0d95ab1a-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-7d0d95ab1a"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-7d0d95ab1a-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-7d0d95ab1a"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-8bfb9aaa49-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-8bfb9aaa49"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-8bfb9aaa49-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-8bfb9aaa49"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-939a2fe705-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-939a2fe705"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-939a2fe705-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-939a2fe705"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-af38c42706-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-af38c42706"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-af38c42706-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-af38c42706"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-c4386475a6-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-c4386475a6"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-c4386475a6-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-c4386475a6"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-d60c16f712-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-d60c16f712"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-d60c16f712-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-d60c16f712"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-dc26ab5c59-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-dc26ab5c59"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-dc26ab5c59-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-dc26ab5c59"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-e466f381d0-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-e466f381d0"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-e466f381d0-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-e466f381d0"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-e76f0b739b-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-e76f0b739b"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-e76f0b739b-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-e76f0b739b"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-f5b151ac89-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-f5b151ac89"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-f5b151ac89-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-f5b151ac89"
+    },
+    {
+      "attempt_id": "run-baseline-markdown-f9253495f5-1",
+      "condition": "baseline",
+      "effective_treatment": "baseline",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-f9253495f5"
+    },
+    {
+      "attempt_id": "run-baseline_localizer_hint-markdown-f9253495f5-1",
+      "condition": "baseline_localizer_hint",
+      "effective_treatment": "baseline_localizer_hint",
+      "repetition": 1,
+      "split": "holdout",
+      "task_id": "markdown-f9253495f5"
+    }
+  ],
+  "budgets": {
+    "compute_rate_usd_per_hour": "2.00",
+    "max_context_tokens_per_turn": 16384,
+    "max_estimated_compute_usd": "20.000000",
+    "max_external_billing_usd": "0.00",
+    "max_timeout_per_turn_seconds": 180.0,
+    "max_total_tokens": 12000000,
+    "max_total_turns": 1800,
+    "max_total_wall_clock_seconds": 28800.0,
+    "max_turns_per_attempt": 20,
+    "total_attempts": 90
+  },
+  "canonical_prompts": {
+    "arm_prompts": {
+      "baseline": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "tools_schema": [
+          {
+            "function": {
+              "description": "List repository files and directories relative to the workspace root.",
+              "name": "list_files",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "description": "Relative directory path to list (default: '.')",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "name": "search_code",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Optional relative path or directory to limit search (default: '.').",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "Text or regex pattern to search for.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Read contents of a source file in the repository.",
+              "name": "read_file",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number to read to.",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to read.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number to read from.",
+                    "type": "integer"
+                  },
+                  "structured": {
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "name": "apply_patch",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "expected_file_hash": {
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to modify.",
+                    "type": "string"
+                  },
+                  "replacement": {
+                    "description": "The new replacement text to insert.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "target": {
+                    "description": "The exact existing text block to be replaced.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "name": "run_tests",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724"
+      },
+      "baseline_localizer_hint": {
+        "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+        "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+        "tools_schema": [
+          {
+            "function": {
+              "description": "List repository files and directories relative to the workspace root.",
+              "name": "list_files",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "directory": {
+                    "description": "Relative directory path to list (default: '.')",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Search for a keyword, substring, or regex in repository files.",
+              "name": "search_code",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "description": "Optional relative path or directory to limit search (default: '.').",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "Text or regex pattern to search for.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Read contents of a source file in the repository.",
+              "name": "read_file",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number to read to.",
+                    "type": "integer"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to read.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number to read from.",
+                    "type": "integer"
+                  },
+                  "structured": {
+                    "description": "Optional flag to return structured output including numbered_lines and file_sha256 digest.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Apply a validated search-and-replace edit to an existing file.",
+              "name": "apply_patch",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "end_line": {
+                    "description": "Optional 1-based end line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "expected_file_hash": {
+                    "description": "Optional SHA-256 hash or prefix of file before patching to prevent stale edits.",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "Relative path of the file to modify.",
+                    "type": "string"
+                  },
+                  "replacement": {
+                    "description": "The new replacement text to insert.",
+                    "type": "string"
+                  },
+                  "start_line": {
+                    "description": "Optional 1-based start line number for anchored replacement.",
+                    "type": "integer"
+                  },
+                  "target": {
+                    "description": "The exact existing text block to be replaced.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "target",
+                  "replacement"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "Run the task's allowlisted test suite in the isolated workspace.",
+              "name": "run_tests",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {},
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ],
+        "tools_schema_sha256": "3c757359e0dc68647229fc822f3f8e3da8d1f6232ad484117fe7306f0971d6b8",
+        "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests.",
+        "user_prompt_template_sha256": "5f0d9a0a85e28f449055bd3422939c98c87e12c036aff4bb800a7674563be724"
+      }
+    },
+    "system_prompt": "You are an automated Python software repair agent fixing bugs in a repository.\nYou must interact with the codebase exclusively through tool calls.\n\nMandatory Execution Sequence:\n1. Inspect files with read_file or search_code.\n2. Apply fix with apply_patch specifying path, exact unique target text block, and replacement text.\n3. Verify fix by calling run_tests.\n\nTool Call Discipline:\n- Keep internal reasoning concise. Immediately emit the tool call.\n- In every turn, invoke the tool natively or using <tool_call> tags:\n<tool_call>\n{\"name\": \"<tool_name>\", \"arguments\": { ... }}\n</tool_call>\n- Do NOT output markdown explanations, conversational prose, or code snippets outside tool calls.\n- Invoke exactly ONE tool per turn. Do not call run_tests in the same turn as apply_patch.\n- In apply_patch, target must be exact verbatim lines from the file.\n- Invoke run_tests ONLY after apply_patch has successfully modified the code.",
+    "system_prompt_sha256": "fb6c65ca5da6b67f18f9d6ab78260364f944de8086b39b3686fe2d5b8cd1ea31",
+    "user_prompt_template": "Bug Report for Task {task_id}:\n{issue_description}\n\nPlease inspect the codebase with read_file, fix the bug with apply_patch, and verify by calling run_tests."
+  },
+  "conditions": [
+    "baseline",
+    "baseline_localizer_hint"
+  ],
+  "created_at": "2026-12-02T09:00:00Z",
+  "execution_order": [
+    [
+      "cachetools-163d67d7b1",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-163d67d7b1",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-36d4e87f3f",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-36d4e87f3f",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-43596b2337",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-43596b2337",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-56e0fd5c73",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-56e0fd5c73",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-57d2e4813d",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-57d2e4813d",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-5af4208d6c",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-5af4208d6c",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-5cf074fc11",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-5cf074fc11",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-6ddbca1884",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-6ddbca1884",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-6eeb340a01",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-6eeb340a01",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-7cfc812172",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-7cfc812172",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-8a85ef71f2",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-8a85ef71f2",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-902dce4b45",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-902dce4b45",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-91aa4c63f5",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-91aa4c63f5",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-95e6addbd8",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-95e6addbd8",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-9b7fe6ca65",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-9b7fe6ca65",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-9dda91f99b",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-9dda91f99b",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-b34643f371",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-b34643f371",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-bb4b37cfc7",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-bb4b37cfc7",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-bcf9e8176e",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-bcf9e8176e",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-c0fdf6abab",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-c0fdf6abab",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-c8b4ee2f6c",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-c8b4ee2f6c",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-d7b24235f8",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-d7b24235f8",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-e96310286e",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-e96310286e",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-eb672f8997",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-eb672f8997",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-ec0b97b8a4",
+      "baseline",
+      1
+    ],
+    [
+      "cachetools-ec0b97b8a4",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-fd503adb7d",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "cachetools-fd503adb7d",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-07dfa4eb43",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-07dfa4eb43",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-0bf535bc40",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-0bf535bc40",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-2b49115b10",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-2b49115b10",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-2c96e36ba4",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-2c96e36ba4",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-3d70cfccdc",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-3d70cfccdc",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-527b81ee8a",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-527b81ee8a",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-59f6dbc53b",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-59f6dbc53b",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-7a29324e03",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-7a29324e03",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-7d0d95ab1a",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-7d0d95ab1a",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-8bfb9aaa49",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-8bfb9aaa49",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-939a2fe705",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-939a2fe705",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-af38c42706",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-af38c42706",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-c4386475a6",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-c4386475a6",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-d60c16f712",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-d60c16f712",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-dc26ab5c59",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-dc26ab5c59",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-e466f381d0",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-e466f381d0",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-e76f0b739b",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-e76f0b739b",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-f5b151ac89",
+      "baseline_localizer_hint",
+      1
+    ],
+    [
+      "markdown-f5b151ac89",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-f9253495f5",
+      "baseline",
+      1
+    ],
+    [
+      "markdown-f9253495f5",
+      "baseline_localizer_hint",
+      1
+    ]
+  ],
+  "model_digest": "9ec8897f747e246e970bc5cfdda85d22f1123dc2e3d34978a010a75968716849",
+  "ollama_endpoint": "http://127.0.0.1:11434",
+  "protocol_hash": "2eed2cd46e9a2ad7d085461d48478a96ab82ba400a6510c4a71c18b155a148a5",
+  "protocol_id": "protocol-stage11c-mined-holdout-qwen2.5-coder-14b-rep1-v2-turns20-localizerhint-confirmatory",
+  "protocol_version": "tokenpilot-protocol-v1",
+  "repetitions": 1,
+  "runtime_config": {
+    "allow_local_inference": true,
+    "endpoint": "http://127.0.0.1:11434",
+    "max_invalid_arg_recoveries": 2,
+    "max_no_tool_recoveries": 2,
+    "max_tokens": 1024,
+    "max_truncation_recoveries": 1,
+    "max_turns": 20,
+    "model": "qwen2.5-coder:14b",
+    "parser_policy_version": "stage7.3-parser-v1",
+    "recovery_policy_version": "stage9-model-agnostic-v1",
+    "temperature": 0.0,
+    "think": false,
+    "timeout_seconds": 180.0
+  },
+  "target_model": "qwen2.5-coder:14b",
+  "tasks": [
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "dabf6c723574bef39beb867d86e4afe46d4ca122842dba2d9e168f6b67e57b72",
+      "failing_test_name": "test_copy_partial",
+      "repo_commit": "56e0fd5c73ecc8a203618290238431b2f4e79570",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "b8b2b1389b285e8bb6c97fefd5f1dfe0cc2e6f69d1f092e46678647e5bc38a03",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cached.py",
+      "task_id": "cachetools-163d67d7b1",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cached.PickleTest.test_copy_partial"
+      ],
+      "trusted_test_relpath": "tests/test_cached.py",
+      "trusted_test_sha256": "f51fe14754dd5570f37f7cc3be6b48913c3852a99be7f54239694a5fb576283a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "66b6c4867fd4da92dcbb80b28e0f5eece1f67693ddae6375ead9d50afe0d76f8",
+      "failing_test_name": "test_cond_pending_keyword",
+      "repo_commit": "6f23e2a7b75a42d30cb9d890ab3ca4059ee01bfd",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "549630d6c776189fb622fa7d2bac03081e16b6a98c1c6dc998073f254c049d78",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cachedmethod.py",
+      "task_id": "cachetools-36d4e87f3f",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.CacheMethodTest.test_cond_pending_keyword"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "8fd70fc7f326b69f2f4f91879efa0704071de2fcb10efcbc944c5f9d19d1600c"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "fba2473478df6d7f4af13c29321d7642f7d7da5731d687bc8912e674441bef80",
+      "failing_test_name": "test_evict__with_access",
+      "repo_commit": "d3598664ca921b11a35e42087b46a4686fa10f37",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "3ac2f2957e632c291930b3343516167c06b3b7b497a331f47208d575baf42b2e",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-43596b2337",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_mru.MRUCacheTest.test_evict__with_access",
+        "tests.test_mru.MRUCacheTest.test_evict__with_delete",
+        "tests.test_mru.MRUCacheTest.test_evict__writes_only"
+      ],
+      "trusted_test_relpath": "tests/test_mru.py",
+      "trusted_test_sha256": "621ab1441c20b59929579df35907ed2bb4e755f75e90acca164e26e6c34b0b36"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "c19bed9d8a02e51799f8848b1765e6bae2d8491ac13080c4700c702982b3021b",
+      "failing_test_name": "test_decorator",
+      "repo_commit": "c128aa5e538ba73a1ffd18f1f8608473e702a3b0",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "1f27a1a58f0170ac95fdea92bfe351fa7c5aeb9a9111cc6b9212d5ca616abed4",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-56e0fd5c73",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.NoneMethodTest.test_decorator"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "e14d0042a871a231609f9940f73d9d6ea0fbe994175442d24e5fad571e8a5568"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "ccb10993e3c55c182559fd62e6488da1ce4870c001be4fb84d340c37dec17590",
+      "failing_test_name": "test_autospec_no_warnings",
+      "repo_commit": "8011b71949e8d8d81a71359cca9477d67a2c9c0b",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "56496fe82420621f725c8a7a1021c33a5181bc7d3e5763b9eaa461238452182c",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cachedmethod.py",
+      "task_id": "cachetools-57d2e4813d",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.AutospecTest.test_autospec_no_warnings"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "8db5df0ac88befc8df85eb6bb89cb9b182967704b4564d841d152fe7822c0330"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "c95457854a98db250ad5532a01ed2edd8a0e03f953e68a33fe61912b125aee74",
+      "failing_test_name": "test_tlru_deepcopy_timer",
+      "repo_commit": "498bd83c1938d9dd5d9aaf4dab3043fb15fb1e42",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "cbc774a32482bd4568b7afe373e4ceedf1a9dc1900b09d468704752d34fd6a0e",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-5af4208d6c",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_tlru.TLRUCacheTest.test_tlru_deepcopy_timer",
+        "tests.test_ttl.TTLCacheTest.test_ttl_deepcopy_timer"
+      ],
+      "trusted_test_relpath": "tests/test_tlru.py",
+      "trusted_test_sha256": "f082ae7613b3da0e52b7d11981dfdc9c51819a0db86f1fc8d312855f8fca63e5"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "36bbee19842a359c07407095d71d5dd12002d5eb3ec6a5c889fb0cdb0ba0b33c",
+      "failing_test_name": "test_outer_decorator",
+      "repo_commit": "163d67d7b16287fb30a2986fd35898092a4d475c",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "93c21a93ef704d8db068cb72863f3d3fcb3af4542fe2e85da13472ca0e84dd31",
+      "split": "holdout",
+      "target_file": "src/cachetools/_descriptor.py",
+      "task_id": "cachetools-5cf074fc11",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.ClassMethodTest.test_outer_decorator"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "6ad54e356402c28d3226260d8bb4eb6fcceb7559d1e31693bb6aa0453e359a4e"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "d331eeac5bd543d16d7385044d9cca57b7faee26962ee343434fe486fb2ca2fe",
+      "failing_test_name": "test_zero_size_cache_decorator_lock",
+      "repo_commit": "eb672f89970ef0cb0f0ff60c10250e0eaf82bf9f",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "4ea289e1b82b115052137aa8af1ff1cb60092ab7309884c72684e30a852d06f1",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-6ddbca1884",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cached.CacheWrapperTest.test_zero_size_cache_decorator_lock",
+        "tests.test_cachedmethod.CachedMethodTest.test_clear",
+        "tests.test_cachedmethod.CachedMethodTest.test_clear_locked"
+      ],
+      "trusted_test_relpath": "tests/test_cached.py",
+      "trusted_test_sha256": "c7671a4b66e13a6068ff71aa1c3d77ab3448755ca59e365d81d4ae08f69043f3"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "4fa5db08086b8400a166e14247b15eff8114a7e3f5a10bb84bc72e0273cfa7f6",
+      "failing_test_name": "test_classmethod",
+      "repo_commit": "0815d25891b80439adf9f5977ad7a2c027860ec7",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "636e2f8aa3895ea1d2c2d0594066e06beb96c85489ef05266ba8ebcf46c28ec8",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-6eeb340a01",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.DecoratedMethodTest.test_classmethod",
+        "tests.test_cachedmethod.DecoratedMethodTest.test_inner_decorator",
+        "tests.test_cachedmethod.DecoratedMethodTest.test_property"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "e1231c9fcb026a8144eafeb9dc788b19ce20f03a42f0e0575f6909f0fa9b6e38"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "3ca2d0eb3e062455ab551c5f70b3507197a06c973ed654a95924ea4145d2a7c4",
+      "failing_test_name": "test_ttl_expiration_overflow",
+      "repo_commit": "ec0b97b8a43dbd61fa83d702dadd2ff21131bd26",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "664aa5b765813885c16134929a32917ac6ccb02d8669b4aee89a43c9ba718b54",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-7cfc812172",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_ttl.TTLCacheTest.test_ttl_expiration_overflow"
+      ],
+      "trusted_test_relpath": "tests/test_ttl.py",
+      "trusted_test_sha256": "963e7553e31dbaed08c853d028883e09cc37e3d6ea918b24803555665b827376"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "bb960cac5e50ac93b80fe3c6ac3b1b84fec41753711e0d9fc7812c2359a7aa59",
+      "failing_test_name": "test_decorator_info",
+      "repo_commit": "a6f073a71633373bdec6d40d39bbef3383ce022a",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "2b0d7ed9efa7ba333856aae308a49adcb0e590b2ca1c6fc3f8a994c425edda87",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-8a85ef71f2",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cached.CustomCacheTest.test_decorator_info"
+      ],
+      "trusted_test_relpath": "tests/test_cached.py",
+      "trusted_test_sha256": "f7d21cde5936c0d7d07cf7723c815ca73a9e8ff08964fae210ad4e27375e7efa"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "fc4f8498ed906dc3d37b3c9f2e6e757cea3be8faf53103e6f701d376d6267ea2",
+      "failing_test_name": "test_decorator_lock_info",
+      "repo_commit": "005a7aea75de0e20f6f4c586f255f913be0936ec",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "c60074898f682008b5066866d652ca378228e7b02ba63bcdb9c1ffb13a16f2a7",
+      "split": "holdout",
+      "target_file": "src/cachetools/_decorators.py",
+      "task_id": "cachetools-902dce4b45",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cached.CacheWrapperTest.test_decorator_lock_info"
+      ],
+      "trusted_test_relpath": "tests/test_cached.py",
+      "trusted_test_sha256": "70a5f9e9fab8036c25155ab15af8848d2841bc1b604f2917493c7eeaf434444e"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "da8348190d4803f092753f2947aa45c3f5d5db535c6dd4613d2d2bd9afaee511",
+      "failing_test_name": "test_ttl",
+      "repo_commit": "4d11ef92d57e9d838e9160cb5c023baff099c60a",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "df973c3eaf4e2b856c7aae191fe2233cddccdaff987b9465adf7407295456a7a",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-91aa4c63f5",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_ttl.TTLCacheTest.test_ttl",
+        "tests.test_ttl.TTLCacheTest.test_ttl_atomic",
+        "tests.test_ttl.TTLCacheTest.test_ttl_expire",
+        "tests.test_ttl.TTLCacheTest.test_ttl_lru",
+        "tests.test_ttl.TTLCacheTest.test_ttl_tuple_key"
+      ],
+      "trusted_test_relpath": "tests/test_ttl.py",
+      "trusted_test_sha256": "69afde426fa9f01654f6a46051e088922eff39649033548041a381eeea4cd43f"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "771300c3b44fc10c8c9cc9ec2c97d669bc5a7cae87e32117b63a6a4eeec5a59c",
+      "failing_test_name": "test_autospec_call",
+      "repo_commit": "eba200635273fe45b67e669b84cb45f995b27c24",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "2b469d7601185e2b22e0e5945596969850b40f8ce0dfdb83f730163a15d88d9c",
+      "split": "holdout",
+      "target_file": "src/cachetools/_descriptor.py",
+      "task_id": "cachetools-95e6addbd8",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.UnboundMethodTest.test_autospec_call",
+        "tests.test_cachedmethod.UnboundMethodTest.test_class_call_without_instance"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "3b9784ee20f39014473eb5f9864bd47a0e805e40ae94a889bae0ab9d6c2bb598"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "4e60c41298d44befc364b1d322cb7810438799355f6facea0844d33c62115c4c",
+      "failing_test_name": "test_decorator",
+      "repo_commit": "72adda62f911ff3fb635c4817635bf9c92b87289",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "5b2339c2dfe301bb0976e8fc3e6f8b95d61ef3850c46080aee2372d5f2919d63",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cached.py",
+      "task_id": "cachetools-9b7fe6ca65",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cached.NoneWrapperTest.test_decorator",
+        "tests.test_cached.NoneWrapperTest.test_decorator_attributes",
+        "tests.test_cached.NoneWrapperTest.test_decorator_clear",
+        "tests.test_cached.NoneWrapperTest.test_decorator_info"
+      ],
+      "trusted_test_relpath": "tests/test_cached.py",
+      "trusted_test_sha256": "27097d0df26efd2e6f72d03e5a8c9cdd7c4b5545ecee38aa439a78538c72fb0a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "fb9547fd36810f030ac4735b2d974166a1b5d8aeb6c1b2445660a436d67d1144",
+      "failing_test_name": "test_unhashable",
+      "repo_commit": "0e778e4410641af906930877c14f12f592d16fe2",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "23ec18d5c64bb3c3fb1e60b3b5f8e019dacd68a4df1e9ac1d4010caae34f3237",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-9dda91f99b",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_method.CachedMethodTest.test_unhashable"
+      ],
+      "trusted_test_relpath": "tests/test_method.py",
+      "trusted_test_sha256": "1f00b027a0c78bc80fccf04e74a4f09d646dd0497faff95b4291e62d12230d48"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "3f4cc035aed68795869ad9836bc08cdb5efca52e84dfc38515d324dcc866d674",
+      "failing_test_name": "test_class_call_keyword_receiver",
+      "repo_commit": "36d4e87f3fd6ec557323e150dcb40123312f2730",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "88ff01b03028924783eb29caacb8964154ba49118e019aebbe488bf450016963",
+      "split": "holdout",
+      "target_file": "src/cachetools/_descriptor.py",
+      "task_id": "cachetools-b34643f371",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.UnboundMethodTest.test_class_call_keyword_receiver"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "6b345676658f3c4a75525da0644d477a28fe7270d3d9918c654c9c925477fd48"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "7ebf0d92ea52d0800fc969d792a1a3a88832cb57c5f406593af990ad2cb0f56c",
+      "failing_test_name": "test_ttl_datetime",
+      "repo_commit": "726b0111e06f655c332ea4765a89d4669719649b",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "9bd8c951eebf033867c8fe9f964c9c6a9a974407e5aa511af0e02a989b8c1bdf",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-bb4b37cfc7",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_ttl.TTLCacheTest.test_ttl_datetime",
+        "tests.test_ttl.TTLCacheTest.test_ttl_expire"
+      ],
+      "trusted_test_relpath": "tests/test_ttl.py",
+      "trusted_test_sha256": "9c437b3bd2365a32ae6e775266f35932b248d028e7465d955f60e0aec96d0477"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "bbebbc7e75355b68cc8fdac42318e06564614fcd42e9804ae90fa488710cd573",
+      "failing_test_name": "test_rr_popitem_empty_custom_choice",
+      "repo_commit": "eadb91cc9d54a57d6738386bc5c575ff3c7d22ec",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "d97851202a5bf22c0b7abedb49061f8a229c83638536178bcf360747bf9ad405",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-bcf9e8176e",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_rr.RRCacheTest.test_rr_popitem_empty_custom_choice"
+      ],
+      "trusted_test_relpath": "tests/test_rr.py",
+      "trusted_test_sha256": "995ee7555ebe96c8b4f988c23a8923de980b5f0c42ca073906988e28dd773ec2"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "ba166b65000748a2e45c58abd3acfdab99bd899a8c1398e6047f648c0e695803",
+      "failing_test_name": "test_overwrite_existing_with_expired",
+      "repo_commit": "978d34d40cdbf3b4cbfce104f3166032cc4ea028",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "86538221b158f881aef709e2f3f148273abc1dcfe2607b4a70978d9e9a2dd00f",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-c0fdf6abab",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_tlru.TLRUCacheTest.test_overwrite_existing_with_expired"
+      ],
+      "trusted_test_relpath": "tests/test_tlru.py",
+      "trusted_test_sha256": "461fd80337d3e4a7fba830b30765cce19666611f797568f18740e4f6eea98199"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "b40f9022b2434c0075ca945fdd9aab76f863dd9a06348678868bafac685f6f38",
+      "failing_test_name": "test_methodkey",
+      "repo_commit": "f80675486fa7abafb50816cbd80393b031976c96",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "9ac8f16de5bc233f40afd99dda727501f32c9d5b42d6f8c9e971b8edf4712400",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cachedmethod.py",
+      "task_id": "cachetools-c8b4ee2f6c",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_keys.CacheKeysTest.test_methodkey",
+        "tests.test_keys.CacheKeysTest.test_typedmethodkey"
+      ],
+      "trusted_test_relpath": "tests/test_keys.py",
+      "trusted_test_sha256": "0ee4070bcc3cefebe59ccc8dd3006c8b1530a8f7b81a1024e385e6502f6f0353"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "4ab45de41960c33f410a30c5285c7a15c477e03afca43864d4bc061f02456d00",
+      "failing_test_name": "test_ttu_expire",
+      "repo_commit": "bb4b37cfc76ba42707db59a90220bf724393d263",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "8da384dfcc5b93425a5e6ad14641e836071eb339a846fb68f1d50aa0d668685d",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-d7b24235f8",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_tlru.TLRUCacheTest.test_ttu_expire"
+      ],
+      "trusted_test_relpath": "tests/test_tlru.py",
+      "trusted_test_sha256": "d6040e6b043bc277899208c14272f1bd230b73cdd4fc80eda08d79f18fec7936"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "70d88a8e235a68f32ecc53619434c98780a3958e0f326656704242e451a7b819",
+      "failing_test_name": "test_lfu",
+      "repo_commit": "825bf661a71b910693b0b289ec3ee12978046b73",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "8c0cfe1301c50bcff7e15b79732606fe1f012dac2830f21609500386d6dbb462",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-e96310286e",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_lfu.LFUCacheTest.test_lfu",
+        "tests.test_lfu.LFUCacheTest.test_lfu_tie",
+        "tests.test_lfu.LFUCacheTest.test_lfu_tie_insert_only"
+      ],
+      "trusted_test_relpath": "tests/test_lfu.py",
+      "trusted_test_sha256": "1a94216847c04e48d72ce71e6e592b52cdc6c3309707ec6e5d4efb8dca502dba"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "409300f36bd23eaaf6decc9de91c1c890f9f94af0295042ba78797a4aefcb652",
+      "failing_test_name": "test_attributes",
+      "repo_commit": "1e07605f61ad26577bc9c5785feb108e0e99f359",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "72667a08fcb7c3022bb74ba73554e663324c2d0dd35dc54800abfc2a91b92d91",
+      "split": "holdout",
+      "target_file": "src/cachetools/__init__.py",
+      "task_id": "cachetools-eb672f8997",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.CachedMethodTest.test_attributes",
+        "tests.test_cachedmethod.CachedMethodTest.test_attributes_lock"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "c630b5add0f5abba271a747a5b95fc23d9d599f257fff48b1a31c858631a5e76"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "6a71bac63b6a0578a09da23de4f4f76919332fb55cdfa533d3df19b2f35880e2",
+      "failing_test_name": "test_super_decorated_override",
+      "repo_commit": "aa73a19299432530eb9b1c0f9acecde6ad96c9e0",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "d4bb19d7db5ef96da467d6549fa6ac5811b1fd8b6cd3c74e73236881c938b783",
+      "split": "holdout",
+      "target_file": "src/cachetools/_cachedmethod.py",
+      "task_id": "cachetools-ec0b97b8a4",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.InheritanceTest.test_super_decorated_override",
+        "tests.test_cachedmethod.InheritanceTest.test_super_multilevel_override",
+        "tests.test_cachedmethod.InheritanceTest.test_super_undecorated_override"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "0d276a016da5a1bd034dbb547f9cd11ff59c1854e4681b8dc223099fc55553e1"
+    },
+    {
+      "allowed_source_prefixes": [
+        "src/cachetools"
+      ],
+      "description_sha256": "758a388554c95203bec454559b3e7329027c84820fe69c9f42ed90711a3839c9",
+      "failing_test_name": "test_class_call_without_instance",
+      "repo_commit": "77ae12cea3a4f883fd118274ac64a2c09046b568",
+      "repo_name": "cachetools",
+      "source_tree_sha256": "6cc951c9c29808cb0f016edeb0ffecbe356ecac8601dc8a87cef972af13d0007",
+      "split": "holdout",
+      "target_file": "src/cachetools/_descriptor.py",
+      "task_id": "cachetools-fd503adb7d",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-c",
+        "import sys, unittest; sys.path.insert(0, 'src'); unittest.main(module=None, argv=['unittest', *sys.argv[1:]])",
+        "tests.test_cachedmethod.UnboundMethodTest.test_class_call_without_instance"
+      ],
+      "trusted_test_relpath": "tests/test_cachedmethod.py",
+      "trusted_test_sha256": "1aefbb76344b5637492b8eda4839bc95d69002e1af8bdc23e03cb9717cbd23c4"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "1e73fc3b22ec0d18ba585947e7ac1174724d09b18f6ff239ba3333c2e0db45c8",
+      "failing_test_name": "test_monospaced_title",
+      "repo_commit": "fb6b27a6ff90980b5bcb0cd51528a7c9dc3a93ca",
+      "repo_name": "markdown",
+      "source_tree_sha256": "74360b8ccfd2c61940602a7865e3a77ae0ae1cd585b0d7c5391fd623436ed561",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-07dfa4eb43",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_links.TestInlineLinks.test_monospaced_title",
+        "tests.test_syntax.inline.test_links.TestInlineLinks.test_title_containing_monospaced_title",
+        "tests.test_syntax.inline.test_links.TestInlineLinks.test_title_containing_single_backtick",
+        "tests.test_syntax.inline.test_links.TestReferenceLinks.test_ref_link_monospaced_text",
+        "tests.test_syntax.inline.test_links.TestReferenceLinks.test_ref_link_with_containing_monospaced_text",
+        "tests.test_syntax.inline.test_links.TestReferenceLinks.test_ref_link_with_single_backtick"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_links.py",
+      "trusted_test_sha256": "ec619b9c50120e20baf1c1bc9a6bd2d49b3fa758e7ed94c609b0a7b7f8770554"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "0ba3684305eb9c5afb34761b6bd4febda11d6f174590235b245ef857e7f890dd",
+      "failing_test_name": "test_comment_after_closed_inline_html",
+      "repo_commit": "3ade80d7c2cad90c8961c80d9640d80a09afd33f",
+      "repo_name": "markdown",
+      "source_tree_sha256": "dd1406f77c76bd6bbc03aff875779d50653ba6607ee1e2a86818ab8c37c187a2",
+      "split": "holdout",
+      "target_file": "markdown/extensions/md_in_html.py",
+      "task_id": "markdown-0bf535bc40",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_after_closed_inline_html",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_after_unclosed_inline_html",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_after_unclosed_inline_tag_in_code_span",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_after_void_inline_html",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_in_inline_html_after_blank_line",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_in_inline_html_own_line",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_in_inline_html_own_line_before_endtag",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_in_inline_html_same_line_as_start_tag",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_comment_with_blank_line_in_inline_html"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/blocks/test_html_blocks.py",
+      "trusted_test_sha256": "f1c22fd8c752422e5e096219aa7bf6ce6c3623ea3827982e794a1bbbfeb76e50"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "1fb7769178b79034c0a30a7351777afe163bf1652b9ee7f480c31872a63313dd",
+      "failing_test_name": "test_markdown_nested_in_inline_comment",
+      "repo_commit": "22e89c1fc346f72218a10e392a0c3b4731912522",
+      "repo_name": "markdown",
+      "source_tree_sha256": "a9586661a32ab12acb23972eafeea54f98dc49bdd748911e4910160c5f07044b",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-2b49115b10",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_raw_html.TestRawHtml.test_markdown_nested_in_inline_comment"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_raw_html.py",
+      "trusted_test_sha256": "6de14be7b3088a50bddab96dc7ccf9fe4ab1eb956fedd2de342031744038ceb1"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "46b12a9bf068b61efb1f0c29e994eb38a143e4a22db14bc6be91ed08a7a10d7a",
+      "failing_test_name": "testBareDataTocLabelAttribute",
+      "repo_commit": "4177c1b8f38541b40111f0258919e000d1a76a50",
+      "repo_name": "markdown",
+      "source_tree_sha256": "3a4b3cb02a60de504fad8e13eb68571ace3a84cb8dc04e4c14b469101a7280cb",
+      "split": "holdout",
+      "target_file": "markdown/extensions/toc.py",
+      "task_id": "markdown-2c96e36ba4",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_toc.TestTOCWithAttrList.testBareDataTocLabelAttribute",
+        "tests.test_syntax.extensions.test_toc.TestTOCWithAttrList.testBareDataTocLabelAttributeWithTOCMarker"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_toc.py",
+      "trusted_test_sha256": "21e81328d9a3fc226f2807dc7a77ace5af32c27dd515b7bb808dab4b676f0b9d"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "85b010af7c5f3d1360294182b82d87b68da09dd6597441606a8db0d91c8103f4",
+      "failing_test_name": "test_codehilite_lang_escaped",
+      "repo_commit": "b41e0aaf1181f1a8cb200cf5a815aad7c0020d23",
+      "repo_name": "markdown",
+      "source_tree_sha256": "7f3e9c6730204ba20b76bb94af0dd914783dcc909ef09f54adfe2c5877345e8d",
+      "split": "holdout",
+      "target_file": "markdown/extensions/codehilite.py",
+      "task_id": "markdown-3d70cfccdc",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_code_hilite.TestCodeHiliteClass.test_codehilite_lang_escaped"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_code_hilite.py",
+      "trusted_test_sha256": "cf4f9a9913d31a62c6cf34ff505a4f26f9ebbbdc383510dd7bab2d3de07b2e86"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "1ba1a130dc450ffe947909c7fe86b2a8e2ce96e696e8aa7d002f391f8bd1c94a",
+      "failing_test_name": "test_adjacent_url_schemes",
+      "repo_commit": "b97b56cb3d65b46eb976ef69c8718fc8de431b69",
+      "repo_name": "markdown",
+      "source_tree_sha256": "c3181d5e4364c66f9d761c3ce2f376da10c1c49c0ee731c68e138f81b35f5e82",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-527b81ee8a",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_adjacent_url_schemes",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_invalid_url_schemes",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_url_scheme_in_code_span",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_url_scheme_with_query",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_url_scheme_without_closing_bracket",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_url_schemes",
+        "tests.test_syntax.inline.test_autolinks.TestAutomaticLinks.test_url_schemes_with_userinfo"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_autolinks.py",
+      "trusted_test_sha256": "ab27a7f71b0546c28e5190630d1e43ffaad99584a7979c8a27a108e45e75053a"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "9a60afbe87154abb0a17f190f77652bd5eb327be4ee20c5e38a8f18b73230fca",
+      "failing_test_name": "test_bigger_end",
+      "repo_commit": "3d70cfccdc0b54c0783edd5e7d168c5d8bfc0b1e",
+      "repo_name": "markdown",
+      "source_tree_sha256": "d693623567212df1bdf29f1577ebc12611fad403b7d8f360872e4fbd4fdfb46e",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-59f6dbc53b",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_code.TestCode.test_bigger_end",
+        "tests.test_syntax.inline.test_code.TestCode.test_smaller_end"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_code.py",
+      "trusted_test_sha256": "316dc0e53b759159d758d6edbfaac65f195c915ddbde83adbe7691cca5142bf6"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "0307b7a7a9b1d501b7942c6ab76e87883d68a0af3f76a4824f95eaf5d61f07ad",
+      "failing_test_name": "test_angle_brackets_in_attributes",
+      "repo_commit": "30025751dcb06d348ed046c47b84cb26c72be0f6",
+      "repo_name": "markdown",
+      "source_tree_sha256": "436149c76c6c9c5dd07e283809483d55f0f0f5ebda0bc52dbbf63fc0ffc1911b",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-7a29324e03",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_raw_html.TestRawHtml.test_angle_brackets_in_attributes"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_raw_html.py",
+      "trusted_test_sha256": "313ea2131ef6417a993619a44a420aeb6cecdb2944a1c3bd47c5c4f9f7338264"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "e6fa7800a1b088ebe1be622ff415647187c5f2c221cfa97a8c74ba651cc59af5",
+      "failing_test_name": "test_deeply_indented_list_does_not_raise",
+      "repo_commit": "26e43de464fb2d682df917d4fcaf4d376f767564",
+      "repo_name": "markdown",
+      "source_tree_sha256": "cd8f1c5355444a19f1b79b68a3005b3eba15e645f7aced0a0ba6003e218b7831",
+      "split": "holdout",
+      "target_file": "markdown/blockprocessors.py",
+      "task_id": "markdown-7d0d95ab1a",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.blocks.test_list_nesting.TestListNestingLimit.test_deeply_indented_list_does_not_raise",
+        "tests.test_syntax.blocks.test_list_nesting.TestListNestingLimit.test_deeply_nested_list_does_not_raise",
+        "tests.test_syntax.blocks.test_list_nesting.TestListNestingLimit.test_deeply_nested_ordered_list_does_not_raise",
+        "tests.test_syntax.blocks.test_list_nesting.TestListNestingLimit.test_nesting_below_the_limit_is_unchanged",
+        "tests.test_syntax.blocks.test_list_nesting.TestListNestingLimit.test_nesting_stops_short_of_the_recursion_limit"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/blocks/test_list_nesting.py",
+      "trusted_test_sha256": "fa1d719314c2d846e55cae7cf8fc0df81a011f8d84dff13a02e56f8b74695ee3"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "2ab7f4d2bffab3ed96e12c0f43c80a9a13ba2aa134091d633fa2a8c909d1d1aa",
+      "failing_test_name": "test_abbr_glossary_empty_definition",
+      "repo_commit": "527b81ee8add2782e97db5c27e35ba46c1779b71",
+      "repo_name": "markdown",
+      "source_tree_sha256": "4db54c8570c667f5514c07544b3173aad89d4ebe238d5e8ba29271e465e41771",
+      "split": "holdout",
+      "target_file": "markdown/extensions/abbr.py",
+      "task_id": "markdown-8bfb9aaa49",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_abbr.TestAbbr.test_abbr_glossary_empty_definition"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_abbr.py",
+      "trusted_test_sha256": "bde7ec7ed5e9a4039735e55dce5bba6ffeae075b6bb8a493fb95cc8592ca533f"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "d14993a1ec9762913ad9c9e931542b856ad0a1fece4f468d93893c13411e4612",
+      "failing_test_name": "test_standalone_asterisk_at_end",
+      "repo_commit": "e97ffebc9d22f6dc84087caaf11978d4548c617c",
+      "repo_name": "markdown",
+      "source_tree_sha256": "0f370aed8f6b13501bfd52c1550fcc575144c1eeeba6c6eee490fed4de8f01c4",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-939a2fe705",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_asterisk_at_end",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_asterisks_consecutive",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_asterisks_pairs",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_asterisks_triples",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_underscore_at_begin",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_understore_consecutive",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_understore_pairs",
+        "tests.test_syntax.inline.test_emphasis.TestNotEmphasis.test_standalone_understore_triples"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_emphasis.py",
+      "trusted_test_sha256": "21e832260a32cf6f6dea1f9b6d4676a4e8dc040de41a9dce5bb85898ad846bef"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "c447e48f3cfc6327eebdcc21d3d6046d8d8cd3c6dc243991191d226f0d1b2fbf",
+      "failing_test_name": "test_ref_link_nested_left_bracket",
+      "repo_commit": "1d41f13c774696d651921601c827ed500e2aa285",
+      "repo_name": "markdown",
+      "source_tree_sha256": "0fc736bf5c17cd2cc00db2176070871c987d3143bb074765c05c8183e32709bb",
+      "split": "holdout",
+      "target_file": "markdown/blockprocessors.py",
+      "task_id": "markdown-af38c42706",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_links.TestReferenceLinks.test_ref_link_nested_left_bracket",
+        "tests.test_syntax.inline.test_links.TestReferenceLinks.test_ref_link_nested_right_bracket"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_links.py",
+      "trusted_test_sha256": "e1530cacdb2bfd2923e3176505adf89f306860c1b80ca6843869fa1e297cfb61"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "0f45515933f73a69da354001206642959ad1afcc42615649e6cbeabad7a134d6",
+      "failing_test_name": "test_issue_1590",
+      "repo_commit": "e5fa5b86e8ec380cbc520cfc637d72c779e5c601",
+      "repo_name": "markdown",
+      "source_tree_sha256": "246efad2f1d8758627270dee02a21c6d953523e3e867a8fd0166623be326ed1b",
+      "split": "holdout",
+      "target_file": "markdown/htmlparser.py",
+      "task_id": "markdown-c4386475a6",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_issue_1590"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/blocks/test_html_blocks.py",
+      "trusted_test_sha256": "0fa39357924e0b791129132e40ac7a170384fc501be38122e83f4c55b9a82b7d"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "83071cdc7e6342f07b8a15fb02a6cbd4d80bdabc4f6457cc9671bcf514f1ec0e",
+      "failing_test_name": "test_inline_html_backslashes",
+      "repo_commit": "93054dd9f7e6e2f555537873a3ec76d99e82326a",
+      "repo_name": "markdown",
+      "source_tree_sha256": "6b6ee9aefe2ec097d7bd60d509cb7af8e5c18ea92ee3383802f238b5709b7072",
+      "split": "holdout",
+      "target_file": "markdown/inlinepatterns.py",
+      "task_id": "markdown-d60c16f712",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.inline.test_raw_html.TestRawHtml.test_inline_html_backslashes"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/inline/test_raw_html.py",
+      "trusted_test_sha256": "998dc8ba08777ecb93bad3903390d023424aeece55a4cb6b703793e54695b0f7"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "4d1eff1f032dbd1d76e26f0144f83c794954ca36367fa92c7310ee058211eb18",
+      "failing_test_name": "testBareIdAttribute",
+      "repo_commit": "a4d442886060b28f5b51458b00c9c48ca27fe82c",
+      "repo_name": "markdown",
+      "source_tree_sha256": "d931737b0a2ecd8bc8b2844277e434f8a8ff70bf5dff2a636f877a1cd1e34c62",
+      "split": "holdout",
+      "target_file": "markdown/extensions/toc.py",
+      "task_id": "markdown-dc26ab5c59",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_toc.TestTOCWithAttrList.testBareIdAttribute",
+        "tests.test_syntax.extensions.test_toc.TestTOCWithAttrList.testBareIdAttributeWithTOCMarker"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_toc.py",
+      "trusted_test_sha256": "898f977e20ade77254b9d70db61f8e137e33bcb080c98eab598f00e0b44545ae"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "3a8b232d1fa0c38d2025e1471008df3759a96f1c044bffb2b9bd70cc34fa1b64",
+      "failing_test_name": "test_bogus_comment",
+      "repo_commit": "a2a9c53ea262ea0d39e76aa18430ce071fbe68d5",
+      "repo_name": "markdown",
+      "source_tree_sha256": "9969f895d9feccdcf4fd1a078730842aa5d428967ee5792a6328c3834d1eb339",
+      "split": "holdout",
+      "target_file": "markdown/htmlparser.py",
+      "task_id": "markdown-e466f381d0",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_bogus_comment",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_bogus_comment_endtag"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/blocks/test_html_blocks.py",
+      "trusted_test_sha256": "001bd0d0d193f13d39008bef4165d6ae8ac12b7085d4f9ade925e0001150a8da"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "07dc23fb667a5f2a26bf45955e6643d8cac7089d0ce57953e773ef76a181b5c8",
+      "failing_test_name": "testManyHeadersWithSameText",
+      "repo_commit": "0f0a8604181d982e5e60bfdd6ab39d74ebe51432",
+      "repo_name": "markdown",
+      "source_tree_sha256": "15332f54c64261d6efdef8c358832cded5cd424d8655c5ec7fe52b7ec251ec44",
+      "split": "holdout",
+      "target_file": "markdown/extensions/toc.py",
+      "task_id": "markdown-e76f0b739b",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_toc.TestTOC.testManyHeadersWithSameText",
+        "tests.test_syntax.extensions.test_toc.TestTOC.testTOCUniqueFuncCounters"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_toc.py",
+      "trusted_test_sha256": "57b3b9908106164cfacc14e159ddd4c528b21413463bda9dc0ba7ac60585c273"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "5b3938e469be1f3e9d93039f65b3e0ff3933b35d43ffb2264a45282602a36c84",
+      "failing_test_name": "testDoesntCrashWithEmptyCodeTag",
+      "repo_commit": "87249beb5257e7c8c2b84ccbedb3f126ab6840d2",
+      "repo_name": "markdown",
+      "source_tree_sha256": "a015ea71dbc0b7d38e7e67a39376a65a713b259b7de5ac9b85191335930edc1e",
+      "split": "holdout",
+      "target_file": "markdown/extensions/codehilite.py",
+      "task_id": "markdown-f5b151ac89",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.extensions.test_code_hilite.TestCodeHiliteExtension.testDoesntCrashWithEmptyCodeTag"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/extensions/test_code_hilite.py",
+      "trusted_test_sha256": "851e5bb3df2cd150aa557e11d6c48eea779710fb23749f4a0394175faef83e92"
+    },
+    {
+      "allowed_source_prefixes": [
+        "markdown"
+      ],
+      "description_sha256": "3f99c96762dd1bb541a8918379accb203b8e60c8b2989c18374b6c91e725d4cc",
+      "failing_test_name": "test_no_hang_issue_1586",
+      "repo_commit": "9933a0a4699f3dea91f46528a2bf54863f531c08",
+      "repo_name": "markdown",
+      "source_tree_sha256": "74360b8ccfd2c61940602a7865e3a77ae0ae1cd585b0d7c5391fd623436ed561",
+      "split": "holdout",
+      "target_file": "markdown/htmlparser.py",
+      "task_id": "markdown-f9253495f5",
+      "task_type": "test_driven_repair",
+      "test_command": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests.test_syntax.blocks.test_html_blocks.TestHTMLBlocks.test_no_hang_issue_1586"
+      ],
+      "trusted_test_relpath": "tests/test_syntax/blocks/test_html_blocks.py",
+      "trusted_test_sha256": "af7b2246e3b294aa89f2e707a7ddba2e651adf00a62e8ba8a21880fbced39f03"
+    }
+  ]
+}
