@@ -152,6 +152,19 @@ class BoundedReadTests(unittest.TestCase):
             self.assertEqual((tail["end_line"], "truncated" in tail), (400, False))
 
 
+class FileHintTests(unittest.TestCase):
+    def test_hint_only_for_hint_arm_and_mined_tasks(self) -> None:
+        from types import SimpleNamespace
+
+        from tokenpilot.benchmark.runner import _task_description
+
+        mined = SimpleNamespace(description="These tests fail.", task_type="test_driven_repair", target_file="pkg/core.py")
+        hand = SimpleNamespace(description="Fix x.", task_type="navigation_sensitive", target_file="a.py")
+        self.assertEqual(_task_description(mined, "baseline"), "These tests fail.")
+        self.assertEqual(_task_description(mined, "baseline_file_hint"), "These tests fail. The code to fix is in pkg/core.py.")
+        self.assertEqual(_task_description(hand, "baseline_file_hint"), "Fix x.")
+
+
 class MinedProtocolTests(unittest.TestCase):
     def test_factory_rejects_holdout_and_filters_split(self) -> None:
         from types import SimpleNamespace
@@ -165,6 +178,30 @@ class MinedProtocolTests(unittest.TestCase):
             create_stage11c_mined_baseline_protocol("0" * 64, tasks, split="validation")
         with self.assertRaises(ValueError):
             create_stage11c_mined_baseline_protocol("short", tasks)
+
+    def test_repetitions_balance_positions(self) -> None:
+        from collections import Counter
+        from pathlib import Path as _P
+
+        from tokenpilot.benchmark.mining import mined_coding_tasks
+        from tokenpilot.benchmark.protocol import create_stage11c_mined_baseline_protocol
+
+        root = _P(__file__).resolve().parents[1]
+        tasks = mined_coding_tasks(root / "benchmarks/tasks/mined_catalog.json", root / ".tokenpilot/task-snapshots")
+        if not [t for t in tasks if t.split == "validation"]:
+            self.skipTest("mined snapshots not materialized")
+        proto = create_stage11c_mined_baseline_protocol(
+            "0" * 64, tasks, max_turns=20, conditions=("baseline", "guarded_early_stop_v2"), repetitions=2,
+        ).to_dict()
+        order = proto["execution_order"]
+        self.assertEqual(len(order), 188)
+        self.assertTrue(proto["protocol_id"].endswith("-rep2"))
+        positions: Counter[str] = Counter()
+        for index, (_task, condition, _rep) in enumerate(order):
+            positions[condition] += index
+        self.assertEqual(positions["baseline"], positions["guarded_early_stop_v2"])
+        self.assertEqual(order[94][2], 2)
+        self.assertEqual(order[94][:2], order[93][:2])  # second repetition starts with the reversed last attempt
 
 
 @unittest.skipUnless(__import__("tokenpilot.sandbox", fromlist=["x"]).sandbox_available(), "needs sandbox-exec")
